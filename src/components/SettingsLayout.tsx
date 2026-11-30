@@ -103,6 +103,14 @@ export interface SettingsLayoutData {
     canManage: boolean;
     defaultPackName: string | null;
   };
+  // 追加報酬のレアリティ確定枠の入力・表示用（カスタムレアリティ一覧と、パックに該当
+  // カードが無い等の注意書きを判定するカード・重み設定）。未指定なら既定4種のみ・注意書きなし。
+  guaranteeContext?: {
+    customRarities: string[];
+    rarityWeights: Record<string, number> | null;
+    rarityWeightsScope: string | null;
+    packRarityWeights: Record<string, Record<string, number>> | null;
+  };
   initialModeHint: "simple" | "advanced";
   initialSectionId?: "announcement";
 }
@@ -301,6 +309,19 @@ function AdvancedLayout({ data }: { data: SettingsLayoutData }) {
           currentCollectionName={data.channelPoint.collectionName}
           currentCollectionNames={data.channelPoint.collectionNames ?? null}
           cardPacks={data.cardPacks}
+          guaranteeContext={
+            data.guaranteeContext
+              ? {
+                  ...data.guaranteeContext,
+                  // 注意書きの判定に必要な最小列だけを渡す（カード全件の画像URL等は不要）。
+                  cards: data.cards.map((card) => ({
+                    rarity: card.rarity,
+                    collection_name: card.collection_name ?? null,
+                    is_active: card.is_active,
+                  })),
+                }
+              : undefined
+          }
         />
       ),
     },
