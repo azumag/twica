@@ -1866,20 +1866,11 @@ export default function ChannelPointSettings({
                                )
                              )}
                            </div>
-                           <GachaGuaranteeFields
-                             variant="edit"
-                             drawCount={editingDrawCount}
-                             count={editingGuaranteeCount}
-                             rarities={editingGuaranteeRarities}
-                             onChange={(next) => {
-                               setEditingGuaranteeCount(next.count);
-                               setEditingGuaranteeRarities(next.rarities);
-                             }}
-                             customRarities={customRarityNames}
-                             poolContext={guaranteePoolContext(editingCollectionNames)}
-                           />
-                           <div className="mt-2 grid gap-2 sm:grid-cols-[160px_auto] sm:items-center">
-                             <label className="group flex h-9 items-center gap-2 rounded-md border border-gray-600 bg-gray-700 pl-3 pr-1.5 text-sm text-gray-200 transition-colors hover:border-gray-500 focus-within:border-purple-500 focus-within:ring-1 focus-within:ring-purple-500/40">
+                           {/* 枚数ラベルは日本語で約 184px 要るため、旧 160px 固定のグリッド列だと
+                               入力がラベル枠からはみ出していた。専用の行に出し w-fit で内容幅に合わせる。
+                               確定枠は「一度に排出する枚数」を決めた後に設定する流れなので、枚数の直下に置く。 */}
+                           <div className="mt-2">
+                             <label className="group flex h-9 w-fit items-center gap-2 rounded-md border border-gray-600 bg-gray-700 pl-3 pr-1.5 text-sm text-gray-200 transition-colors hover:border-gray-500 focus-within:border-purple-500 focus-within:ring-1 focus-within:ring-purple-500/40">
                                <span className="whitespace-nowrap text-xs text-gray-300">
                                  {t("additionalRewards.drawCount")}
                                </span>
@@ -1903,7 +1894,20 @@ export default function ChannelPointSettings({
                                  className="h-7 w-12 rounded bg-gray-800 px-2 text-sm text-gray-100 focus:outline-none"
                                />
                              </label>
-                             <div className="flex items-center gap-2">
+                           </div>
+                           <GachaGuaranteeFields
+                             variant="edit"
+                             drawCount={editingDrawCount}
+                             count={editingGuaranteeCount}
+                             rarities={editingGuaranteeRarities}
+                             onChange={(next) => {
+                               setEditingGuaranteeCount(next.count);
+                               setEditingGuaranteeRarities(next.rarities);
+                             }}
+                             customRarities={customRarityNames}
+                             poolContext={guaranteePoolContext(editingCollectionNames)}
+                           />
+                           <div className="mt-2 flex items-center gap-2">
                                <button
                                  type="button"
                                  onClick={handleUpdateAdditionalReward}
@@ -1925,7 +1929,6 @@ export default function ChannelPointSettings({
                                >
                                  {tCommon("cancel")}
                                </button>
-                             </div>
                            </div>
                            {/* Issue #554: canManage=false のときは追加フォームと同じく
                                詳しい案内（/plans リンク付き）をグリッドの下に表示する。 */}
