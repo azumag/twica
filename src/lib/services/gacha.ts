@@ -1696,7 +1696,8 @@ export class GachaService {
       // 読み取りの縮退チェイン（新しい列の定義ほど先に試す）:
       //   1. 確定列まで含む全列（通常はここで成功。EventSub のホットパスなので追加往復なし）
       //   2. 確定列が未デプロイ（42703 で列名が確定列）: reward_pack_names までの定義 + 確定なし補完
-      //   3. reward_pack_names も未デプロイ: 本体定義の旧単一列のみ + 確定なし・パック空補完
+      //   3. reward_pack_names が未デプロイ（1 か 2 の失敗列名）: 本体定義の旧単一列のみ +
+      //      確定なし・パック空補完
       // 各段の判定は「その段で失敗した列名」に限る（isPgMissingNamedColumnError）。接続断など
       // 列欠落以外のエラーは握りつぶさず additionalError へ畳む（従来と同じ）。
       const readAdditionalReward = async () => {
@@ -1715,29 +1716,34 @@ export class GachaService {
           }, 'gacha:executeGachaForEventSub:additionalReward', { idempotent: true })
           return rows[0] ?? null
         } catch (error) {
-          if (!isPgMissingNamedColumnError(error, [...GUARANTEE_COLUMN_NAMES, 'reward_pack_names'])) {
+          const missingGuarantee = isPgMissingNamedColumnError(error, GUARANTEE_COLUMN_NAMES)
+          // PostgreSQL は SELECT 列のうち最初に見つけた欠落列だけを報告する。reward_pack_names は
+          // 確定列より前に並べているので、両方未デプロイならこちらが先に報告される。
+          const missingPackNames = isPgMissingNamedColumnError(error, ['reward_pack_names'])
+          if (!missingGuarantee && !missingPackNames) {
             throw error
           }
-          // 以降の段へ。確定列の欠落ならパック列までは存在するので 2 段目、
-          // reward_pack_names の欠落（確定列より古い窓）なら 2 段目も失敗して 3 段目へ落ちる。
-        }
-        try {
-          const rows = await withDbRetry(async () => {
-            const { db } = await getDb()
-            return db.select({
-              id: streamerAdditionalGachaRewardsWithPackNames.id,
-              draw_count: streamerAdditionalGachaRewardsWithPackNames.draw_count,
-              is_raid_limited: streamerAdditionalGachaRewardsWithPackNames.is_raid_limited,
-              collection_name: streamerAdditionalGachaRewardsWithPackNames.collection_name,
-              reward_pack_names: streamerAdditionalGachaRewardsWithPackNames.reward_pack_names,
-            }).from(streamerAdditionalGachaRewardsWithPackNames).where(additionalRewardWhere).limit(1)
-          }, 'gacha:executeGachaForEventSub:additionalReward(no guarantee)', { idempotent: true })
-          return rows[0] ? { ...rows[0], guaranteed_rarities: [], guaranteed_count: 0 } : null
-        } catch (error) {
-          // Issue #1994: reward_pack_names 列のみ未デプロイなら、新列を除いた
-          // 本体定義で再試行し旧単一列だけで動作する（メイン報酬と同じ規約）。
-          if (!isPgMissingNamedColumnError(error, ['reward_pack_names'])) {
-            throw error
+          if (missingGuarantee) {
+            // 確定列だけ未デプロイ: パック列までの定義で再読込し、確定なしを補う。
+            try {
+              const rows = await withDbRetry(async () => {
+                const { db } = await getDb()
+                return db.select({
+                  id: streamerAdditionalGachaRewardsWithPackNames.id,
+                  draw_count: streamerAdditionalGachaRewardsWithPackNames.draw_count,
+                  is_raid_limited: streamerAdditionalGachaRewardsWithPackNames.is_raid_limited,
+                  collection_name: streamerAdditionalGachaRewardsWithPackNames.collection_name,
+                  reward_pack_names: streamerAdditionalGachaRewardsWithPackNames.reward_pack_names,
+                }).from(streamerAdditionalGachaRewardsWithPackNames).where(additionalRewardWhere).limit(1)
+              }, 'gacha:executeGachaForEventSub:additionalReward(no guarantee)', { idempotent: true })
+              return rows[0] ? { ...rows[0], guaranteed_rarities: [], guaranteed_count: 0 } : null
+            } catch (packNamesError) {
+              // Issue #1994: reward_pack_names 列も未デプロイなら、新列を除いた
+              // 本体定義で再試行し旧単一列だけで動作する（メイン報酬と同じ規約）。
+              if (!isPgMissingNamedColumnError(packNamesError, ['reward_pack_names'])) {
+                throw packNamesError
+              }
+            }
           }
         }
         const rows = await withDbRetry(async () => {
