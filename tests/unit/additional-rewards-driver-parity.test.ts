@@ -429,7 +429,8 @@ describe("streamer/additional-rewards: PlanetScale契約 (#663)", () => {
       // パック指定なしの作成なので collection_name は null、collection_names は []。
       expect(pgBody).toEqual(expect.objectContaining({
         success: true,
-        reward: { ...NEW_REWARD, collection_name: null, collection_names: [] },
+        // レアリティ確定枠: 応答には常に guaranteed_* が付く（未設定は [] / 0）。
+        reward: { ...NEW_REWARD, collection_name: null, collection_names: [], guaranteed_rarities: [], guaranteed_count: 0 },
       }));
       expect(getDb).toHaveBeenCalled();
       expect(pg.insertCalls[0].table).toBe(streamerAdditionalGachaRewardsTable);
@@ -651,7 +652,7 @@ describe("streamer/additional-rewards: PlanetScale契約 (#663)", () => {
       // Issue #1994: 応答の reward は GET と同じ形（collection_names に解決済み配列）。
       expect(pgBody).toEqual(expect.objectContaining({
         success: true,
-        reward: { ...UPDATED_REWARD, collection_names: ["characters"] },
+        reward: { ...UPDATED_REWARD, collection_names: ["characters"], guaranteed_rarities: [], guaranteed_count: 0 },
       }));
       expect(getDb).toHaveBeenCalled();
       // パック割り当てを書く UPDATE は reward_pack_names を持つ拡張定義で発行する
