@@ -333,6 +333,20 @@ describe("PUT /api/streamer/additional-rewards: レアリティ確定枠", () =>
     expect(updateCalls[0]).not.toHaveProperty("guaranteed_rarities");
   });
 
+  it("確定にも連数にも触れない更新（パックだけの変更など）は確定枠の状態を読まない（追加の SELECT なし）", async () => {
+    const { db, updateCalls } = primeDb({
+      selects: [{ rows: [streamer()] }, { rows: [{ id: "additional-1", collection_name: "weapons" }] }],
+      updates: [{ rows: [{ id: "additional-1", reward_id: REWARD_ID, collection_name: null }] }],
+    });
+
+    const response = await PUT(request({ rewardId: REWARD_ID, collectionNames: null }, "PUT"));
+
+    expect(response.status).toBe(200);
+    // streamer 所有確認 + 現在の追加報酬の2回だけ。
+    expect(db.select).toHaveBeenCalledTimes(2);
+    expect(updateCalls[0]).not.toHaveProperty("guaranteed_count");
+  });
+
   it("既定4種にも custom_rarities にも無い新規の対象は400", async () => {
     const { db } = primeDb({
       selects: [{ rows: [streamer(["mythic"])] }, { rows: [currentReward] }, guaranteeState(10)],

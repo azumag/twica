@@ -1565,11 +1565,24 @@ export async function PUT(request: NextRequest) {
     // 追加の SELECT が先頭側に入ると、同じ追加報酬の検証系クエリの並びがずれるため。
     // レアリティ確定枠: 現在状態を読み、確定フィールドの検証（連数との整合・対象の存在）と、
     // draw_count だけが変わる更新での保証の解除/切り詰めに使う。
-    let guaranteeState: Awaited<ReturnType<typeof getGuaranteeStateForUpdatePg>>;
-    try {
-      guaranteeState = await getGuaranteeStateForUpdatePg(streamer.id, rewardId);
-    } catch (error) {
-      return handleDatabaseError(error, "Additional Rewards API: PUT guarantee lookup");
+    // 確定フィールドも連数も送られない更新（パックだけの変更など）は確定枠に触れないので、
+    // 状態を読まない（読む必要があるのは、確定の検証・保証の整合のために現在の連数・保証を使う更新だけ）。
+    let guaranteeState: Awaited<ReturnType<typeof getGuaranteeStateForUpdatePg>> = {
+      available: false,
+      drawCount: null,
+      rarities: [],
+      count: 0,
+    };
+    if (
+      normalizedDrawCount !== undefined ||
+      Object.hasOwn(body, "guaranteedCount") ||
+      Object.hasOwn(body, "guaranteedRarities")
+    ) {
+      try {
+        guaranteeState = await getGuaranteeStateForUpdatePg(streamer.id, rewardId);
+      } catch (error) {
+        return handleDatabaseError(error, "Additional Rewards API: PUT guarantee lookup");
+      }
     }
     // 検証に使う連数 = リクエストの drawCount（変更後）、無ければ現在値。読めない窓は単発扱い
     // （確定は 0 しか通らず、確定ありの保存は下で 503）。
