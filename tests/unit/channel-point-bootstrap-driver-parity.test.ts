@@ -526,15 +526,23 @@ describe('GET /api/twitch/channel-point-bootstrap?diagnostics=1: レアリティ
     expect(Object.keys(db.calls[1].fields)).not.toContain('guaranteed_count')
   })
 
-  it('確定列つき SELECT の失敗が 42703 でなくても縮退読み取りで応答を壊さない（確定なしで返す）', async () => {
-    const { res, body } = await runPlanetscalePath(
+  it('確定列つき SELECT が列欠落以外（権限エラー等）で失敗したら縮退せず500（#2130）', async () => {
+    // #2130 の設計: 縮退するのは 42703（列未デプロイ）のみ。接続断・権限エラー等で
+    // 確定列つき SELECT が失敗したときに従来チェインへ落ちると、確定ありの報酬が
+    // guaranteed_count: 0 で返る誤表示になるため、エラーとして返す
+    // （/api/streamer/additional-rewards の GET と同一契約。
+    // additional-rewards-guarantee-api.test.ts の同名テストと揃える）。
+    // 接続断系コードだと withDbRetry がリトライして遅くなるため、
+    // リトライ対象外の 42501（権限エラー）で即座に失敗させる。
+    const { res, db } = await runPlanetscalePath(
       [{ rows: [FULL_STREAMER_ROW] }],
-      [{ error: { code: '42601', message: 'syntax error' } }, { rows: [FULL_REWARD_ROW] }],
+      [{ error: { code: '42501', message: 'permission denied for table streamer_additional_gacha_rewards' } }],
       true
     )
 
-    expect(res.status).toBe(200)
-    expect(body.additionalRewards[0].guaranteed_count).toBe(0)
+    expect(res.status).toBe(500)
+    // 縮退 SELECT は発行されない（streamers 1回 + rewards 確定列つき 1回のみ）
+    expect(db.select).toHaveBeenCalledTimes(2)
   })
 })
 

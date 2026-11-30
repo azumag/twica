@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_GUARANTEED_COUNT,
   MAX_GUARANTEED_RARITIES,
+  MAX_GUARANTEED_RARITIES_INPUT,
   findUnknownGuaranteeRarity,
   normalizeStoredGuaranteedCount,
   normalizeStoredGuaranteedRarities,
+  planGuaranteeRarityRemoval,
   resolveGuaranteeFields,
 } from "@/lib/validation/gacha-guarantee";
 import { MAX_RARITY_KEY_LENGTH } from "@/lib/constants";
@@ -95,6 +97,18 @@ describe("resolveGuaranteeFields", () => {
       value: { count: 1, rarities: ["epic"] },
     });
   });
+
+  it("rejects a raw array longer than the input cap before de-duplication (#2130)", () => {
+    // 重複を大量に並べた巨大配列は、重複除去後の件数チェックに届く前に
+    // 生配列長の上限で弾く（O(n) 走査の入口ゲート）。
+    const oversized = Array.from({ length: MAX_GUARANTEED_RARITIES_INPUT + 1 }, () => "epic");
+    expect(resolveGuaranteeFields({ guaranteedCount: 1, guaranteedRarities: oversized }, 10).ok).toBe(false);
+    const atCap = Array.from({ length: MAX_GUARANTEED_RARITIES_INPUT }, () => "epic");
+    expect(resolveGuaranteeFields({ guaranteedCount: 1, guaranteedRarities: atCap }, 10)).toEqual({
+      ok: true,
+      value: { count: 1, rarities: ["epic"] },
+    });
+  });
 });
 
 describe("findUnknownGuaranteeRarity", () => {
@@ -110,6 +124,36 @@ describe("findUnknownGuaranteeRarity", () => {
   it("exempts names already stored on the reward (orphaned custom rarity stays editable)", () => {
     expect(findUnknownGuaranteeRarity(["ghost"], [], ["ghost"])).toBeNull();
     expect(findUnknownGuaranteeRarity(["ghost", "new-ghost"], [], ["ghost"])).toBe("new-ghost");
+  });
+});
+
+describe("planGuaranteeRarityRemoval (#2130)", () => {
+  it("removes deleted/renamed custom rarity names and keeps the stored count", () => {
+    expect(
+      planGuaranteeRarityRemoval(["epic", "mythic", "legendary"], 2, ["mythic"]),
+    ).toEqual({ rarities: ["epic", "legendary"], count: 2 });
+  });
+
+  it("returns count 0 when nothing remains (CHECK consistency)", () => {
+    expect(planGuaranteeRarityRemoval(["mythic"], 1, ["mythic"])).toEqual({
+      rarities: [],
+      count: 0,
+    });
+  });
+
+  it("returns null when no stored rarity was removed", () => {
+    expect(planGuaranteeRarityRemoval(["epic"], 1, ["mythic"])).toBeNull();
+    expect(planGuaranteeRarityRemoval([], 0, ["mythic"])).toBeNull();
+    expect(planGuaranteeRarityRemoval(null, undefined, ["mythic"])).toBeNull();
+  });
+
+  it("does not remove default rarities even if listed in removedNames", () => {
+    // 呼び出し側は custom_rarities の差分だけを渡すが、防御的に既定名が
+    // removedNames に混ざっても保存値からは取り除かない。
+    expect(planGuaranteeRarityRemoval(["epic", "mythic"], 1, ["epic", "mythic"])).toEqual({
+      rarities: ["epic"],
+      count: 1,
+    });
   });
 });
 

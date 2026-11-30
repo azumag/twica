@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useId } from "react";
+import { useState, useEffect, useCallback, useId, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { logger } from "@/lib/logger";
 import { ERROR_MESSAGES, RARITIES } from "@/lib/constants";
@@ -214,6 +214,13 @@ export default function ChannelPointSettings({
   // 0 / [] へリセットする（単発に確定枠は無い）。
   const [additionalGuaranteeCount, setAdditionalGuaranteeCount] = useState(0);
   const [additionalGuaranteeRarities, setAdditionalGuaranteeRarities] = useState<string[]>([]);
+  // #2130: 連数を下げて確定枚数が自動で丸められたときの復元用。
+  // value = 丸める前の意図した枚数、clamped = 丸め後に実際にセットした値。
+  // 連数を戻して value が収まるようになったら復元する。対象レアリティは
+  // 丸めでは消えないため退避しない（単発化で 0/[] にリセットされる経路は
+  // 復元対象外）。編集フォームと追加フォームで別に持つ。
+  const editingGuaranteeCountBackup = useRef<{ value: number; clamped: number } | null>(null);
+  const additionalGuaranteeCountBackup = useRef<{ value: number; clamped: number } | null>(null);
   // 追加報酬の編集（パック変更・枚数変更）用 state。editingRewardId が非 null の
   // ときだけ該当行の下に編集フォームを表示する。
   const [editingRewardId, setEditingRewardId] = useState<string | null>(null);
@@ -746,6 +753,7 @@ export default function ChannelPointSettings({
       setAdditionalDrawCount(1);
       setAdditionalGuaranteeCount(0);
       setAdditionalGuaranteeRarities([]);
+      additionalGuaranteeCountBackup.current = null;
       await fetchAdditionalRewards();
       await fetchEventSubStatus(selectedRewardId);
       setRaidEventSubWarning(raidSubscriptionWarning);
@@ -788,6 +796,7 @@ export default function ChannelPointSettings({
     const guarantee = rewardGuarantee(reward);
     setEditingGuaranteeCount(guarantee.count);
     setEditingGuaranteeRarities(guarantee.rarities);
+    editingGuaranteeCountBackup.current = null;
   };
 
   /**
@@ -799,6 +808,7 @@ export default function ChannelPointSettings({
     setEditingDrawCount(1);
     setEditingGuaranteeCount(0);
     setEditingGuaranteeRarities([]);
+    editingGuaranteeCountBackup.current = null;
   };
 
   /**
@@ -1232,18 +1242,49 @@ export default function ChannelPointSettings({
         }
       : undefined;
   // drawCount の変更に確定枠を追従させる。単発（<2）は確定なし、枚数は連数以下に丸める。
+  // #2130: 丸めで失われる枚数は backupRef に退避し、連数を戻して収まるように
+  // なったら復元する（従来は一度丸めると連数を戻しても枚数が戻らなかった）。
+  // 復元は「丸め後の値のまま手動で触っていない」場合だけ行う。ユーザーが
+  // 確定枚数を直接変更した場合は呼び出し側の onChange で backup を破棄する。
   const followDrawCount = (
     nextDrawCount: number,
     count: number,
     setCount: (value: number) => void,
     setRarities: (value: string[]) => void,
+    backupRef: { current: { value: number; clamped: number } | null },
   ) => {
     if (nextDrawCount < 2) {
+      // 単発化は確定枠ごとリセット。対象レアリティも消えるため復元はしない
+      // （連数を戻しても 0/未選択のまま。既存テストの期待動作）。
+      backupRef.current = null;
       setCount(0);
       setRarities([]);
-    } else if (count > nextDrawCount) {
-      setCount(nextDrawCount);
+      return;
     }
+    const backup = backupRef.current;
+    // 退避が「生きている」= 丸め後の値から手動で枚数を変えていない。
+    const backupIntact = backup !== null && count === backup.clamped;
+    if (count > nextDrawCount) {
+      // 連数を下げて枚数が丸められる。既に退避済みなら最初の意図（より大きい値）
+      // を保持し、clamped だけを新しい丸め値へ更新する（10→3→2 と下げ続けても
+      // 最初の 5 が失われない）。
+      backupRef.current = {
+        value: backupIntact && backup.value > count ? backup.value : count,
+        clamped: nextDrawCount,
+      };
+      setCount(nextDrawCount);
+      return;
+    }
+    if (!backupIntact) {
+      // 手動変更などで復元対象外になった退避は破棄する。
+      if (backup !== null) backupRef.current = null;
+      return;
+    }
+    // 連数を戻した（または部分的に戻した）: 意図した枚数が収まる範囲で復元する。
+    // まだ収まらない場合は新しい連数へ再度丸め、退避は維持する。
+    const restored = Math.min(backup.value, nextDrawCount);
+    backupRef.current = restored < backup.value ? { value: backup.value, clamped: restored } : null;
+    if (restored !== count) setCount(restored);
   };
   const mainPackControlMode = resolvePackControlMode(selectedCollectionNames.length > 0);
   const additionalPackControlMode = resolvePackControlMode(selectedAdditionalCollectionNames.length > 0);
@@ -1889,7 +1930,7 @@ export default function ChannelPointSettings({
                                  onChange={(e) => {
                                    const next = Math.min(15, Math.max(1, Number(e.target.value) || 1));
                                    setEditingDrawCount(next);
-                                   followDrawCount(next, editingGuaranteeCount, setEditingGuaranteeCount, setEditingGuaranteeRarities);
+                                   followDrawCount(next, editingGuaranteeCount, setEditingGuaranteeCount, setEditingGuaranteeRarities, editingGuaranteeCountBackup);
                                  }}
                                  className="h-7 w-12 rounded bg-gray-800 px-2 text-sm text-gray-100 focus:outline-none"
                                />
@@ -1901,6 +1942,11 @@ export default function ChannelPointSettings({
                              count={editingGuaranteeCount}
                              rarities={editingGuaranteeRarities}
                              onChange={(next) => {
+                               // 確定枚数を手動で変えたら丸め復元の退避を破棄する
+                               // （レアリティの切替だけでは枚数の意図は変わらない）。
+                               if (next.count !== editingGuaranteeCount) {
+                                 editingGuaranteeCountBackup.current = null;
+                               }
                                setEditingGuaranteeCount(next.count);
                                setEditingGuaranteeRarities(next.rarities);
                              }}
@@ -1996,7 +2042,7 @@ export default function ChannelPointSettings({
                      onChange={(e) => {
                        const next = Math.min(15, Math.max(1, Number(e.target.value) || 1));
                        setAdditionalDrawCount(next);
-                       followDrawCount(next, additionalGuaranteeCount, setAdditionalGuaranteeCount, setAdditionalGuaranteeRarities);
+                       followDrawCount(next, additionalGuaranteeCount, setAdditionalGuaranteeCount, setAdditionalGuaranteeRarities, additionalGuaranteeCountBackup);
                      }}
                      className="h-7 w-12 rounded bg-gray-800 px-2 text-sm text-gray-100 focus:outline-none"
                    />
@@ -2050,6 +2096,10 @@ export default function ChannelPointSettings({
                  count={additionalGuaranteeCount}
                  rarities={additionalGuaranteeRarities}
                  onChange={(next) => {
+                   // 編集フォーム側と同じく、枚数の手動変更で復元退避を破棄する。
+                   if (next.count !== additionalGuaranteeCount) {
+                     additionalGuaranteeCountBackup.current = null;
+                   }
                    setAdditionalGuaranteeCount(next.count);
                    setAdditionalGuaranteeRarities(next.rarities);
                  }}

@@ -25,6 +25,14 @@ export const MAX_GUARANTEED_RARITIES = RARITIES.length + MAX_CUSTOM_RARITIES;
 export const MAX_GUARANTEED_COUNT = 15;
 
 /**
+ * guaranteedRarities の「生配列」の件数上限（#2130）。
+ * 重複を大量に含む巨大配列での O(n) 走査を入口で打ち切るためのもので、
+ * 重複除去後の件数上限 MAX_GUARANTEED_RARITIES とは別の制約。
+ * 正当な入力（重複を含んでも数十件）は十分に収まる値にする。
+ */
+export const MAX_GUARANTEED_RARITIES_INPUT = 1024;
+
+/**
  * デプロイ窓（新列が未作成の間）に PostgreSQL が 42703 で報告する列名。
  * isPgMissingNamedColumnError と組み合わせて「確定列の欠落」だけを検知する。
  */
@@ -117,6 +125,11 @@ export function resolveGuaranteeFields(
   if (!raritiesProvided || !Array.isArray(body.guaranteedRarities)) {
     return { ok: false, reason: "guaranteedRarities must be an array when guaranteedCount > 0" };
   }
+  // 生配列の長さをループ前に制限する（#2130）。重複除去後の件数チェックだけでは、
+  // 同一要素を大量に並べた巨大配列の走査を止められないため、入口で弾く。
+  if (body.guaranteedRarities.length > MAX_GUARANTEED_RARITIES_INPUT) {
+    return { ok: false, reason: `guaranteedRarities must have at most ${MAX_GUARANTEED_RARITIES_INPUT} entries` };
+  }
 
   const seen = new Set<string>();
   const rarities: string[] = [];
@@ -146,6 +159,39 @@ export function resolveGuaranteeFields(
   }
 
   return { ok: true, value: { rarities, count } };
+}
+
+/**
+ * #2130: custom_rarities から削除・改名（一覧から旧名が外れた）された
+ * レアリティ名を、保存済みの確定枠へ伝播するための純粋関数。
+ * streamer/settings の保存時に各追加報酬の guaranteed_rarities / guaranteed_count
+ * へ適用する。
+ *
+ * - removedNames に含まれる名前だけを取り除く。既定レアリティや残存する
+ *   カスタムレアリティは対象外。新名の自動追加はしない（確定枠は明示的な
+ *   オプトイン集合であり、改名先を推測で足すと意図しないレアリティが
+ *   確定対象になる）。
+ * - 取り除いた結果が空になるときは count も 0 にする（DB の CHECK
+ *   streamer_additional_gacha_rewards_guarantee_consistent が count>0 に
+ *   1件以上のレアリティを要求するため）。残りがあるときは既存の枚数を
+ *   維持する（枚数は連数との関係でのみ制約され、対象集合の縮小では変わらない）。
+ * - 取り除く対象が無い（= 書き換え不要）ときは null を返す。
+ */
+export function planGuaranteeRarityRemoval(
+  storedRarities: unknown,
+  storedCount: unknown,
+  removedNames: readonly string[],
+): { rarities: string[]; count: number } | null {
+  // 既定レアリティは custom_rarities に現れないため removedNames には来ないはずだが、
+  // 万一混ざっても確定枠から既定名を消さないよう除外しておく。
+  const removed = new Set(removedNames.filter((name) => !DEFAULT_RARITY_VALUES.has(name)));
+  const current = normalizeStoredGuaranteedRarities(storedRarities);
+  const next = current.filter((name) => !removed.has(name));
+  if (next.length === current.length) return null;
+  return {
+    rarities: next,
+    count: next.length === 0 ? 0 : normalizeStoredGuaranteedCount(storedCount),
+  };
 }
 
 /**

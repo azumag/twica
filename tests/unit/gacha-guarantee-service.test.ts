@@ -378,6 +378,30 @@ describe('executeGachaForEventSub: guaranteed rarity slots', () => {
     if (!result.success) expect(result.error).toBe(CARD_ISSUANCE_MESSAGES.soldOut)
   })
 
+  it('gives the guaranteed pool its own limit_reached budget, then falls back to the normal pool (#2130)', async () => {
+    // 確定プール（epic 5枚）が全て limit_reached でも、従来の共有上限5回では
+    // 通常プールの再試行余地を食い潰して soldOut になり得た。#2130 で
+    // プール別に上限を分け、確定側5回で打ち止め→通常プールへ縮退する。
+    const epicIds = ['e1', 'e2', 'e3', 'e4', 'e5']
+    const fixture = installFixture({
+      additional: [{ value: [additionalRow({ draw_count: 2, guaranteed_count: 2, guaranteed_rarities: ['epic'] })] }],
+      cards: [...epicIds.map((id) => card(id, 'epic')), card('c1', 'common'), card('c2', 'common')],
+      rpc: (cardId) => (epicIds.includes(cardId) ? { limit_reached: true } : {}),
+    })
+
+    const result = await new GachaService().executeGachaForEventSub({ event: additionalEvent, eventId: 'ev-separate-caps' })
+
+    expect(result.success).toBe(true)
+    // 確定プール側は上限5回で打ち止め（epic への試行は draw あたり5回まで）。
+    // 両 draw が確定枠なので epic 試行は合計10回、残り2回は通常プールの common。
+    expect(fixture.rpcRarities().filter((rarity) => rarity === 'epic')).toHaveLength(10)
+    expect(fixture.rpcRarities().filter((rarity) => rarity === 'common')).toHaveLength(2)
+    expect(mockWarn).toHaveBeenCalledWith(
+      'Guaranteed rarity draw fell back to the normal pool',
+      expect.objectContaining({ reason: 'guaranteed pool retries exhausted' }),
+    )
+  })
+
   describe('EventSub redelivery resuming a partially completed batch (resumeFromIndex > 0)', () => {
     const fiveCards = Array.from({ length: 5 }, (_, i) => ({ id: `persisted-${i}` }))
 

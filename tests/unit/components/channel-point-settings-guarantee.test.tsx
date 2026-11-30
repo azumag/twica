@@ -308,6 +308,45 @@ describe("ChannelPointSettings: レアリティ確定枠", () => {
       expect(within(reopened).getByLabelText("確定枚数（追加フォーム。0で確定枠なし）")).toHaveValue(0);
     });
 
+    it("連数を下げて確定枚数が丸められても、連数を戻すと枚数が復元される（#2130）", async () => {
+      renderComponent({ guaranteeContext: GUARANTEE_CONTEXT });
+      await screen.findByText("エピック以上 1枚確定");
+
+      const drawCount = screen.getByLabelText("一度に排出する枚数");
+      fireEvent.change(drawCount, { target: { value: "10" } });
+      const section = await screen.findByTestId("add-guarantee");
+      const countInput = within(section).getByLabelText("確定枚数（追加フォーム。0で確定枠なし）");
+      fireEvent.change(countInput, { target: { value: "5" } });
+      fireEvent.click(screen.getByRole("button", { name: "エピック以上" }));
+
+      // 10連→3連で枚数が 3 に丸められる。
+      fireEvent.change(drawCount, { target: { value: "3" } });
+      expect(countInput).toHaveValue(3);
+
+      // 連数を戻すと丸める前の 5 に復元される。
+      fireEvent.change(drawCount, { target: { value: "10" } });
+      expect(countInput).toHaveValue(5);
+    });
+
+    it("丸め後に確定枚数を手動で変えた場合は、連数を戻しても復元しない（#2130）", async () => {
+      renderComponent({ guaranteeContext: GUARANTEE_CONTEXT });
+      await screen.findByText("エピック以上 1枚確定");
+
+      const drawCount = screen.getByLabelText("一度に排出する枚数");
+      fireEvent.change(drawCount, { target: { value: "10" } });
+      const section = await screen.findByTestId("add-guarantee");
+      const countInput = within(section).getByLabelText("確定枚数（追加フォーム。0で確定枠なし）");
+      fireEvent.change(countInput, { target: { value: "5" } });
+
+      fireEvent.change(drawCount, { target: { value: "3" } });
+      expect(countInput).toHaveValue(3);
+      // 丸め後に手動で 2 に変えると、退避した 5 は破棄される。
+      fireEvent.change(countInput, { target: { value: "2" } });
+
+      fireEvent.change(drawCount, { target: { value: "10" } });
+      expect(countInput).toHaveValue(2);
+    });
+
     it("確定ありで追加すると guaranteedCount / guaranteedRarities を POST する", async () => {
       renderComponent({ guaranteeContext: GUARANTEE_CONTEXT });
       await screen.findByText("エピック以上 1枚確定");

@@ -649,6 +649,12 @@ export class GachaService {
       // かけ続けることを防ぐため。プールが尽きた場合、または再試行上限に
       // 達した場合のみ soldOut を返す。
       //
+      // #2130: 再試行上限は確定プールと通常プールで別カウントにする。共有
+      // カウンタだと、確定プール(ユニークカード=上限到達しやすい)での
+      // limit_reached が通常プールの再試行余地を食い、通常プールに選べる
+      // カードが残っていても soldOut になり得た。確定プール側が上限に達した
+      // 場合は soldOut ではなく通常プールへの縮退(既存の warnGuaranteeFallback
+      // と同じ方針)とし、通常プールは独自の上限まで再試行する。
       // Issue #1300: previousCardIdInput は「取得済みの値」または「並列起動
       // 済みの未解決Promise」のどちらでもありうる。消費点はこの先の
       // selectCardFromPool のみなので、ここに来た時点(=早期returnを全て
@@ -657,6 +663,13 @@ export class GachaService {
       const previousCardId = await Promise.resolve(previousCardIdInput)
       const MAX_LIMIT_REACHED_RETRIES = 5
       let pool = availableCards
+      // プール別の limit_reached 回数。どちらのプールで選ばれたカードが
+      // limit_reached になったかでインクリメント先を分ける。
+      let guaranteedLimitReachedCount = 0
+      let normalLimitReachedCount = 0
+      // 確定プールの再試行上限に達したら true。以降の試行は通常プールのみ
+      // から選ぶ(確定プールに残カードがあっても選ばない)。
+      let guaranteeRetriesExhausted = false
 
       // レアリティ確定枠: 確定プールは「現在の pool のうち該当レアリティ」を毎回導出する。
       // limit_reached で外したカードは pool から消えるので、確定プールと通常プールの
@@ -676,9 +689,12 @@ export class GachaService {
         })
       }
 
-      for (let attempt = 1; ; attempt += 1) {
+      for (;;) {
         let selectedCard: GachaCard | null = null
-        if (guaranteedRaritySet.size > 0) {
+        // この試行で確定プールから選ばれたか。limit_reached 時にどちらの
+        // 再試行カウンタを進めるかの判定に使う。
+        let selectedFromGuaranteedPool = false
+        if (!guaranteeRetriesExhausted && guaranteedRaritySet.size > 0) {
           const guaranteedPool = pool.filter((card) => guaranteedRaritySet.has(card.rarity))
           if (guaranteedPool.length === 0) {
             // 該当レアリティのカードが無い（パック内に存在しない・全て売り切れ・
@@ -691,6 +707,8 @@ export class GachaService {
             selectedCard = this.selectCardFromPool(guaranteedPool, resolvedRarityWeights, previousCardId)
             if (!selectedCard) {
               warnGuaranteeFallback('guaranteed pool has no selectable weight')
+            } else {
+              selectedFromGuaranteedPool = true
             }
           }
         }
@@ -766,8 +784,23 @@ export class GachaService {
 
         if (rpcResult?.limit_reached) {
           pool = pool.filter((card) => card.id !== selectedCard.id)
-          if (attempt >= MAX_LIMIT_REACHED_RETRIES || pool.length === 0) {
+          if (pool.length === 0) {
             return err(CARD_ISSUANCE_MESSAGES.soldOut)
+          }
+          if (selectedFromGuaranteedPool) {
+            guaranteedLimitReachedCount += 1
+            if (guaranteedLimitReachedCount >= MAX_LIMIT_REACHED_RETRIES) {
+              // 確定プールの limit_reached が上限まで続いた場合は、soldOut に
+              // せず通常プールへ縮退する（既存のフォールバック方針と同じ）。
+              // 通常プール側の再試行カウンタは別枠なので、まだ再試行できる。
+              guaranteeRetriesExhausted = true
+              warnGuaranteeFallback('guaranteed pool retries exhausted')
+            }
+          } else {
+            normalLimitReachedCount += 1
+            if (normalLimitReachedCount >= MAX_LIMIT_REACHED_RETRIES) {
+              return err(CARD_ISSUANCE_MESSAGES.soldOut)
+            }
           }
           continue
         }
