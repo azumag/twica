@@ -393,7 +393,10 @@ describe("/api/streamer/additional-rewards PUT (update)", () => {
       collectionName: "weapons",
     }, "PUT"));
     expect(response.status).toBe(200);
-    expect(db.select).toHaveBeenCalledTimes(2);
+    // 3回目の select は checkCollectionHasActiveCards ではなく、レアリティ確定枠の現在状態の読み取り
+    // （応答に確定枠を正しく返すため、更新内容に関わらず常に読む）。
+    expect(db.select).toHaveBeenCalledTimes(3);
+    expect(Object.keys(db.select.mock.calls[2][0] as Record<string, unknown>)).toContain("guaranteed_count");
     expect(updateCalls[0]).toEqual(expect.objectContaining({ collection_name: "weapons" }));
   });
 
