@@ -29,7 +29,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 
 import { withDbRetry } from "@/lib/db/retry";
-import { getErrorChain, getSqlState, isPgMissingNamedColumnError } from "@/lib/db/errors";
+import { getErrorChain, getSqlState, isPgMissingColumnError, isPgMissingNamedColumnError } from "@/lib/db/errors";
 import {
   streamers as streamersTable,
   streamerAdditionalGachaRewards as streamerAdditionalGachaRewardsTable,
@@ -90,6 +90,41 @@ const PUT_RAID_OPTIONS_SCHEMA_PENDING_MESSAGE =
 // 落とすと配信者が「確定のつもり」で運用してしまうため、保存自体を拒否する。
 const GUARANTEE_SCHEMA_PENDING_MESSAGE =
   "レアリティ確定枠の設定がまだDBに反映されていません。少し待ってから再度お試しください。";
+
+/**
+ * CHECK 制約違反（23514）のうち、確定枠の整合制約
+ * （streamer_additional_gacha_rewards_guarantee_consistent）によるものだけを
+ * 判定する（#2130）。この制約違反は lookup と UPDATE の間に別リクエストが
+ * draw_count や確定枠を変えた競合で起きうるため 409（再取得して再編集）に
+ * 分類するが、同じテーブルの他の CHECK 制約（rarities_valid / count_valid 等）
+ * 違反はアプリ層の検証漏れ＝バグなので 500 のままにする。
+ * postgres.js のエラーは constraint_name を持ち、Drizzle ラップ時は cause 側に
+ * あるため、getErrorChain の各階層を独立に評価する（isPgMissingNamedColumnError
+ * と同じ「同じ階層に code と対象名の双方がある」規則）。
+ */
+const GUARANTEE_CONSISTENT_CONSTRAINT = "streamer_additional_gacha_rewards_guarantee_consistent";
+
+function isGuaranteeConsistentViolation(error: unknown): boolean {
+  return getErrorChain(error).some((layer) => {
+    if (typeof layer !== "object" || layer === null) return false;
+    const err = layer as {
+      code?: unknown;
+      constraint_name?: unknown;
+      message?: unknown;
+      details?: unknown;
+      hint?: unknown;
+    };
+    if (err.code !== "23514") return false;
+    // postgres.js は constraint_name を持つが、ドライバやラップ層によっては
+    // メッセージ本文にしか制約名が出ないことがあるため、isPgMissingNamedColumnError
+    // と同じ「同じ階層のテキストを見る」規則で両方を許容する。
+    if (err.constraint_name === GUARANTEE_CONSISTENT_CONSTRAINT) return true;
+    const text = [err.message, err.details, err.hint]
+      .map((value) => String(value ?? ""))
+      .join(" ");
+    return text.includes(GUARANTEE_CONSISTENT_CONSTRAINT);
+  });
+}
 
 interface AdditionalRewardRow {
   id: string;
@@ -357,8 +392,11 @@ async function listAdditionalRewardsWithoutGuaranteePg(
 
 /**
  * 追加報酬の一覧（確定列込み）。最初に確定列まで含む全列を1クエリで読み、通常運用では
- * 追加の往復を増やさない。失敗したら（確定列の 42703 に限らず）従来チェイン
+ * 追加の往復を増やさない。列欠落（42703）だけ従来チェイン
  * （listAdditionalRewardsWithoutGuaranteePg）へ委ね、確定なし（[] / 0）を補う。
+ * #2130: それ以外の失敗（接続断など）は再スローする。以前は全エラーで縮退していたため、
+ * 確定列 SELECT が一時的な接続断で失敗した直後に従来チェインが成功すると、確定ありの
+ * 報酬が guaranteed_count: 0 で返る表示上の誤りになっていた。
  * 従来チェインは自分で列欠落を判別し、列欠落以外のエラーは再スローするため、
  * 接続障害などを握りつぶして「確定なし」に見せることはない。
  * 確定列の 42703 が isRaidOptionsSchemaErrorPg（draw_count 判定）に拾われて 503 に
@@ -379,7 +417,14 @@ async function listAdditionalRewardsPg(streamerId: string): Promise<AdditionalRe
       { idempotent: true },
     );
     return rows.map((row) => mapAdditionalRewardRow(row));
-  } catch {
+  } catch (error) {
+    // 列欠落（42703）だけを縮退対象にする。確定列・reward_pack_names・
+    // collection_name・raid 列のいずれが欠けても従来チェインが列セットを
+    // 段階的に落として処理する。接続断など他の失敗は「確定なし」の一覧を
+    // 返して誤表示するより、エラーとして返す方が正しい（#2130）。
+    if (!isPgMissingColumnError(error)) {
+      throw error;
+    }
     const rows = await listAdditionalRewardsWithoutGuaranteePg(streamerId);
     return rows.map((row) => ({ ...row, guaranteed_rarities: [], guaranteed_count: 0 }));
   }
@@ -1070,7 +1115,16 @@ async function getAdditionalRewardForUpdatePg(
 async function getGuaranteeStateForUpdatePg(
   streamerId: string,
   rewardId: string,
-): Promise<{ available: boolean; drawCount: number | null; rarities: string[]; count: number }> {
+): Promise<{
+  available: boolean;
+  drawCount: number | null;
+  rarities: string[];
+  count: number;
+  // #2130: CAS 用の生値。正規化前の列値をそのまま返す（null = SQL NULL、
+  // undefined = 列を読めなかった = CAS しない）。
+  raritiesRaw: unknown;
+  countRaw: unknown;
+}> {
   try {
     const rows = await withDbRetry(
       async () => {
@@ -1099,6 +1153,8 @@ async function getGuaranteeStateForUpdatePg(
       drawCount: row && Number.isInteger(Number(row.draw_count)) ? Number(row.draw_count) : null,
       rarities: normalizeStoredGuaranteedRarities(row?.guaranteed_rarities),
       count: normalizeStoredGuaranteedCount(row?.guaranteed_count),
+      raritiesRaw: row?.guaranteed_rarities,
+      countRaw: row?.guaranteed_count,
     };
   } catch (error) {
     if (!isPgMissingNamedColumnError(error, GUARANTEE_COLUMN_NAMES)) {
@@ -1130,10 +1186,12 @@ async function getGuaranteeStateForUpdatePg(
       drawCount: rows[0] && Number.isInteger(Number(rows[0].draw_count)) ? Number(rows[0].draw_count) : null,
       rarities: [],
       count: 0,
+      raritiesRaw: undefined,
+      countRaw: undefined,
     };
   } catch (error) {
     if (isRaidOptionsSchemaErrorPg(error)) {
-      return { available: false, drawCount: null, rarities: [], count: 0 };
+      return { available: false, drawCount: null, rarities: [], count: 0, raritiesRaw: undefined, countRaw: undefined };
     }
     throw error;
   }
@@ -1176,6 +1234,14 @@ interface UpdateCasExpectation {
   collectionName?: string | null;
   // Issue #1994: lookup で読めた生の reward_pack_names（列未デプロイ窓では undefined）。
   packNames?: unknown[];
+  // #2130: lookup で読めた確定枠の生値（guaranteed_rarities / guaranteed_count）。
+  // 確定フィールドを明示的に書く更新でのみ設定する。孤立レアリティ免除
+  // （findUnknownGuaranteeRarity の currentRarities）は「lookup 時点の現在値と
+  // 同じ」ことを根拠にするため、lookup〜UPDATE の間に別リクエストが確定枠を
+  // 変えると、削除済みレアリティ名を古いタブが書き戻せてしまう。現在値を
+  // WHERE に含めてその競合を0行更新として検出する（packNames と同じ CAS）。
+  guaranteeRarities?: unknown;
+  guaranteeCount?: unknown;
 }
 
 /**
@@ -1239,6 +1305,25 @@ async function updateAdditionalRewardPg(
         if (cas?.packNames !== undefined) {
           predicates.push(eq(streamerAdditionalGachaRewardsWithPackNamesTable.reward_pack_names, cas.packNames as string[]));
         }
+        // #2130: 確定枠の現在値も CAS に含める。lookup 時点の値から正規化・免除判定を
+        // 行うため、間に別リクエストが確定枠を変えると古い値の書き戻しになり得る。
+        // JSONB の等値比較は要素順まで含む構造比較（packNames と同じ）。
+        // 列自体は更新対象テーブルの定義が変わっても同じ物理テーブルを指すため、
+        // SET に確定列が無い更新（本来ここには来ない）でも SQL は成立する。
+        if (cas?.guaranteeRarities !== undefined) {
+          predicates.push(
+            cas.guaranteeRarities === null
+              ? isNull(streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_rarities)
+              : eq(streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_rarities, cas.guaranteeRarities as string[]),
+          );
+        }
+        if (cas?.guaranteeCount !== undefined) {
+          predicates.push(
+            cas.guaranteeCount === null
+              ? isNull(streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_count)
+              : eq(streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_count, Number(cas.guaranteeCount)),
+          );
+        }
         // Issue #1994（PR #1995 必須1）: Drizzle の .set() は定義に無いキーを SET から黙って
         // 捨てる。payload に reward_pack_names を含むときだけ拡張定義で UPDATE し、
         // 含まないとき（枚数だけの更新・列欠落で剥がした後の再試行）は本体定義を使う。
@@ -1268,13 +1353,22 @@ async function updateAdditionalRewardPg(
         // （先頭が同じ [A,B] → [A,C]）も同じ理由で対象にする。
         // draw_countのみ・同値更新・列未デプロイ再試行は最終状態が同じで CAS 条件も
         // 維持されるため、従来どおり冪等リトライを許可する。
+        // #2130: 確定枠を明示的に書く更新も同じ理由で対象にする。CAS 付きで確定枠を
+        // 「別の値」へ変える更新は、初回COMMIT成功後に応答だけ失われると再試行時の
+        // CAS が0行になり、成功済みなのに409へ誤分類し得る。
         idempotent: !(
           ("collection_name" in payload &&
             cas?.collectionName !== undefined &&
             payload.collection_name !== cas.collectionName) ||
           ("reward_pack_names" in payload &&
             cas?.packNames !== undefined &&
-            JSON.stringify(payload.reward_pack_names) !== JSON.stringify(cas.packNames))
+            JSON.stringify(payload.reward_pack_names) !== JSON.stringify(cas.packNames)) ||
+          ("guaranteed_count" in payload &&
+            cas?.guaranteeCount !== undefined &&
+            payload.guaranteed_count !== cas.guaranteeCount) ||
+          ("guaranteed_rarities" in payload &&
+            cas?.guaranteeRarities !== undefined &&
+            JSON.stringify(payload.guaranteed_rarities) !== JSON.stringify(cas.guaranteeRarities))
         ),
       },
     );
@@ -1292,9 +1386,16 @@ async function updateAdditionalRewardPg(
     if (Object.keys(payload).length === 0) return { kind: "no-op", collectionNameStripped };
     const rows = await runUpdate(payload, mode, cas);
     if (rows.length === 0) {
-      return cas?.collectionName === undefined && cas?.packNames === undefined
-        ? { kind: "not-found" }
-        : { kind: "conflict" };
+      // CAS 条件が1つでもあれば0行は「行が無い」ではなく「現在値が変わった」
+      // 可能性を優先して conflict にする（行の存在は呼び出し側の lookup で確認済み。
+      // packNames 導入時と同じ分類。#2130 で guarantee CAS も同じ扱いにする）。
+      const hasCas =
+        cas !== undefined &&
+        (cas.collectionName !== undefined ||
+          cas.packNames !== undefined ||
+          cas.guaranteeRarities !== undefined ||
+          cas.guaranteeCount !== undefined);
+      return hasCas ? { kind: "conflict" } : { kind: "not-found" };
     }
     return { kind: "ok", reward: rows[0] ?? null, collectionNameStripped, writtenFields: Object.keys(payload) };
   };
@@ -1334,10 +1435,11 @@ async function updateAdditionalRewardPg(
     if (isPgMissingNamedColumnError(error, GUARANTEE_COLUMN_NAMES)) {
       return { kind: "guarantee-unavailable", error };
     }
-    // CHECK 違反（guarantee_consistent: count<=draw_count・単発は確定なし）。アプリ層で検証済みの
-    // 値でも、lookup と UPDATE の間に別リクエストが draw_count を変えると起こりうる競合なので、
-    // 500 ではなく 409（再取得して再編集）にする。
-    if (getSqlState(error) === "23514") {
+    // CHECK 違反のうち確定枠の整合制約（guarantee_consistent）だけを 409 にする。
+    // アプリ層で検証済みの値でも、lookup と UPDATE の間に別リクエストが draw_count を
+    // 変えると起こりうる競合なので、500 ではなく 409（再取得して再編集）にする。
+    // 他の CHECK 制約違反は検証漏れのバグなので 409 にせず { kind: "error" }（500）へ。
+    if (isGuaranteeConsistentViolation(error)) {
       return { kind: "conflict" };
     }
     // Issue #1994: reward_pack_names 列のみ未デプロイの窓。SET に配列列が無い枚数だけの
@@ -1350,8 +1452,20 @@ async function updateAdditionalRewardPg(
       const strippedPackNames = stripped.reward_pack_names;
       delete stripped.reward_pack_names;
       const lostExtraPacks = Array.isArray(strippedPackNames) && strippedPackNames.length > 1;
+      // #2130: 確定枠の CAS は reward_pack_names 列の欠落とは独立して維持する
+      // （確定列が存在する環境で pack_names 列だけ欠ける窓でも、確定枠の
+      // stale write 防止を外さない）。
       const legacyCas: UpdateCasExpectation | undefined =
-        expected?.collectionName !== undefined ? { collectionName: expected.collectionName } : undefined;
+        expected &&
+        (expected.collectionName !== undefined ||
+          expected.guaranteeRarities !== undefined ||
+          expected.guaranteeCount !== undefined)
+          ? {
+              ...(expected.collectionName !== undefined ? { collectionName: expected.collectionName } : {}),
+              ...(expected.guaranteeRarities !== undefined ? { guaranteeRarities: expected.guaranteeRarities } : {}),
+              ...(expected.guaranteeCount !== undefined ? { guaranteeCount: expected.guaranteeCount } : {}),
+            }
+          : undefined;
       try {
         return await tryUpdate(stripped, lostExtraPacks, "legacy", legacyCas);
       } catch (retryError) {
@@ -1646,16 +1760,36 @@ export async function PUT(request: NextRequest) {
     // Issue #1994: 配列列は lookup で読めた（= 列が存在する）ときだけ CAS に含める。
     const writesPackBinding = "collection_name" in updatePayload && !currentResult.collectionNameUnavailable;
     const currentPackNamesColumn = currentResult.reward.reward_pack_names;
+    // #2130: 確定フィールドを明示的に書く更新（guarantee が確定値を持つ）は、
+    // lookup 時点の確定枠の生値を CAS に含める。drawCount 変更に伴う SQL 式での
+    // 保証調整（guarantee 未指定）は UPDATE 時点の行で評価されるため CAS 不要。
+    // 生値が読めていない（undefined）ときは CAS から外す（= 比較不能なので
+    // 保証なし更新と同じ扱い。available=true なら通常は必ず読めている）。
+    const writesGuaranteeFields =
+      guarantee !== undefined && guaranteeState.available &&
+      (guaranteeState.raritiesRaw !== undefined || guaranteeState.countRaw !== undefined);
+    const casExpectation: UpdateCasExpectation | undefined =
+      (writesPackBinding || writesGuaranteeFields)
+        ? {
+            ...(writesPackBinding
+              ? {
+                  collectionName: currentResult.reward.collection_name,
+                  ...(Array.isArray(currentPackNamesColumn) ? { packNames: currentPackNamesColumn } : {}),
+                }
+              : {}),
+            ...(writesGuaranteeFields
+              ? {
+                  ...(guaranteeState.raritiesRaw !== undefined ? { guaranteeRarities: guaranteeState.raritiesRaw } : {}),
+                  ...(guaranteeState.countRaw !== undefined ? { guaranteeCount: guaranteeState.countRaw } : {}),
+                }
+              : {}),
+          }
+        : undefined;
     const updateOutcome = await updateAdditionalRewardPg(
       streamer.id,
       rewardId,
       updatePayload,
-      writesPackBinding
-        ? {
-            collectionName: currentResult.reward.collection_name,
-            ...(Array.isArray(currentPackNamesColumn) ? { packNames: currentPackNamesColumn } : {}),
-          }
-        : undefined,
+      casExpectation,
       guaranteeState.available,
     );
 

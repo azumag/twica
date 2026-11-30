@@ -155,10 +155,14 @@ async function getSubscriptionsByUserId(
  */
 /**
  * 追加報酬の一覧（確定列込み）。最初に確定列（guaranteed_rarities / guaranteed_count）まで含む
- * 全列を1クエリで読み、通常運用では追加の往復を増やさない。失敗したら（確定列の 42703 に
- * 限らず）従来チェイン（getAdditionalRewardsWithoutGuaranteePg）へ委ね、確定なし
- * （[] / 0）を補う。従来チェインは自分で列欠落を判別し、列欠落以外のエラーは再スローする
- * ため、接続障害などを握りつぶして「確定なし」に見せることはない。
+ * 全列を1クエリで読み、通常運用では追加の往復を増やさない。列欠落（42703）だけ従来チェイン
+ * （getAdditionalRewardsWithoutGuaranteePg）へ委ね、確定なし（[] / 0）を補う。
+ * #2130: それ以外の失敗（接続断など）は再スローする。以前は全エラーで縮退していたため、
+ * 確定列 SELECT が一時的な接続断で失敗した直後に従来チェインが成功すると、確定ありの
+ * 報酬が guaranteed_count: 0 で返る表示上の誤りになっていた（streamer/
+ * additional-rewards の GET と同じ修正）。従来チェインは自分で列欠落を判別し、
+ * 列欠落以外のエラーは再スローするため、接続障害などを握りつぶして「確定なし」に
+ * 見せることはない。
  */
 async function getAdditionalRewardsPg(streamerId: string) {
   try {
@@ -194,7 +198,12 @@ async function getAdditionalRewardsPg(streamerId: string) {
         guaranteed_count: normalizeStoredGuaranteedCount(guaranteed_count),
       };
     });
-  } catch {
+  } catch (error) {
+    // 列欠落（42703）だけを縮退対象にする。接続断など他の失敗は「確定なし」の
+    // 一覧を返して誤表示するより、エラーとして返す方が正しい（#2130）。
+    if (!isPgMissingColumnError(error)) {
+      throw error;
+    }
     const rows = await getAdditionalRewardsWithoutGuaranteePg(streamerId);
     return rows.map((row) => ({ ...row, guaranteed_rarities: [] as string[], guaranteed_count: 0 }));
   }

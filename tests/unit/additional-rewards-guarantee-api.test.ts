@@ -5,7 +5,7 @@
  *  - POST/PUT: 形・範囲・対象レアリティ（既定4種 + custom_rarities）の検証、保存値、応答
  *  - PUT: 連数だけの更新でも保証が整合する（同じ UPDATE 内の SQL 式）、現在値と同じ孤立レアリティは免除
  *  - デプロイ窓（確定列が未作成 = 42703）: 読み取りは [] / 0 へ縮退、確定ありの保存は 503、確定なしの保存は継続
- *  - CHECK 違反（23514）は 500 ではなく 409
+ *  - CHECK 違反（23514）のうち guarantee_consistent 制約だけ 500 ではなく 409（#2130）
  *
  * DB はキュー式のモック（additional-rewards-api.test.ts と同じ方式）。実DBの CHECK / 列定義は
  * CI の planetscale-migration-postgres と migration の静的テストが担う。
@@ -387,6 +387,30 @@ describe("PUT /api/streamer/additional-rewards: レアリティ確定枠", () =>
     expect(response.status).toBe(409);
   });
 
+  it("23514 でも guarantee_consistent 以外の制約違反は409にせず500（#2130）", async () => {
+    primeDb({
+      selects: [{ rows: [streamer()] }, { rows: [currentReward] }, guaranteeState(10)],
+      updates: [{ error: { code: "23514", constraint_name: "streamer_additional_gacha_rewards_rarities_valid", message: "new row violates check constraint" } }],
+    });
+
+    const response = await PUT(request({ rewardId: REWARD_ID, guaranteedCount: 2, guaranteedRarities: ["epic"] }, "PUT"));
+
+    expect(response.status).toBe(500);
+  });
+
+  it("確定枠の明示更新が CAS 不一致（0行更新）なら409（#2130）", async () => {
+    // lookup 後に別リクエストが確定枠を変えた競合。孤立レアリティ免除の
+    // すり抜け（古いタブが削除済み名を書き戻す）を CAS で検出する。
+    primeDb({
+      selects: [{ rows: [streamer()] }, { rows: [currentReward] }, guaranteeState(10, ["epic"], 1)],
+      updates: [{ rows: [] }],
+    });
+
+    const response = await PUT(request({ rewardId: REWARD_ID, guaranteedCount: 2, guaranteedRarities: ["epic"] }, "PUT"));
+
+    expect(response.status).toBe(409);
+  });
+
   describe("デプロイ窓（確定列が未作成 = 42703）", () => {
     // 確定列つきの読み取りが失敗し、連数だけを読む縮退 SELECT が成功する並び。
     const windowSelects = [
@@ -469,5 +493,20 @@ describe("GET /api/streamer/additional-rewards: レアリティ確定枠", () =>
     expect(body[0].guaranteed_count).toBe(0);
     expect(selectFields[1]).toContain("guaranteed_count");
     expect(selectFields[2]).not.toContain("guaranteed_count");
+  });
+
+  it("確定列 SELECT が列欠落以外（権限エラー等）で失敗したら縮退せず500（#2130）", async () => {
+    // 接続断系コードだと withDbRetry がリトライして遅くなるため、
+    // リトライ対象外の 42501（権限エラー）で即座に失敗させる。
+    primeDb({
+      selects: [
+        { rows: [{ id: "streamer-1" }] },
+        { error: { code: "42501", message: "permission denied for table streamer_additional_gacha_rewards" } },
+      ],
+    });
+
+    const response = await GET(new NextRequest("http://localhost/api/streamer/additional-rewards"));
+
+    expect(response.status).toBe(500);
   });
 });
