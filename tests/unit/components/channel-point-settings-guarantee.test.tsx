@@ -280,7 +280,11 @@ describe("ChannelPointSettings: レアリティ確定枠", () => {
 
   describe("追加フォーム", () => {
     const pickNewReward = () => {
-      const select = document.querySelector('select option[value="new-reward"]')!.parentElement as HTMLSelectElement;
+      // メイン報酬の select にも同じ報酬が並ぶため、追加フォーム側（プレースホルダが
+      // 「追加する引き換えを選択」）の select を特定する。
+      const select = Array.from(document.querySelectorAll("select")).find((el) =>
+        el.textContent?.includes("-- 追加する引き換えを選択 --"),
+      ) as HTMLSelectElement;
       fireEvent.change(select, { target: { value: "new-reward" } });
     };
     const addButton = () => screen.getByRole("button", { name: "追加" });
