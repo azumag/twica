@@ -64,6 +64,8 @@ function mockFetch(additionalRewards: unknown[]): FetchMock {
         eventSubStatus: "active",
       });
     }
+    // 追加は「EventSub 購読 → DB 保存」の2段階。購読が成功しないと DB の POST に進まない。
+    if (url.includes("/api/twitch/eventsub/subscribe")) return json({ success: true });
     if (url.includes("/api/streamer/additional-rewards") && method === "GET") return json(additionalRewards);
     if (url.includes("/api/streamer/additional-rewards") && (method === "POST" || method === "PUT")) {
       return json({ success: true });
