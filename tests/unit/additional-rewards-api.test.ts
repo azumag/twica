@@ -324,8 +324,9 @@ describe("/api/streamer/additional-rewards PUT (update)", () => {
     }, "PUT"));
     expect(response.status).toBe(200);
     expect(updateCalls[0]).toEqual(expect.objectContaining({ draw_count: 10 }));
-    // 値が変わらないため checkCollectionHasActiveCards（3回目のselect）は走らない。
-    expect(db.select).toHaveBeenCalledTimes(2);
+    // 値が変わらないため checkCollectionHasActiveCards は走らない。3回目の select は
+    // レアリティ確定枠の現在状態の読み取り（連数だけの更新でも保証を整合させるために必要）。
+    expect(db.select).toHaveBeenCalledTimes(3);
   });
 
   it("clears collectionName to null (back to all cards)", async () => {

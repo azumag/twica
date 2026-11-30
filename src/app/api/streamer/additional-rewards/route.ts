@@ -1096,7 +1096,7 @@ async function getGuaranteeStateForUpdatePg(
     const row = rows[0];
     return {
       available: true,
-      drawCount: row ? Number(row.draw_count) : null,
+      drawCount: row && Number.isInteger(Number(row.draw_count)) ? Number(row.draw_count) : null,
       rarities: normalizeStoredGuaranteedRarities(row?.guaranteed_rarities),
       count: normalizeStoredGuaranteedCount(row?.guaranteed_count),
     };
@@ -1125,7 +1125,12 @@ async function getGuaranteeStateForUpdatePg(
       "Additional Rewards API: PUT guarantee lookup (no guarantee columns)",
       { idempotent: true },
     );
-    return { available: false, drawCount: rows[0] ? Number(rows[0].draw_count) : null, rarities: [], count: 0 };
+    return {
+      available: false,
+      drawCount: rows[0] && Number.isInteger(Number(rows[0].draw_count)) ? Number(rows[0].draw_count) : null,
+      rarities: [],
+      count: 0,
+    };
   } catch (error) {
     if (isRaidOptionsSchemaErrorPg(error)) {
       return { available: false, drawCount: null, rarities: [], count: 0 };
@@ -1493,40 +1498,6 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    // レアリティ確定枠: 現在状態を読み、確定フィールドの検証（連数との整合・対象の存在）と、
-    // draw_count だけが変わる更新での保証の解除/切り詰めに使う。
-    let guaranteeState: Awaited<ReturnType<typeof getGuaranteeStateForUpdatePg>>;
-    try {
-      guaranteeState = await getGuaranteeStateForUpdatePg(streamer.id, rewardId);
-    } catch (error) {
-      return handleDatabaseError(error, "Additional Rewards API: PUT guarantee lookup");
-    }
-    // 検証に使う連数 = リクエストの drawCount（変更後）、無ければ現在値。読めない窓は単発扱い
-    // （確定は 0 しか通らず、確定ありの保存は下で 503）。
-    const nextDrawCount = normalizedDrawCount ?? guaranteeState.drawCount ?? 1;
-    const guaranteeResult = resolveGuaranteeFields(body as Record<string, unknown>, nextDrawCount);
-    if (!guaranteeResult.ok) {
-      return NextResponse.json({ error: guaranteeResult.reason }, { status: 400 });
-    }
-    const guarantee = guaranteeResult.value;
-    if (guarantee && guarantee.count > 0) {
-      if (!guaranteeState.available) {
-        // 確定列が未デプロイの窓で、確定が有効な保存は黙って落とさず拒否する。
-        return NextResponse.json({ error: GUARANTEE_SCHEMA_PENDING_MESSAGE }, { status: 503 });
-      }
-      // 現在値と同じ要素は免除する（削除済みカスタムレアリティが残っていても、連数等の
-      // 他の編集で保存できなくならないように。パックの孤立参照と同じ方針）。
-      if (
-        findUnknownGuaranteeRarity(
-          guarantee.rarities,
-          Array.isArray(streamer.custom_rarities) ? streamer.custom_rarities : [],
-          guaranteeState.rarities,
-        ) !== null
-      ) {
-        return NextResponse.json({ error: "guaranteedRarities contains an unknown rarity" }, { status: 400 });
-      }
-    }
-
     const registeredPackNames: string[] = Array.isArray(streamer.card_pack_names)
       ? streamer.card_pack_names
       : [];
@@ -1587,6 +1558,42 @@ export async function PUT(request: NextRequest) {
         if (existenceByPack.get(name) === "absent") {
           return NextResponse.json({ error: ERROR_MESSAGES.COLLECTION_NOT_FOUND }, { status: 400 });
         }
+      }
+    }
+
+    // （位置の理由）確定枠の状態読み取りはパック検証・アクティブカード検査の後ろに置く。
+    // 追加の SELECT が先頭側に入ると、同じ追加報酬の検証系クエリの並びがずれるため。
+    // レアリティ確定枠: 現在状態を読み、確定フィールドの検証（連数との整合・対象の存在）と、
+    // draw_count だけが変わる更新での保証の解除/切り詰めに使う。
+    let guaranteeState: Awaited<ReturnType<typeof getGuaranteeStateForUpdatePg>>;
+    try {
+      guaranteeState = await getGuaranteeStateForUpdatePg(streamer.id, rewardId);
+    } catch (error) {
+      return handleDatabaseError(error, "Additional Rewards API: PUT guarantee lookup");
+    }
+    // 検証に使う連数 = リクエストの drawCount（変更後）、無ければ現在値。読めない窓は単発扱い
+    // （確定は 0 しか通らず、確定ありの保存は下で 503）。
+    const nextDrawCount = normalizedDrawCount ?? guaranteeState.drawCount ?? 1;
+    const guaranteeResult = resolveGuaranteeFields(body as Record<string, unknown>, nextDrawCount);
+    if (!guaranteeResult.ok) {
+      return NextResponse.json({ error: guaranteeResult.reason }, { status: 400 });
+    }
+    const guarantee = guaranteeResult.value;
+    if (guarantee && guarantee.count > 0) {
+      if (!guaranteeState.available) {
+        // 確定列が未デプロイの窓で、確定が有効な保存は黙って落とさず拒否する。
+        return NextResponse.json({ error: GUARANTEE_SCHEMA_PENDING_MESSAGE }, { status: 503 });
+      }
+      // 現在値と同じ要素は免除する（削除済みカスタムレアリティが残っていても、連数等の
+      // 他の編集で保存できなくならないように。パックの孤立参照と同じ方針）。
+      if (
+        findUnknownGuaranteeRarity(
+          guarantee.rarities,
+          Array.isArray(streamer.custom_rarities) ? streamer.custom_rarities : [],
+          guaranteeState.rarities,
+        ) !== null
+      ) {
+        return NextResponse.json({ error: "guaranteedRarities contains an unknown rarity" }, { status: 400 });
       }
     }
 

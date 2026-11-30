@@ -26,7 +26,7 @@ import { ERROR_MESSAGES } from '@/lib/constants'
 import { __resetTwitchAppTokenForTests } from '@/lib/twitch/app-token'
 import {
   streamers as streamersTable,
-  streamerAdditionalGachaRewardsWithPackNames as streamerAdditionalGachaRewardsWithPackNamesTable,
+  streamerAdditionalGachaRewardsWithGuarantee as streamerAdditionalGachaRewardsWithGuaranteeTable,
 } from '@/lib/db/schema'
 
 vi.mock('@/lib/logger', () => ({
@@ -152,10 +152,21 @@ const FALLBACK_REWARD_ROW = {
 
 // Issue #1994: 応答には GET /api/streamer/additional-rewards と同じ collection_names
 // （実効のパック割り当て）が付く。fixture に reward_pack_names が無い行は旧列から解決される。
-const EXPECTED_FULL_ADDITIONAL_REWARDS = [{ ...FULL_REWARD_ROW, collection_names: ['weapons'] }]
+// レアリティ確定枠: 列が NULL/未デプロイでも応答は常に guaranteed_rarities: [] / guaranteed_count: 0 を持つ。
+const EXPECTED_FULL_ADDITIONAL_REWARDS = [
+  { ...FULL_REWARD_ROW, collection_names: ['weapons'], guaranteed_rarities: [], guaranteed_count: 0 },
+]
 // フォールバック時は collection_name も null で補完される（#393 のバッジ表示に必要）
 const EXPECTED_FALLBACK_ADDITIONAL_REWARDS = [
-  { ...FALLBACK_REWARD_ROW, draw_count: 1, is_raid_limited: false, collection_name: null, collection_names: [] },
+  {
+    ...FALLBACK_REWARD_ROW,
+    draw_count: 1,
+    is_raid_limited: false,
+    collection_name: null,
+    collection_names: [],
+    guaranteed_rarities: [],
+    guaranteed_count: 0,
+  },
 ]
 
 // ---------------------------------------------------------------------------
@@ -175,12 +186,31 @@ interface DrizzleCallRecord {
 
 function createDrizzleBootstrapDbMock(
   streamerResponses: Array<{ rows?: Record<string, unknown>[]; error?: unknown }>,
-  rewardsResponses: Array<{ rows?: Record<string, unknown>[]; error?: unknown }> = [{ rows: [] }]
+  rewardsResponses: Array<{ rows?: Record<string, unknown>[]; error?: unknown }> = [{ rows: [] }],
+  // レアリティ確定枠の列（guaranteed_*）が DB にデプロイ済みか。
+  // false（既定）: 追加報酬の最初の拡張 SELECT（guaranteed_count を含む）だけが 42703 で失敗し、
+  //   rewardsResponses / calls には載らない。従来の縮退チェイン（draw_count / collection_name 欠落）
+  //   の fixture は「確定列より前の世代の DB」を表すので、既存の並びのまま使える。
+  // true: 拡張 SELECT も通常の問い合わせとして rewardsResponses を消費し calls に記録する。
+  guaranteeDeployed = false
 ) {
   const calls: DrizzleCallRecord[] = []
   let streamerCallIndex = 0
   let rewardCallIndex = 0
   const select = vi.fn((fields: Record<string, unknown>) => {
+    if (!guaranteeDeployed && 'guaranteed_count' in fields) {
+      const probe: any = {
+        from: vi.fn(() => probe),
+        where: vi.fn(() => probe),
+        orderBy: vi.fn(() =>
+          Promise.reject({
+            code: '42703',
+            message: 'column "guaranteed_rarities" of relation "streamer_additional_gacha_rewards" does not exist',
+          })
+        ),
+      }
+      return probe
+    }
     const call: DrizzleCallRecord = { fields }
     calls.push(call)
     const builder: any = {
@@ -255,10 +285,11 @@ function queueDiagnosticsFetchResponses() {
 
 async function runPlanetscalePath(
   streamerResponses: Array<{ rows?: Record<string, unknown>[]; error?: unknown }>,
-  rewardsResponses?: Array<{ rows?: Record<string, unknown>[]; error?: unknown }>
+  rewardsResponses?: Array<{ rows?: Record<string, unknown>[]; error?: unknown }>,
+  guaranteeDeployed = false
 ) {
   queueDiagnosticsFetchResponses()
-  const db = createDrizzleBootstrapDbMock(streamerResponses, rewardsResponses)
+  const db = createDrizzleBootstrapDbMock(streamerResponses, rewardsResponses, guaranteeDeployed)
   vi.mocked(getDb).mockResolvedValue({ db, sql: {} } as any)
   const res = await GET(request())
   const body = await res.json()
@@ -269,7 +300,8 @@ describe('GET /api/twitch/channel-point-bootstrap?diagnostics=1: フル select �
   it('PlanetScale の同一データを応答JSONへ反映する', async () => {
     const { res, body } = await runPlanetscalePath(
       [{ rows: [FULL_STREAMER_ROW] }],
-      [{ rows: [FULL_REWARD_ROW] }]
+      [{ rows: [FULL_REWARD_ROW] }],
+      true
     )
 
     expect(res.status).toBe(200)
@@ -278,13 +310,13 @@ describe('GET /api/twitch/channel-point-bootstrap?diagnostics=1: フル select �
   })
 
   it('streamers と rewards を各1回ずつ取得する', async () => {
-    const { db } = await runPlanetscalePath([{ rows: [FULL_STREAMER_ROW] }], [{ rows: [FULL_REWARD_ROW] }])
+    const { db } = await runPlanetscalePath([{ rows: [FULL_STREAMER_ROW] }], [{ rows: [FULL_REWARD_ROW] }], true)
     // streamers(limit終端) + rewards(orderBy終端) の2回だけ呼ばれる(フォールバック無し)
     expect(db.select).toHaveBeenCalledTimes(2)
   })
 
   it('クエリが streamers/streamer_additional_gacha_rewards への where/orderBy/limit を正しい実引数で呼び出す', async () => {
-    const { db } = await runPlanetscalePath([{ rows: [FULL_STREAMER_ROW] }], [{ rows: [FULL_REWARD_ROW] }])
+    const { db } = await runPlanetscalePath([{ rows: [FULL_STREAMER_ROW] }], [{ rows: [FULL_REWARD_ROW] }], true)
 
     expect(db.calls).toHaveLength(2)
     const streamerCall = db.calls[0]
@@ -292,14 +324,16 @@ describe('GET /api/twitch/channel-point-bootstrap?diagnostics=1: フル select �
     expect(streamerCall.whereCondition).toEqual(eq(streamersTable.twitch_user_id, TWITCH_USER_ID))
     expect(streamerCall.limitValue).toBe(1)
 
-    // Issue #1994: 追加報酬は reward_pack_names を持つ拡張定義で読む（collection_names 解決用）。
+    // Issue #1994 + レアリティ確定枠: 追加報酬は reward_pack_names と guaranteed_* を持つ拡張定義で読む。
     const rewardsCall = db.calls[1]
-    expect(rewardsCall.table).toBe(streamerAdditionalGachaRewardsWithPackNamesTable)
-    expect(Object.keys(rewardsCall.fields)).toContain('reward_pack_names')
-    expect(rewardsCall.whereCondition).toEqual(
-      eq(streamerAdditionalGachaRewardsWithPackNamesTable.streamer_id, FULL_STREAMER_ROW.id)
+    expect(rewardsCall.table).toBe(streamerAdditionalGachaRewardsWithGuaranteeTable)
+    expect(Object.keys(rewardsCall.fields)).toEqual(
+      expect.arrayContaining(['reward_pack_names', 'guaranteed_rarities', 'guaranteed_count'])
     )
-    expect(rewardsCall.orderByCondition).toEqual(asc(streamerAdditionalGachaRewardsWithPackNamesTable.created_at))
+    expect(rewardsCall.whereCondition).toEqual(
+      eq(streamerAdditionalGachaRewardsWithGuaranteeTable.streamer_id, FULL_STREAMER_ROW.id)
+    )
+    expect(rewardsCall.orderByCondition).toEqual(asc(streamerAdditionalGachaRewardsWithGuaranteeTable.created_at))
   })
 })
 
@@ -330,8 +364,9 @@ describe('GET /api/twitch/channel-point-bootstrap?diagnostics=1: raid系カラ�
     expect(body.additionalRewards).toEqual(EXPECTED_FALLBACK_ADDITIONAL_REWARDS)
     expect(body.raidGiftDrawCount).toBe(0)
 
-    // フォールバックが実際に発火した(各テーブル2回ずつクエリされた)ことの確認
-    expect(db.select).toHaveBeenCalledTimes(4)
+    // フォールバックが実際に発火した(streamers 2回 + rewards の確定列つき拡張 SELECT の失敗 1回
+    // + rewards の draw_count 欠落 → 縮退 2回)ことの確認
+    expect(db.select).toHaveBeenCalledTimes(5)
   })
 
   // 応答JSONの equality は既定値補完を、select-field assertion は未デプロイ列を
@@ -406,7 +441,13 @@ describe('GET /api/twitch/channel-point-bootstrap?diagnostics=1: raid系カラ�
 
     expect(res.status).toBe(200)
     expect(body.additionalRewards).toEqual([
-      { ...rewardWithoutCollectionName, collection_name: null, collection_names: [] },
+      {
+        ...rewardWithoutCollectionName,
+        collection_name: null,
+        collection_names: [],
+        guaranteed_rarities: [],
+        guaranteed_count: 0,
+      },
     ])
     // streamers 1回 + rewards 2回(full → no-collection_name)で復旧し、
     // raid列まで剥がすminimal queryには進まない。
@@ -454,6 +495,46 @@ describe('GET /api/twitch/channel-point-bootstrap?diagnostics=1: raid系カラ�
     // 3段目(最小列)は両方とも含まない
     expect(Object.keys(db.calls[3].fields)).not.toContain('collection_name')
     expect(Object.keys(db.calls[3].fields)).not.toContain('draw_count')
+  })
+})
+
+describe('GET /api/twitch/channel-point-bootstrap?diagnostics=1: レアリティ確定枠 (guaranteed_*)', () => {
+  it('保存済みの確定枠を guaranteed_rarities / guaranteed_count として返す（不正値は正規化）', async () => {
+    const { res, body } = await runPlanetscalePath(
+      [{ rows: [FULL_STREAMER_ROW] }],
+      [{ rows: [{ ...FULL_REWARD_ROW, guaranteed_rarities: ['epic', 'epic', 'legendary', 7], guaranteed_count: 2 }] }],
+      true
+    )
+
+    expect(res.status).toBe(200)
+    expect(body.additionalRewards[0].guaranteed_rarities).toEqual(['epic', 'legendary'])
+    expect(body.additionalRewards[0].guaranteed_count).toBe(2)
+  })
+
+  it('確定列だけ未デプロイ（42703）なら従来の列で読み直し、確定なし [] / 0 を補完する（pack 割り当ては失わない）', async () => {
+    const { res, body, db } = await runPlanetscalePath(
+      [{ rows: [FULL_STREAMER_ROW] }],
+      [{ rows: [{ ...FULL_REWARD_ROW, reward_pack_names: ['weapons', 'characters'] }] }]
+    )
+
+    expect(res.status).toBe(200)
+    expect(body.additionalRewards[0].collection_names).toEqual(['weapons', 'characters'])
+    expect(body.additionalRewards[0].guaranteed_rarities).toEqual([])
+    expect(body.additionalRewards[0].guaranteed_count).toBe(0)
+    // 確定列つき拡張 SELECT は失敗し calls に載らない。読み直しは reward_pack_names を含む従来定義。
+    expect(Object.keys(db.calls[1].fields)).toContain('reward_pack_names')
+    expect(Object.keys(db.calls[1].fields)).not.toContain('guaranteed_count')
+  })
+
+  it('確定列つき SELECT の失敗が 42703 でなくても縮退読み取りで応答を壊さない（確定なしで返す）', async () => {
+    const { res, body } = await runPlanetscalePath(
+      [{ rows: [FULL_STREAMER_ROW] }],
+      [{ error: { code: '42601', message: 'syntax error' } }, { rows: [FULL_REWARD_ROW] }],
+      true
+    )
+
+    expect(res.status).toBe(200)
+    expect(body.additionalRewards[0].guaranteed_count).toBe(0)
   })
 })
 

@@ -13,7 +13,7 @@ import { validateContentType } from "@/lib/request-validation";
 import { getDb } from "@/lib/db/client";
 import {
   streamerAdditionalGachaRewards as streamerAdditionalGachaRewardsTable,
-  streamerAdditionalGachaRewardsWithPackNames as streamerAdditionalGachaRewardsWithPackNamesTable,
+  streamerAdditionalGachaRewardsWithGuarantee as streamerAdditionalGachaRewardsWithGuaranteeTable,
 } from "@/lib/db/schema";
 import { ERROR_MESSAGES } from "@/lib/constants";
 
@@ -147,6 +147,25 @@ function createDrizzleDbMock(
   return { db, selectCalls, insertCalls, deleteCalls, updateCalls };
 }
 
+
+// レアリティ確定枠: 確定列つきの拡張 SELECT（fields に guaranteed_count を含む）を、
+// 「確定列が未デプロイの DB」として 42703 で失敗させる。呼び出し回数で応答を切り替える
+// 既存の縮退テストが、拡張 SELECT のぶんだけ並びがずれないよう、呼び出し番号には数えない。
+function guaranteeColumnsMissingBuilder() {
+  const builder: any = {
+    from: vi.fn(() => builder),
+    where: vi.fn(() => builder),
+    orderBy: vi.fn(() => builder),
+    limit: vi.fn(() => builder),
+    then: (onFulfilled: any, onRejected: any) =>
+      Promise.reject({
+        code: "42703",
+        message: 'column "guaranteed_rarities" of relation "streamer_additional_gacha_rewards" does not exist',
+      }).then(onFulfilled, onRejected),
+  };
+  return builder;
+}
+
 function primePgDb(mock: ReturnType<typeof createDrizzleDbMock>) {
   vi.mocked(getDb).mockResolvedValue({ db: mock.db, sql: {} } as any);
 }
@@ -196,10 +215,13 @@ describe("streamer/additional-rewards: PlanetScale契約 (#663)", () => {
       expect(pgResponse.status).toBe(200);
       // Issue #1994: 応答には実効パック割り当て collection_names が付く
       // （collection_name は先頭要素のミラー）。
-      expect(pgBody).toEqual([{ ...REWARD_ROW, collection_names: ["weapons"] }]);
+      // レアリティ確定枠: 応答には guaranteed_rarities / guaranteed_count が常に付く（未設定は [] / 0）。
+      expect(pgBody).toEqual([
+        { ...REWARD_ROW, collection_names: ["weapons"], guaranteed_rarities: [], guaranteed_count: 0 },
+      ]);
       expect(getDb).toHaveBeenCalled();
-      // Issue #1994: 一覧は reward_pack_names まで含む WithPackNames 定義で読む。
-      expect(pg.selectCalls[1].where).toEqual(eq(streamerAdditionalGachaRewardsWithPackNamesTable.streamer_id, "streamer-1"));
+      // Issue #1994 + 確定枠: 一覧は reward_pack_names と guaranteed_* まで含む拡張定義で読む。
+      expect(pg.selectCalls[1].where).toEqual(eq(streamerAdditionalGachaRewardsWithGuaranteeTable.streamer_id, "streamer-1"));
     });
 
     it("streamerが見つからなければ404", async () => {
@@ -215,6 +237,7 @@ describe("streamer/additional-rewards: PlanetScale契約 (#663)", () => {
       let selectCall = 0;
       const db = {
         select: vi.fn((fields: Record<string, unknown>) => {
+          if ("guaranteed_count" in fields) return guaranteeColumnsMissingBuilder();
           selectCall += 1;
           const thisCall = selectCall;
           const builder: any = {
@@ -281,6 +304,7 @@ describe("streamer/additional-rewards: PlanetScale契約 (#663)", () => {
       let selectCall = 0;
       const db = {
         select: vi.fn((fields: Record<string, unknown>) => {
+          if ("guaranteed_count" in fields) return guaranteeColumnsMissingBuilder();
           selectCall += 1;
           const thisCall = selectCall;
           const builder: any = {
@@ -545,6 +569,7 @@ describe("streamer/additional-rewards: PlanetScale契約 (#663)", () => {
       let selectCall = 0;
       const db = {
         select: vi.fn((fields: Record<string, unknown>) => {
+          if ("guaranteed_count" in fields) return guaranteeColumnsMissingBuilder();
           selectCall += 1;
           const thisCall = selectCall;
           const builder: any = {
@@ -631,7 +656,17 @@ describe("streamer/additional-rewards: PlanetScale契約 (#663)", () => {
       expect(getDb).toHaveBeenCalled();
       // パック割り当てを書く UPDATE は reward_pack_names を持つ拡張定義で発行する
       // （本体定義では Drizzle が配列列を SET から黙って捨てるため。PR #1995 必須1）。
-      expect(pg.updateCalls[0].table).toBe(streamerAdditionalGachaRewardsWithPackNamesTable);
+      // 連数が変わる更新は、保証を整合させる guaranteed_* の SET も同じ UPDATE に含むため、
+      // reward_pack_names と guaranteed_* の両方を持つ確定列込みの定義を使う
+      // （拡張定義は reward_pack_names も持つのでパック割り当ての書き込みは落ちない）。
+      expect(pg.updateCalls[0].table).toBe(streamerAdditionalGachaRewardsWithGuaranteeTable);
+      expect(pg.updateCalls[0].values).toEqual(
+        expect.objectContaining({
+          reward_pack_names: ["characters"],
+          guaranteed_count: expect.anything(),
+          guaranteed_rarities: expect.anything(),
+        })
+      );
       expect(pg.updateCalls[0].values).toEqual(
         expect.objectContaining({ collection_name: "characters", draw_count: 5 })
       );

@@ -546,8 +546,13 @@ describe('GET /api/streamer/additional-rewards: reward_pack_names 欠落窓の c
 
     expect(res.status).toBe(200)
     const rewardSelects = log.filter((q) => isSelectFrom(q, ADDITIONAL_TABLE))
-    expect(rewardSelects).toHaveLength(2)
-    expect(rewardSelects[1].sql).not.toContain('reward_pack_names')
+    // 確定列つきの拡張 SELECT → 確定列なしの従来 SELECT（reward_pack_names あり）→
+    // 旧列だけの SELECT の順に縮退する（両方未デプロイの窓では3回）。
+    expect(rewardSelects).toHaveLength(3)
+    expect(rewardSelects[0].sql).toContain('guaranteed_count')
+    expect(rewardSelects[1].sql).not.toContain('guaranteed_count')
+    expect(rewardSelects[1].sql).toContain('reward_pack_names')
+    expect(rewardSelects[2].sql).not.toContain('reward_pack_names')
     // [] だと UI が「すべてのカード」と表示し、編集保存で旧列のパックまで消える。
     expect(body[0].collection_names).toEqual(['A'])
   })
