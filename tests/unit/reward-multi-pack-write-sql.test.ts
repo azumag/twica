@@ -618,9 +618,12 @@ describe('GET /api/twitch/channel-point-bootstrap: 追加報酬の collection_na
 
     expect(res.status).toBe(200)
     const rewardSelects = log.filter((q) => isSelectFrom(q, ADDITIONAL_TABLE))
-    expect(rewardSelects).toHaveLength(2)
-    expect(rewardSelects[1].sql).not.toContain('reward_pack_names')
-    expect(rewardSelects[1].sql).toContain('"collection_name"')
+    // 確定列つきの拡張 SELECT → 従来の reward_pack_names あり SELECT → 旧列だけの SELECT の順に縮退する。
+    expect(rewardSelects).toHaveLength(3)
+    expect(rewardSelects[0].sql).toContain('"guaranteed_count"')
+    expect(rewardSelects[1].sql).not.toContain('"guaranteed_count"')
+    expect(rewardSelects[2].sql).not.toContain('reward_pack_names')
+    expect(rewardSelects[2].sql).toContain('"collection_name"')
     expect(body.additionalRewards[0].collection_names).toEqual(['A'])
   })
 })
