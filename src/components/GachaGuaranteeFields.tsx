@@ -87,25 +87,29 @@ export default function GachaGuaranteeFields({
       <span className="block font-medium">{t("title")}</span>
       <p className="mt-0.5 text-gray-400">{t("description")}</p>
 
-      <label className="mt-2 flex h-9 w-fit items-center gap-2 rounded-md border border-gray-600 bg-gray-700 pl-3 pr-1.5 text-sm text-gray-200 focus-within:border-purple-500 focus-within:ring-1 focus-within:ring-purple-500/40">
-        <span className="whitespace-nowrap text-xs text-gray-300">{t("countLabel")}</span>
-        <input
-          type="number"
-          min={0}
-          max={Math.min(drawCount, MAX_GUARANTEED_COUNT)}
-          aria-label={t("countAria", { variant: t(`variant.${variant}`) })}
-          value={count}
-          disabled={disabled}
-          // 範囲外の入力は黙って丸める（max 属性は手入力を止めないため）。0 に落とすときは
-          // 対象レアリティも空へ戻し、「枚数 0 なのに選択だけ残る」状態を作らない。
-          onChange={(e) => {
-            const next = Math.min(drawCount, Math.max(0, Math.trunc(Number(e.target.value) || 0)));
-            onChange({ count: next, rarities: next === 0 ? [] : rarities });
-          }}
-          className="h-7 w-12 rounded bg-gray-800 px-2 text-sm text-gray-100 focus:outline-none"
-        />
-      </label>
-      <span className="ml-2 text-gray-500">{t("countHint")}</span>
+      {/* ラベル枠とヒントを同じ flex 行に置く。以前は label(ブロック) の後ろに inline の
+          span を置いていたため、ヒントが枠の下の行に落ちて位置がずれていた。 */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <label className="flex h-9 w-fit items-center gap-2 rounded-md border border-gray-600 bg-gray-700 pl-3 pr-1.5 text-sm text-gray-200 focus-within:border-purple-500 focus-within:ring-1 focus-within:ring-purple-500/40">
+          <span className="whitespace-nowrap text-xs text-gray-300">{t("countLabel")}</span>
+          <input
+            type="number"
+            min={0}
+            max={Math.min(drawCount, MAX_GUARANTEED_COUNT)}
+            aria-label={t("countAria", { variant: t(`variant.${variant}`) })}
+            value={count}
+            disabled={disabled}
+            // 範囲外の入力は黙って丸める（max 属性は手入力を止めないため）。0 に落とすときは
+            // 対象レアリティも空へ戻し、「枚数 0 なのに選択だけ残る」状態を作らない。
+            onChange={(e) => {
+              const next = Math.min(drawCount, Math.max(0, Math.trunc(Number(e.target.value) || 0)));
+              onChange({ count: next, rarities: next === 0 ? [] : rarities });
+            }}
+            className="h-7 w-12 rounded bg-gray-800 px-2 text-sm text-gray-100 focus:outline-none"
+          />
+        </label>
+        <span className="text-gray-500">{t("countHint")}</span>
+      </div>
 
       {count > 0 && (
         <>
