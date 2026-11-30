@@ -150,8 +150,8 @@ describe("planGuaranteeRarityRemoval (#2130)", () => {
   it("does not remove default rarities even if listed in removedNames", () => {
     // 呼び出し側は custom_rarities の差分だけを渡すが、防御的に既定名が
     // removedNames に混ざっても保存値からは取り除かない。
-    expect(planGuaranteeRarityRemoval(["epic", "mythic"], 1, ["epic"])).toEqual({
-      rarities: ["mythic"],
+    expect(planGuaranteeRarityRemoval(["epic", "mythic"], 1, ["epic", "mythic"])).toEqual({
+      rarities: ["epic"],
       count: 1,
     });
   });
