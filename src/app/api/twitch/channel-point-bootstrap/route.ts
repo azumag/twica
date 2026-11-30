@@ -25,9 +25,14 @@ import { isMissingCollectionNameColumn, isMissingRewardPackNamesColumnError } fr
 import {
   streamers as streamersTable,
   streamerAdditionalGachaRewards as streamerAdditionalGachaRewardsTable,
+  streamerAdditionalGachaRewardsWithGuarantee as streamerAdditionalGachaRewardsWithGuaranteeTable,
   streamerAdditionalGachaRewardsWithPackNames as streamerAdditionalGachaRewardsWithPackNamesTable,
 } from "@/lib/db/schema";
 import { resolveEffectiveRewardPackNames } from "@/lib/validation/collection-name";
+import {
+  normalizeStoredGuaranteedCount,
+  normalizeStoredGuaranteedRarities,
+} from "@/lib/validation/gacha-guarantee";
 import {
   getChannelPointsAccessState,
   persistChannelPointsCapability,
@@ -148,7 +153,54 @@ async function getSubscriptionsByUserId(
  * - withDbRetry 内で発生した例外はそのまま伝播させる（呼び出し元の
  *   GET ハンドラの try/catch が handleApiError で 500 を返す既存挙動を維持）。
  */
+/**
+ * 追加報酬の一覧（確定列込み）。最初に確定列（guaranteed_rarities / guaranteed_count）まで含む
+ * 全列を1クエリで読み、通常運用では追加の往復を増やさない。失敗したら（確定列の 42703 に
+ * 限らず）従来チェイン（getAdditionalRewardsWithoutGuaranteePg）へ委ね、確定なし
+ * （[] / 0）を補う。従来チェインは自分で列欠落を判別し、列欠落以外のエラーは再スローする
+ * ため、接続障害などを握りつぶして「確定なし」に見せることはない。
+ */
 async function getAdditionalRewardsPg(streamerId: string) {
+  try {
+    const rows = await withDbRetry(
+      async () => {
+        const { db } = await getDb();
+        return db
+          .select({
+            id: streamerAdditionalGachaRewardsWithGuaranteeTable.id,
+            reward_id: streamerAdditionalGachaRewardsWithGuaranteeTable.reward_id,
+            reward_name: streamerAdditionalGachaRewardsWithGuaranteeTable.reward_name,
+            draw_count: streamerAdditionalGachaRewardsWithGuaranteeTable.draw_count,
+            is_raid_limited: streamerAdditionalGachaRewardsWithGuaranteeTable.is_raid_limited,
+            collection_name: streamerAdditionalGachaRewardsWithGuaranteeTable.collection_name,
+            reward_pack_names: streamerAdditionalGachaRewardsWithGuaranteeTable.reward_pack_names,
+            guaranteed_rarities: streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_rarities,
+            guaranteed_count: streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_count,
+            created_at: streamerAdditionalGachaRewardsWithGuaranteeTable.created_at,
+          })
+          .from(streamerAdditionalGachaRewardsWithGuaranteeTable)
+          .where(eq(streamerAdditionalGachaRewardsWithGuaranteeTable.streamer_id, streamerId))
+          .orderBy(asc(streamerAdditionalGachaRewardsWithGuaranteeTable.created_at));
+      },
+      "getAdditionalRewards:with-guarantee",
+      { idempotent: true },
+    );
+    return rows.map((row) => {
+      const { reward_pack_names, guaranteed_rarities, guaranteed_count, ...rest } = row;
+      return {
+        ...rest,
+        collection_names: resolveEffectiveRewardPackNames(reward_pack_names, row.collection_name),
+        guaranteed_rarities: normalizeStoredGuaranteedRarities(guaranteed_rarities),
+        guaranteed_count: normalizeStoredGuaranteedCount(guaranteed_count),
+      };
+    });
+  } catch {
+    const rows = await getAdditionalRewardsWithoutGuaranteePg(streamerId);
+    return rows.map((row) => ({ ...row, guaranteed_rarities: [] as string[], guaranteed_count: 0 }));
+  }
+}
+
+async function getAdditionalRewardsWithoutGuaranteePg(streamerId: string) {
   // 0段目（Issue #1994）: reward_pack_names まで含む全列。通常はここで成功する。
   const selectWithPackNames = () =>
     withDbRetry(

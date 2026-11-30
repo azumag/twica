@@ -1147,7 +1147,38 @@
       "raidStatusEnabled": "Raid gacha window enabled for 30 minutes",
       "raidStatusDisabled": "Raid gacha window disabled",
       "raidStatusFailed": "Failed to update raid gacha settings",
-      "addSuccessPackPending": "Additional redemption added (part of the pack assignment is pending deployment)"
+      "addSuccessPackPending": "Additional redemption added (part of the pack assignment is pending deployment)",
+      "guarantee": {
+        "title": "Guaranteed rarity slots (optional)",
+        "description": "The last few draws of a multi-draw always come from the rarities you choose.",
+        "countLabel": "Guaranteed cards",
+        "countAria": "Guaranteed cards ({variant}; 0 = none)",
+        "countHint": "0 = no guarantee (up to the draw count)",
+        "raritiesLabel": "Target rarities",
+        "raritiesAria": "Target rarities for the guaranteed slots ({variant})",
+        "presetsLabel": "Quick select",
+        "preset": {
+          "rareUp": "Rare or higher",
+          "epicUp": "Epic or higher",
+          "legendaryOnly": "Legendary"
+        },
+        "rarity": {
+          "common": "Common",
+          "rare": "Rare",
+          "epic": "Epic",
+          "legendary": "Legendary"
+        },
+        "removedRarity": "{name} (deleted)",
+        "needRarity": "Choose at least one target rarity when setting a guaranteed count.",
+        "noCardsWarning": "The selected pack has no active cards of the target rarities. The guaranteed slots will fall back to a normal draw.",
+        "zeroWeightWarning": "With automatic rarity weights, the target rarities have a 0% chance. The guaranteed slots will fall back to a normal draw.",
+        "badge": "{rarities} x{count} guaranteed",
+        "badgeRemoved": "Deleted guaranteed rarities: {names}",
+        "variant": {
+          "add": "add form",
+          "edit": "editing"
+        }
+      }
     },
     "collections": {
       "mainLabel": "Card pack for redemption",

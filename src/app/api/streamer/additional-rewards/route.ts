@@ -25,18 +25,26 @@ import {
 // GET、POST、DELETE の DB アクセスはすべて PlanetScale の単一接続を使う。
 // 接続は withDbRetry の queryFn 内で取得し、リトライ時に新しいクライアントを使う。
 // -----------------------------------------------------------------------------
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 
 import { withDbRetry } from "@/lib/db/retry";
-import { getErrorChain, getSqlState } from "@/lib/db/errors";
+import { getErrorChain, getSqlState, isPgMissingNamedColumnError } from "@/lib/db/errors";
 import {
   streamers as streamersTable,
   streamerAdditionalGachaRewards as streamerAdditionalGachaRewardsTable,
   streamerAdditionalGachaRewardsWithPackNames as streamerAdditionalGachaRewardsWithPackNamesTable,
   streamerAdditionalGachaRewardsWithoutCollectionName as streamerAdditionalGachaRewardsWithoutCollectionNameTable,
   streamerAdditionalGachaRewardsPackNamesOnly as streamerAdditionalGachaRewardsPackNamesOnlyTable,
+  streamerAdditionalGachaRewardsWithGuarantee as streamerAdditionalGachaRewardsWithGuaranteeTable,
 } from "@/lib/db/schema";
+import {
+  GUARANTEE_COLUMN_NAMES,
+  findUnknownGuaranteeRarity,
+  normalizeStoredGuaranteedCount,
+  normalizeStoredGuaranteedRarities,
+  resolveGuaranteeFields,
+} from "@/lib/validation/gacha-guarantee";
 
 type GenericDbError = { message?: string; code?: string; details?: string; hint?: string } | null | undefined;
 
@@ -77,6 +85,12 @@ const RAID_OPTIONS_SCHEMA_PENDING_MESSAGE =
 const PUT_RAID_OPTIONS_SCHEMA_PENDING_MESSAGE =
   "追加の引き換えのN連ガチャ設定がまだDBに反映されていません。少し待ってから再度お試しください。";
 
+// レアリティ確定枠の列（guaranteed_rarities / guaranteed_count）が未デプロイの窓で、確定が有効な
+// 保存を受けたときの 503 文言。保証なしの保存は旧列だけで継続するが、保証ありを黙って
+// 落とすと配信者が「確定のつもり」で運用してしまうため、保存自体を拒否する。
+const GUARANTEE_SCHEMA_PENDING_MESSAGE =
+  "レアリティ確定枠の設定がまだDBに反映されていません。少し待ってから再度お試しください。";
+
 interface AdditionalRewardRow {
   id: string;
   reward_id: string;
@@ -87,8 +101,14 @@ interface AdditionalRewardRow {
   // Issue #1994: 実効のパック割り当て（resolveEffectiveRewardPackNames 済み）。
   // collection_name は先頭要素のミラー（後方互換）。
   collection_names: string[];
+  // レアリティ確定枠。列未デプロイ窓は [] / 0（確定なし）で補う。
+  guaranteed_rarities: string[];
+  guaranteed_count: number;
   created_at: string | null;
 }
+
+// 確定列を持たない従来チェイン（listAdditionalRewardsWithoutGuaranteePg）の行形状。
+type AdditionalRewardRowWithoutGuarantee = Omit<AdditionalRewardRow, "guaranteed_rarities" | "guaranteed_count">;
 
 // ---------------------------------------------------------------------------
 // GET: ownership lookup + reward listing (read-only → PlanetScale の単一接続)
@@ -158,6 +178,21 @@ const ADDITIONAL_REWARD_RESPONSE_COLUMNS = {
   reward_pack_names: streamerAdditionalGachaRewardsWithPackNamesTable.reward_pack_names,
 } as const;
 
+// 確定列まで含む応答列（20261130120000 以降）。ADDITIONAL_REWARD_RESPONSE_COLUMNS に確定列を足し、
+// 列は拡張定義（WithGuarantee）から取る。GET と、確定列が存在する DB での PUT の RETURNING が使う。
+const ADDITIONAL_REWARD_GUARANTEE_RESPONSE_COLUMNS = {
+  id: streamerAdditionalGachaRewardsWithGuaranteeTable.id,
+  reward_id: streamerAdditionalGachaRewardsWithGuaranteeTable.reward_id,
+  reward_name: streamerAdditionalGachaRewardsWithGuaranteeTable.reward_name,
+  draw_count: streamerAdditionalGachaRewardsWithGuaranteeTable.draw_count,
+  is_raid_limited: streamerAdditionalGachaRewardsWithGuaranteeTable.is_raid_limited,
+  created_at: streamerAdditionalGachaRewardsWithGuaranteeTable.created_at,
+  collection_name: streamerAdditionalGachaRewardsWithGuaranteeTable.collection_name,
+  reward_pack_names: streamerAdditionalGachaRewardsWithGuaranteeTable.reward_pack_names,
+  guaranteed_rarities: streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_rarities,
+  guaranteed_count: streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_count,
+} as const;
+
 /**
  * DB 行（collection_name + reward_pack_names）を API 応答形状
  * （collection_name + collection_names）へ変換する。collection_names は
@@ -168,13 +203,28 @@ const ADDITIONAL_REWARD_RESPONSE_COLUMNS = {
  * 呼び出し側の列セットに合わせて汎用にする。reward_pack_names が無い行
  * （列未デプロイ窓の縮退）は旧列だけで解決される（resolve の規約）。
  */
-function mapAdditionalRewardRow<T extends { collection_name?: string | null; reward_pack_names?: unknown }>(
+function mapAdditionalRewardRow<
+  T extends {
+    collection_name?: string | null;
+    reward_pack_names?: unknown;
+    guaranteed_rarities?: unknown;
+    guaranteed_count?: unknown;
+  },
+>(
   row: T,
-): Omit<T, "reward_pack_names"> & { collection_names: string[] } {
-  const { reward_pack_names, ...rest } = row;
+): Omit<T, "reward_pack_names" | "guaranteed_rarities" | "guaranteed_count"> & {
+  collection_names: string[];
+  guaranteed_rarities: string[];
+  guaranteed_count: number;
+} {
+  const { reward_pack_names, guaranteed_rarities, guaranteed_count, ...rest } = row;
   return {
     ...rest,
     collection_names: resolveEffectiveRewardPackNames(reward_pack_names, row.collection_name),
+    // 確定列が無い行（列未デプロイ窓の縮退・確定なしの INSERT の RETURNING）は
+    // 「確定なし」と同義なので [] / 0 に正規化する。応答の形は常に同じにする。
+    guaranteed_rarities: normalizeStoredGuaranteedRarities(guaranteed_rarities),
+    guaranteed_count: normalizeStoredGuaranteedCount(guaranteed_count),
   };
 }
 
@@ -187,7 +237,9 @@ function mapAdditionalRewardRow<T extends { collection_name?: string | null; rew
  * 側のフォールバック取得がさらに raid 列欠落で失敗した場合は、そのままより
  * 少ない列セット（最終フォールバック）へ続けてカスケードする。
  */
-async function listAdditionalRewardsPg(streamerId: string): Promise<AdditionalRewardRow[]> {
+async function listAdditionalRewardsWithoutGuaranteePg(
+  streamerId: string,
+): Promise<AdditionalRewardRowWithoutGuarantee[]> {
   const selectFull = () =>
     withDbRetry(
       async () => {
@@ -303,6 +355,36 @@ async function listAdditionalRewardsPg(streamerId: string): Promise<AdditionalRe
 
 
 
+/**
+ * 追加報酬の一覧（確定列込み）。最初に確定列まで含む全列を1クエリで読み、通常運用では
+ * 追加の往復を増やさない。失敗したら（確定列の 42703 に限らず）従来チェイン
+ * （listAdditionalRewardsWithoutGuaranteePg）へ委ね、確定なし（[] / 0）を補う。
+ * 従来チェインは自分で列欠落を判別し、列欠落以外のエラーは再スローするため、
+ * 接続障害などを握りつぶして「確定なし」に見せることはない。
+ * 確定列の 42703 が isRaidOptionsSchemaErrorPg（draw_count 判定）に拾われて 503 に
+ * 化けないのは、そちらの判定が従来チェイン内のエラーにしか適用されないため。
+ */
+async function listAdditionalRewardsPg(streamerId: string): Promise<AdditionalRewardRow[]> {
+  try {
+    const rows = await withDbRetry(
+      async () => {
+        const { db } = await getDb();
+        return db
+          .select(ADDITIONAL_REWARD_GUARANTEE_RESPONSE_COLUMNS)
+          .from(streamerAdditionalGachaRewardsWithGuaranteeTable)
+          .where(eq(streamerAdditionalGachaRewardsWithGuaranteeTable.streamer_id, streamerId))
+          .orderBy(asc(streamerAdditionalGachaRewardsWithGuaranteeTable.created_at));
+      },
+      "Additional Rewards API: GET(with guarantee)",
+      { idempotent: true },
+    );
+    return rows.map((row) => mapAdditionalRewardRow(row));
+  } catch {
+    const rows = await listAdditionalRewardsWithoutGuaranteePg(streamerId);
+    return rows.map((row) => ({ ...row, guaranteed_rarities: [], guaranteed_count: 0 }));
+  }
+}
+
 async function listAdditionalRewards(streamerId: string): Promise<AdditionalRewardRow[]> {
   // #663: 読み取り専用のため PlanetScale の単一接続を使用。
   return listAdditionalRewardsPg(streamerId);
@@ -373,6 +455,8 @@ interface StreamerForAdditionalRewardPost {
   id: string;
   channel_point_reward_id: string | null;
   card_pack_names: string[];
+  // レアリティ確定枠の対象レアリティの存在検証に使う（既定4種 + 配信者定義）。
+  custom_rarities: string[];
 }
 
 interface GetStreamerForAdditionalRewardPostResult {
@@ -392,6 +476,7 @@ async function getStreamerForAdditionalRewardPostPg(
             id: streamersTable.id,
             channel_point_reward_id: streamersTable.channel_point_reward_id,
             card_pack_names: streamersTable.card_pack_names,
+            custom_rarities: streamersTable.custom_rarities,
           })
           .from(streamersTable)
           .where(eq(streamersTable.twitch_user_id, twitchUserId))
@@ -411,6 +496,7 @@ async function getStreamerForAdditionalRewardPostPg(
               .select({
                 id: streamersTable.id,
                 channel_point_reward_id: streamersTable.channel_point_reward_id,
+                custom_rarities: streamersTable.custom_rarities,
               })
               .from(streamersTable)
               .where(eq(streamersTable.twitch_user_id, twitchUserId))
@@ -449,6 +535,8 @@ type InsertAdditionalRewardOutcome =
   //   - collection_name 列欠落: パック変更が全て未反映。
   | { kind: "ok"; reward: unknown; collectionNameStripped?: boolean }
   | { kind: "raid-options-unavailable"; error: unknown }
+  // 確定が有効な作成で、確定列が未デプロイ（503。黙って確定なしで作らない）。
+  | { kind: "guarantee-unavailable"; error: unknown }
   | { kind: "conflict" }
   | { kind: "error"; error: unknown };
 
@@ -470,6 +558,15 @@ async function insertAdditionalRewardPg(
     withDbRetry(
       async () => {
         const { db } = await getDb();
+        // レアリティ確定枠: payload に確定列を含む（= 確定が有効な作成）ときだけ拡張定義で
+        // INSERT する。拡張定義は確定列と reward_pack_names の両方を列挙するが、確定列を持つ
+        // DB には先行 migration の列も必ずあるため、omitCollectionName 系の縮退は組み合わせない。
+        if ("guaranteed_count" in payload) {
+          return db
+            .insert(streamerAdditionalGachaRewardsWithGuaranteeTable)
+            .values(payload as typeof streamerAdditionalGachaRewardsWithGuaranteeTable.$inferInsert)
+            .returning();
+        }
         if ("reward_pack_names" in payload) {
           return db
             .insert(
@@ -512,6 +609,11 @@ async function insertAdditionalRewardPg(
     const rows = await runInsert(insertPayload);
     return { kind: "ok", reward: rows[0] ?? null };
   } catch (error) {
+    // 確定列が未デプロイ（42703 かつ列名が確定列）。確定が有効な作成は黙って確定なしへ
+    // 落とさず 503 にする。他の欠落列のフォールバックより先に判定する（列名の誤検知防止）。
+    if ("guaranteed_count" in insertPayload && isPgMissingNamedColumnError(error, GUARANTEE_COLUMN_NAMES)) {
+      return { kind: "guarantee-unavailable", error };
+    }
     // Issue #393: deploy-window safety. Strip collection_name and retry if the
     // column is not migrated yet. Must run BEFORE the raid-options check because
     // both match the same generic missing-column shape; otherwise we would
@@ -655,6 +757,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // レアリティ確定枠（任意）。形・範囲（0〜drawCount、単発は0のみ）はここで検証し、
+    // 対象レアリティの存在検証は streamer.custom_rarities が要るため下で行う。
+    const guaranteeResult = resolveGuaranteeFields(body, normalizedDrawCount);
+    if (!guaranteeResult.ok) {
+      return NextResponse.json({ error: guaranteeResult.reason }, { status: 400 });
+    }
+
     // Get streamer info to verify ownership
     // ストリーマー情報を取得して所有権を確認
     const { streamer, cardPackNamesUnavailable } = await getStreamerForAdditionalRewardPost(
@@ -707,6 +816,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: ERROR_MESSAGES.COLLECTION_NOT_REGISTERED }, { status: 400 });
     }
 
+    // レアリティ確定枠の対象が既定4種または配信者の custom_rarities に存在することを検証する
+    // （POST は現在値が無いので「変更なし」免除は無い）。
+    const guarantee = guaranteeResult.value;
+    if (
+      guarantee &&
+      guarantee.count > 0 &&
+      findUnknownGuaranteeRarity(
+        guarantee.rarities,
+        Array.isArray(streamer.custom_rarities) ? streamer.custom_rarities : [],
+      ) !== null
+    ) {
+      return NextResponse.json({ error: "guaranteedRarities contains an unknown rarity" }, { status: 400 });
+    }
+
     // デプロイ窓でmembership検証ができない間は、新しいパック紐付けの書き込み
     // 自体を見送る(報酬自体の作成は続行)。
     const collectionNameSkippedDeployWindow =
@@ -745,8 +868,23 @@ export async function POST(request: NextRequest) {
       insertPayload.reward_pack_names = collectionNamesResult.value;
       insertPayload.collection_name = toLegacyCollectionName(collectionNamesResult.value);
     }
+    // 確定は有効（count>0）のときだけ payload に載せる。確定なしの作成は DB 既定値（[] / 0）に
+    // 任せ、確定列が未デプロイでも従来どおり作成できるようにする。
+    if (guarantee && guarantee.count > 0) {
+      insertPayload.guaranteed_rarities = guarantee.rarities;
+      insertPayload.guaranteed_count = guarantee.count;
+    }
 
     const insertOutcome = await insertAdditionalReward(insertPayload);
+
+    if (insertOutcome.kind === "guarantee-unavailable") {
+      logger.warn("Additional reward guarantee schema is not ready; refusing to create a reward without its guarantee", {
+        rewardId,
+        streamerId: streamer.id,
+        error: (insertOutcome.error as { message?: string } | null | undefined)?.message,
+      });
+      return NextResponse.json({ error: GUARANTEE_SCHEMA_PENDING_MESSAGE }, { status: 503 });
+    }
 
     if (insertOutcome.kind === "raid-options-unavailable") {
       const errForLog = insertOutcome.error as { message?: string } | null | undefined;
@@ -915,6 +1053,92 @@ async function getAdditionalRewardForUpdatePg(
   }
 }
 
+/**
+ * PUT 用: 更新対象の確定枠の現在状態（draw_count / guaranteed_*）を読む。
+ *
+ * 既存の更新前 lookup（getAdditionalRewardForUpdatePg）に列を足さず別クエリにするのは、
+ * その lookup が collection_name / reward_pack_names の列欠落フォールバックを多段に持つため、
+ * 確定列を織り込むと組み合わせが爆発するから。PUT は設定画面の保存でしか呼ばれない低頻度
+ * 経路なので、1往復の追加を許容する。
+ *
+ * - available: 確定列が存在するか。false の窓では確定の書き込みを行わず、確定ありの保存は 503、
+ *   確定なし（count=0 のクリア）は書き込み不要として無視する。
+ * - drawCount: 現在の連数（列欠落窓などで読めなければ null）。drawCount 未指定の PUT が確定枚数を
+ *   検証するとき、および draw_count を変える PUT が保証の切り詰め要否を判断するときに使う。
+ * 列欠落以外のエラーは握りつぶさず例外として投げる（呼び出し側が 500 にする）。
+ */
+async function getGuaranteeStateForUpdatePg(
+  streamerId: string,
+  rewardId: string,
+): Promise<{ available: boolean; drawCount: number | null; rarities: string[]; count: number }> {
+  try {
+    const rows = await withDbRetry(
+      async () => {
+        const { db } = await getDb();
+        return db
+          .select({
+            draw_count: streamerAdditionalGachaRewardsWithGuaranteeTable.draw_count,
+            guaranteed_rarities: streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_rarities,
+            guaranteed_count: streamerAdditionalGachaRewardsWithGuaranteeTable.guaranteed_count,
+          })
+          .from(streamerAdditionalGachaRewardsWithGuaranteeTable)
+          .where(
+            and(
+              eq(streamerAdditionalGachaRewardsWithGuaranteeTable.streamer_id, streamerId),
+              eq(streamerAdditionalGachaRewardsWithGuaranteeTable.reward_id, rewardId),
+            ),
+          )
+          .limit(1);
+      },
+      "Additional Rewards API: PUT guarantee lookup",
+      { idempotent: true },
+    );
+    const row = rows[0];
+    return {
+      available: true,
+      drawCount: row && Number.isInteger(Number(row.draw_count)) ? Number(row.draw_count) : null,
+      rarities: normalizeStoredGuaranteedRarities(row?.guaranteed_rarities),
+      count: normalizeStoredGuaranteedCount(row?.guaranteed_count),
+    };
+  } catch (error) {
+    if (!isPgMissingNamedColumnError(error, GUARANTEE_COLUMN_NAMES)) {
+      throw error;
+    }
+  }
+  // 確定列が未デプロイ: draw_count だけ読む。draw_count 列自体が無い窓（raid 列より古い）は
+  // 後続の UPDATE が 503 にするため、ここでは drawCount: null で続行する。
+  try {
+    const rows = await withDbRetry(
+      async () => {
+        const { db } = await getDb();
+        return db
+          .select({ draw_count: streamerAdditionalGachaRewardsTable.draw_count })
+          .from(streamerAdditionalGachaRewardsTable)
+          .where(
+            and(
+              eq(streamerAdditionalGachaRewardsTable.streamer_id, streamerId),
+              eq(streamerAdditionalGachaRewardsTable.reward_id, rewardId),
+            ),
+          )
+          .limit(1);
+      },
+      "Additional Rewards API: PUT guarantee lookup (no guarantee columns)",
+      { idempotent: true },
+    );
+    return {
+      available: false,
+      drawCount: rows[0] && Number.isInteger(Number(rows[0].draw_count)) ? Number(rows[0].draw_count) : null,
+      rarities: [],
+      count: 0,
+    };
+  } catch (error) {
+    if (isRaidOptionsSchemaErrorPg(error)) {
+      return { available: false, drawCount: null, rarities: [], count: 0 };
+    }
+    throw error;
+  }
+}
+
 type UpdateAdditionalRewardOutcome =
   // collectionNameStripped: 列未デプロイ窓で要求したパック変更の一部または全部を
   // 書けなかった場合に true。呼び出し元へ伝え、応答に collectionNameSkippedDeployWindow
@@ -934,6 +1158,8 @@ type UpdateAdditionalRewardOutcome =
   | { kind: "no-op"; collectionNameStripped?: boolean }
   // draw_count / is_raid_limited 列未デプロイ窓（POST と同じ 503 扱い）。
   | { kind: "raid-options-unavailable"; error: unknown }
+  // 確定列が未デプロイ（lookup 後に列が消えた等の競合でのみ到達。503）。
+  | { kind: "guarantee-unavailable"; error: unknown }
   | { kind: "error"; error: unknown };
 
 /**
@@ -966,6 +1192,9 @@ async function updateAdditionalRewardPg(
   rewardId: string,
   updatePayload: Record<string, unknown>,
   expected: UpdateCasExpectation | undefined,
+  // 確定列が存在する DB か（呼び出し側の事前 lookup で判明済み）。true のとき通常の RETURNING に
+  // 確定列を含める。false の窓では含めない（RETURNING で 42703 が再発するため）。
+  withGuarantee: boolean,
 ): Promise<UpdateAdditionalRewardOutcome> {
   // 列未デプロイ窓では RETURNING にも欠落列を含めない。SET から外しても RETURNING 側で
   // 42703 が再発するため（レビュー指摘対応。Issue #1994 必須3: 枚数だけの PUT でも
@@ -974,7 +1203,9 @@ async function updateAdditionalRewardPg(
   // 明示列に揃え、API 全体で streamer_id の有無を統一する（streamer_id は返さない）。
   const returningColumns = (mode: UpdateReturningMode) =>
     mode === "full"
-      ? ADDITIONAL_REWARD_RESPONSE_COLUMNS
+      ? withGuarantee
+        ? ADDITIONAL_REWARD_GUARANTEE_RESPONSE_COLUMNS
+        : ADDITIONAL_REWARD_RESPONSE_COLUMNS
       : mode === "legacy"
         ? ADDITIONAL_REWARD_LEGACY_RESPONSE_COLUMNS
         : ADDITIONAL_REWARD_COLUMNS_WITHOUT_COLLECTION_NAME;
@@ -1011,7 +1242,14 @@ async function updateAdditionalRewardPg(
         // Issue #1994（PR #1995 必須1）: Drizzle の .set() は定義に無いキーを SET から黙って
         // 捨てる。payload に reward_pack_names を含むときだけ拡張定義で UPDATE し、
         // 含まないとき（枚数だけの更新・列欠落で剥がした後の再試行）は本体定義を使う。
-        const query = "reward_pack_names" in payload
+        // 確定列（guaranteed_*）を SET に含むときは確定列込みの定義を使う（上と同じ理由）。
+        // 拡張定義は reward_pack_names も持つので、パックと確定を同時に書く更新も1文で済む。
+        const query = "guaranteed_count" in payload
+          ? db
+              .update(streamerAdditionalGachaRewardsWithGuaranteeTable)
+              .set(payload as typeof streamerAdditionalGachaRewardsWithGuaranteeTable.$inferInsert)
+              .where(and(...predicates))
+          : "reward_pack_names" in payload
           ? db
               .update(streamerAdditionalGachaRewardsWithPackNamesTable)
               .set(payload as typeof streamerAdditionalGachaRewardsWithPackNamesTable.$inferInsert)
@@ -1090,6 +1328,18 @@ async function updateAdditionalRewardPg(
   try {
     return await tryUpdate(updatePayload, false, "full", expected);
   } catch (error) {
+    // 確定列が未デプロイ（42703 かつ列名が確定列）。事前 lookup で列の存在を確認済みなので
+    // 通常は到達しない（競合時のみ）。確定を黙って落とさず 503 にする。
+    // 他の欠落列フォールバックより先に判定する（列名の誤検知防止）。
+    if (isPgMissingNamedColumnError(error, GUARANTEE_COLUMN_NAMES)) {
+      return { kind: "guarantee-unavailable", error };
+    }
+    // CHECK 違反（guarantee_consistent: count<=draw_count・単発は確定なし）。アプリ層で検証済みの
+    // 値でも、lookup と UPDATE の間に別リクエストが draw_count を変えると起こりうる競合なので、
+    // 500 ではなく 409（再取得して再編集）にする。
+    if (getSqlState(error) === "23514") {
+      return { kind: "conflict" };
+    }
     // Issue #1994: reward_pack_names 列のみ未デプロイの窓。SET に配列列が無い枚数だけの
     // 更新でも、成功時 RETURNING の reward_pack_names で 42703 になる（必須3）ため、
     // 「SET にあるか」ではなく列欠落エラーそのもので分岐する。配列列を SET・RETURNING・
@@ -1311,6 +1561,44 @@ export async function PUT(request: NextRequest) {
       }
     }
 
+    // （位置の理由）確定枠の状態読み取りはパック検証・アクティブカード検査の後ろに置く。
+    // 追加の SELECT が先頭側に入ると、同じ追加報酬の検証系クエリの並びがずれるため。
+    // レアリティ確定枠: 現在状態を読み、確定フィールドの検証（連数との整合・対象の存在）と、
+    // draw_count だけが変わる更新での保証の解除/切り詰めに使う。
+    // 常に読む（確定にも連数にも触れない更新でも）。availability が分かっていないと、RETURNING に
+    // 確定列を含められず、確定ありの報酬を更新した応答が guaranteed_count: 0 に化けるため。
+    let guaranteeState: Awaited<ReturnType<typeof getGuaranteeStateForUpdatePg>>;
+    try {
+      guaranteeState = await getGuaranteeStateForUpdatePg(streamer.id, rewardId);
+    } catch (error) {
+      return handleDatabaseError(error, "Additional Rewards API: PUT guarantee lookup");
+    }
+    // 検証に使う連数 = リクエストの drawCount（変更後）、無ければ現在値。読めない窓は単発扱い
+    // （確定は 0 しか通らず、確定ありの保存は下で 503）。
+    const nextDrawCount = normalizedDrawCount ?? guaranteeState.drawCount ?? 1;
+    const guaranteeResult = resolveGuaranteeFields(body as Record<string, unknown>, nextDrawCount);
+    if (!guaranteeResult.ok) {
+      return NextResponse.json({ error: guaranteeResult.reason }, { status: 400 });
+    }
+    const guarantee = guaranteeResult.value;
+    if (guarantee && guarantee.count > 0) {
+      if (!guaranteeState.available) {
+        // 確定列が未デプロイの窓で、確定が有効な保存は黙って落とさず拒否する。
+        return NextResponse.json({ error: GUARANTEE_SCHEMA_PENDING_MESSAGE }, { status: 503 });
+      }
+      // 現在値と同じ要素は免除する（削除済みカスタムレアリティが残っていても、連数等の
+      // 他の編集で保存できなくならないように。パックの孤立参照と同じ方針）。
+      if (
+        findUnknownGuaranteeRarity(
+          guarantee.rarities,
+          Array.isArray(streamer.custom_rarities) ? streamer.custom_rarities : [],
+          guaranteeState.rarities,
+        ) !== null
+      ) {
+        return NextResponse.json({ error: "guaranteedRarities contains an unknown rarity" }, { status: 400 });
+      }
+    }
+
     // 更新するフィールドを構築。collection_name / reward_pack_names は値が
     // 指定された場合のみ含め、列未デプロイ窓でも更新自体を壊さない
     // （POST と同じ方針）。両列を同じ UPDATE で書き、旧列には先頭要素をミラーする。
@@ -1321,6 +1609,22 @@ export async function PUT(request: NextRequest) {
     }
     if (normalizedDrawCount !== undefined) {
       updatePayload.draw_count = normalizedDrawCount;
+    }
+    if (guaranteeState.available) {
+      if (guarantee) {
+        // 確定フィールドが明示された更新: 検証済みの値をそのまま書く（count=0 は [] へ正規化済み）。
+        updatePayload.guaranteed_rarities = guarantee.rarities;
+        updatePayload.guaranteed_count = guarantee.count;
+      } else if (normalizedDrawCount !== undefined && normalizedDrawCount !== guaranteeState.drawCount) {
+        // 確定フィールド無しで連数だけ変わる更新: 同じ UPDATE 内の SQL 式で保証を整合させる。
+        //   - 単発化（<=1）: 保証を解除（count=0, rarities=[]）。CHECK は単発の確定を禁じる。
+        //   - 連数が確定枚数を下回る: 枚数を新しい連数へ切り詰める（対象レアリティは維持）。
+        // 事前 lookup の値から app 側で計算して書くと、lookup と UPDATE の間に保証が別リクエスト
+        // で変わったとき CHECK 違反（23514）で 500 になる。DB が UPDATE 時点の行で評価する式にして
+        // 競合を避ける（式は冪等なので接続断の再試行も安全）。更新後の値は RETURNING で応答へ返す。
+        updatePayload.guaranteed_count = sql`CASE WHEN ${normalizedDrawCount}::int <= 1 THEN 0 ELSE LEAST(guaranteed_count, ${normalizedDrawCount}::int) END`;
+        updatePayload.guaranteed_rarities = sql`CASE WHEN ${normalizedDrawCount}::int <= 1 THEN '[]'::jsonb ELSE guaranteed_rarities END`;
+      }
     }
 
     if (Object.keys(updatePayload).length === 0) {
@@ -1352,7 +1656,17 @@ export async function PUT(request: NextRequest) {
             ...(Array.isArray(currentPackNamesColumn) ? { packNames: currentPackNamesColumn } : {}),
           }
         : undefined,
+      guaranteeState.available,
     );
+
+    if (updateOutcome.kind === "guarantee-unavailable") {
+      logger.warn("Additional reward guarantee schema is not ready; refusing to update", {
+        rewardId,
+        streamerId: streamer.id,
+        error: (updateOutcome.error as { message?: string } | null | undefined)?.message,
+      });
+      return NextResponse.json({ error: GUARANTEE_SCHEMA_PENDING_MESSAGE }, { status: 503 });
+    }
 
     if (updateOutcome.kind === "not-found") {
       // collection_name 列未デプロイ窓で CAS を使えない場合に、lookup 後の削除が

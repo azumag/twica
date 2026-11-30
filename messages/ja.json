@@ -1147,7 +1147,38 @@
       "raidStatusEnabled": "レイドガチャ受付を30分間有効にしました",
       "raidStatusDisabled": "レイドガチャ受付を停止しました",
       "raidStatusFailed": "レイドガチャ設定の更新に失敗しました",
-      "addSuccessPackPending": "追加の引き換えを登録しました（パック割り当ての一部は反映待ちです）"
+      "addSuccessPackPending": "追加の引き換えを登録しました（パック割り当ての一部は反映待ちです）",
+      "guarantee": {
+        "title": "レアリティ確定枠（任意）",
+        "description": "複数連のうち最後の数枠を、選んだレアリティのカードから必ず排出します。",
+        "countLabel": "確定枚数",
+        "countAria": "確定枚数（{variant}。0で確定枠なし）",
+        "countHint": "0 で確定枠なし（連数以下）",
+        "raritiesLabel": "対象レアリティ",
+        "raritiesAria": "レアリティ確定枠の対象レアリティ（{variant}）",
+        "presetsLabel": "クイック選択",
+        "preset": {
+          "rareUp": "レア以上",
+          "epicUp": "エピック以上",
+          "legendaryOnly": "レジェンダリー"
+        },
+        "rarity": {
+          "common": "コモン",
+          "rare": "レア",
+          "epic": "エピック",
+          "legendary": "レジェンダリー"
+        },
+        "removedRarity": "{name}（削除済み）",
+        "needRarity": "確定枚数を設定する場合は、対象レアリティを1つ以上選んでください。",
+        "noCardsWarning": "選択中のパックに、対象レアリティの有効なカードがありません。確定枠は通常の抽選になります。",
+        "zeroWeightWarning": "レアリティ自動配分で、対象レアリティの排出確率が0%です。確定枠は通常の抽選になります。",
+        "badge": "{rarities} {count}枚確定",
+        "badgeRemoved": "確定対象のレアリティが削除済み: {names}",
+        "variant": {
+          "add": "追加フォーム",
+          "edit": "編集中"
+        }
+      }
     },
     "collections": {
       "mainLabel": "引き換え対象のカードパック",

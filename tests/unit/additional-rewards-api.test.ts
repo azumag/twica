@@ -324,8 +324,9 @@ describe("/api/streamer/additional-rewards PUT (update)", () => {
     }, "PUT"));
     expect(response.status).toBe(200);
     expect(updateCalls[0]).toEqual(expect.objectContaining({ draw_count: 10 }));
-    // 値が変わらないため checkCollectionHasActiveCards（3回目のselect）は走らない。
-    expect(db.select).toHaveBeenCalledTimes(2);
+    // 値が変わらないため checkCollectionHasActiveCards は走らない。3回目の select は
+    // レアリティ確定枠の現在状態の読み取り（連数だけの更新でも保証を整合させるために必要）。
+    expect(db.select).toHaveBeenCalledTimes(3);
   });
 
   it("clears collectionName to null (back to all cards)", async () => {
@@ -392,7 +393,10 @@ describe("/api/streamer/additional-rewards PUT (update)", () => {
       collectionName: "weapons",
     }, "PUT"));
     expect(response.status).toBe(200);
-    expect(db.select).toHaveBeenCalledTimes(2);
+    // 3回目の select は checkCollectionHasActiveCards ではなく、レアリティ確定枠の現在状態の読み取り
+    // （応答に確定枠を正しく返すため、更新内容に関わらず常に読む）。
+    expect(db.select).toHaveBeenCalledTimes(3);
+    expect(Object.keys(db.select.mock.calls[2][0] as Record<string, unknown>)).toContain("guaranteed_count");
     expect(updateCalls[0]).toEqual(expect.objectContaining({ collection_name: "weapons" }));
   });
 

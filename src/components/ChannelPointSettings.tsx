@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useId } from "react";
 import { useTranslations } from "next-intl";
 import { logger } from "@/lib/logger";
-import { ERROR_MESSAGES } from "@/lib/constants";
+import { ERROR_MESSAGES, RARITIES } from "@/lib/constants";
 import { CHANNEL_POINT_SCOPES } from "@/lib/twitch/scopes";
 import { parseTwitchAuthorizationResponse } from "@/lib/twitch/authorization-response";
 import { DEFAULT_PACK_SENTINEL, isReservedCollectionName } from "@/lib/validation/collection-name";
@@ -15,6 +15,12 @@ import {
 } from "@/lib/twitch/eventsub-status";
 import { parseMaintenanceError } from "@/lib/maintenance/client";
 import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
+import GachaGuaranteeFields from "./GachaGuaranteeFields";
+import {
+  isGuaranteeIncomplete,
+  matchGuaranteePreset,
+  type GuaranteeHintCard,
+} from "@/lib/gacha-guarantee-hints";
 
 export { deriveEventSubStatus } from "@/lib/twitch/eventsub-status";
 
@@ -38,8 +44,27 @@ interface AdditionalReward {
   // Issue #1994: 実効パック割り当て（API は collection_names で返す）。
   // 旧APIやdeploy窓では undefined になりうるため collection_name にフォールバックする。
   collection_names?: string[];
+  // レアリティ確定枠（20261130120000）。旧APIやdeploy窓では undefined になりうる
+  // ため、読む側は undefined を「確定なし（[] / 0）」として扱う。
+  guaranteed_rarities?: string[];
+  guaranteed_count?: number;
   created_at: string;
 }
+
+// 確定枠の保存済み値（undefined は確定なし）。
+const rewardGuarantee = (reward: AdditionalReward): { count: number; rarities: string[] } => {
+  const count = reward.guaranteed_count ?? 0;
+  return count > 0 ? { count, rarities: reward.guaranteed_rarities ?? [] } : { count: 0, rarities: [] };
+};
+
+// 編集フォームの確定枠が保存済みの値から変わったか。対象レアリティは集合として比較する
+// （チェックの ON/OFF 順で並びが変わるため。パックの sameRewardPackSelection と同じ理由）。
+// 枚数 0 のときは対象レアリティを比較しない（保存形は常に []）。
+const isGuaranteeChanged = (reward: AdditionalReward, count: number, rarities: readonly string[]): boolean => {
+  const saved = rewardGuarantee(reward);
+  if (saved.count !== count) return true;
+  return count > 0 && !sameRewardPackSelection(saved.rarities, rarities);
+};
 
 // Issue #1994: 追加報酬行の実効パック割り当て。collection_names が無い
 // （deploy窓や旧API）ときは collection_name から1要素配列を作る。
@@ -99,6 +124,19 @@ interface ChannelPointSettingsProps {
     // 「デフォルト」(未分類)パックの表示名オーバーライド。null は汎用ラベル。
     defaultPackName: string | null;
   };
+  /**
+   * 追加報酬のレアリティ確定枠の入力・表示に使う配信者データ。
+   * customRarities は選択肢と「削除済み」警告の判定に、cards と重み設定は
+   * 「パックに該当カードが無い / 自動配分で重み 0」の注意書きの判定に使う
+   * （保存は妨げない）。未指定（旧呼び出し・テスト）では既定4種のみ・注意書きなし。
+   */
+  guaranteeContext?: {
+    customRarities: string[];
+    cards: GuaranteeHintCard[];
+    rarityWeights: Record<string, number> | null;
+    rarityWeightsScope: string | null;
+    packRarityWeights: Record<string, Record<string, number>> | null;
+  };
 }
 
 /**
@@ -114,6 +152,7 @@ export default function ChannelPointSettings({
   currentCollectionNames = null,
   compact = false,
   cardPacks,
+  guaranteeContext,
 }: ChannelPointSettingsProps) {
   const t = useTranslations("channelPointSettings");
   const tCommon = useTranslations("common");
@@ -171,11 +210,17 @@ export default function ChannelPointSettings({
   const [addingAdditional, setAddingAdditional] = useState(false);
   const [selectedAdditionalRewardId, setSelectedAdditionalRewardId] = useState("");
   const [additionalDrawCount, setAdditionalDrawCount] = useState(1);
+  // レアリティ確定枠の入力（追加フォーム）。count 0 = 確定なし。drawCount を 1 へ下げたときは
+  // 0 / [] へリセットする（単発に確定枠は無い）。
+  const [additionalGuaranteeCount, setAdditionalGuaranteeCount] = useState(0);
+  const [additionalGuaranteeRarities, setAdditionalGuaranteeRarities] = useState<string[]>([]);
   // 追加報酬の編集（パック変更・枚数変更）用 state。editingRewardId が非 null の
   // ときだけ該当行の下に編集フォームを表示する。
   const [editingRewardId, setEditingRewardId] = useState<string | null>(null);
   const [editingCollectionNames, setEditingCollectionNames] = useState<string[]>([]);
   const [editingDrawCount, setEditingDrawCount] = useState(1);
+  const [editingGuaranteeCount, setEditingGuaranteeCount] = useState(0);
+  const [editingGuaranteeRarities, setEditingGuaranteeRarities] = useState<string[]>([]);
   const [updatingAdditional, setUpdatingAdditional] = useState(false);
   const [raidGiftDrawCount, setRaidGiftDrawCount] = useState(0);
   const [updatingRaidGift, setUpdatingRaidGift] = useState(false);
@@ -671,6 +716,11 @@ export default function ChannelPointSettings({
           ...(selectedAdditionalCollectionNames.length > 0
             ? { collectionNames: selectedAdditionalCollectionNames }
             : {}),
+          // 確定枠は有効（枚数>0）のときだけ送る。送らなければ DB 既定（確定なし）になり、
+          // 確定列が未デプロイの窓でも通常の追加が壊れない（Issue #1996 任意4 と同じ方針）。
+          ...(additionalDrawCount >= 2 && additionalGuaranteeCount > 0
+            ? { guaranteedCount: additionalGuaranteeCount, guaranteedRarities: additionalGuaranteeRarities }
+            : {}),
         }),
       });
 
@@ -694,6 +744,8 @@ export default function ChannelPointSettings({
       setSelectedAdditionalRewardId("");
       setSelectedAdditionalCollectionNames([]);
       setAdditionalDrawCount(1);
+      setAdditionalGuaranteeCount(0);
+      setAdditionalGuaranteeRarities([]);
       await fetchAdditionalRewards();
       await fetchEventSubStatus(selectedRewardId);
       setRaidEventSubWarning(raidSubscriptionWarning);
@@ -724,7 +776,8 @@ export default function ChannelPointSettings({
       const hasUnsavedChanges =
         currentReward !== null &&
         (!sameRewardPackSelection(editingCollectionNames, effectiveRewardPackNames(currentReward)) ||
-          editingDrawCount !== currentReward.draw_count);
+          editingDrawCount !== currentReward.draw_count ||
+          isGuaranteeChanged(currentReward, editingGuaranteeCount, editingGuaranteeRarities));
       if (hasUnsavedChanges && !window.confirm(t("additionalRewards.editDiscardConfirm"))) {
         return;
       }
@@ -732,6 +785,9 @@ export default function ChannelPointSettings({
     setEditingRewardId(reward.reward_id);
     setEditingCollectionNames(effectiveRewardPackNames(reward));
     setEditingDrawCount(reward.draw_count);
+    const guarantee = rewardGuarantee(reward);
+    setEditingGuaranteeCount(guarantee.count);
+    setEditingGuaranteeRarities(guarantee.rarities);
   };
 
   /**
@@ -741,6 +797,8 @@ export default function ChannelPointSettings({
     setEditingRewardId(null);
     setEditingCollectionNames([]);
     setEditingDrawCount(1);
+    setEditingGuaranteeCount(0);
+    setEditingGuaranteeRarities([]);
   };
 
   /**
@@ -780,6 +838,13 @@ export default function ChannelPointSettings({
             ? {}
             : { collectionNames: editingCollectionNames }),
           drawCount: editingDrawCount,
+          // 確定枠は保存済みの値から変わったときだけ送る（pack と同じ理由: 変更が無いのに
+          // 毎回送ると確定列の UPDATE になり、列未デプロイの窓で連数の編集まで失敗する）。
+          // 連数だけを変えた場合はサーバーが同じ UPDATE 内で確定枚数を切り詰め/解除する。
+          // 単発へ下げたときは枚数 0 を明示して解除する（フォーム側で 0 / [] にリセット済み）。
+          ...(editingReward && isGuaranteeChanged(editingReward, editingGuaranteeCount, editingGuaranteeRarities)
+            ? { guaranteedCount: editingGuaranteeCount, guaranteedRarities: editingGuaranteeRarities }
+            : {}),
         }),
       });
       const data = await response.json();
@@ -1149,6 +1214,36 @@ export default function ChannelPointSettings({
   const resolvePackControlMode = (hasBinding: boolean): "enabled" | "disabled" | "hidden" => {
     if (!cardPacks || cardPacks.canManage) return "enabled";
     return hasBinding ? "disabled" : "hidden";
+  };
+  // レアリティ確定枠の表示用。既定4種はローカライズ名、カスタムは配信者が付けた名前をそのまま出す。
+  const customRarityNames = guaranteeContext?.customRarities ?? [];
+  const isDefaultRarity = (name: string) => RARITIES.some((r) => r.value === name);
+  const guaranteeRarityLabel = (name: string) =>
+    isDefaultRarity(name) ? t(`additionalRewards.guarantee.rarity.${name}`) : name;
+  // 注意書き（パックに該当カードが無い等）の判定に使う配信者データ + 選択中のパック。
+  const guaranteePoolContext = (packNames: string[]) =>
+    guaranteeContext
+      ? {
+          packNames,
+          cards: guaranteeContext.cards,
+          rarityWeights: guaranteeContext.rarityWeights,
+          rarityWeightsScope: guaranteeContext.rarityWeightsScope,
+          packRarityWeights: guaranteeContext.packRarityWeights,
+        }
+      : undefined;
+  // drawCount の変更に確定枠を追従させる。単発（<2）は確定なし、枚数は連数以下に丸める。
+  const followDrawCount = (
+    nextDrawCount: number,
+    count: number,
+    setCount: (value: number) => void,
+    setRarities: (value: string[]) => void,
+  ) => {
+    if (nextDrawCount < 2) {
+      setCount(0);
+      setRarities([]);
+    } else if (count > nextDrawCount) {
+      setCount(nextDrawCount);
+    }
   };
   const mainPackControlMode = resolvePackControlMode(selectedCollectionNames.length > 0);
   const additionalPackControlMode = resolvePackControlMode(selectedAdditionalCollectionNames.length > 0);
@@ -1689,6 +1784,33 @@ export default function ChannelPointSettings({
                                  {t("collections.all")}
                                </span>
                              )}
+                             {/* レアリティ確定枠。プリセットと同じ集合は「エピック以上」のように短く、
+                                 それ以外は選択中のレアリティ名を並べる。配信者が削除したカスタム
+                                 レアリティが対象に残っている場合は、抽選が通常プールへフォール
+                                 バックする旨を警告色で示す（パックの「登録解除済み」と同じ方針）。 */}
+                             {(() => {
+                               const guarantee = rewardGuarantee(reward);
+                               if (guarantee.count <= 0 || guarantee.rarities.length === 0) return null;
+                               const presetId = matchGuaranteePreset(guarantee.rarities);
+                               const label = presetId
+                                 ? t(`additionalRewards.guarantee.preset.${presetId}`)
+                                 : guarantee.rarities.map(guaranteeRarityLabel).join(" / ");
+                               const removedNames = guarantee.rarities.filter(
+                                 (name) => !isDefaultRarity(name) && !customRarityNames.includes(name),
+                               );
+                               return (
+                                 <>
+                                   <span className="rounded bg-amber-500/10 px-2 py-0.5 text-amber-200 ring-1 ring-amber-500/30">
+                                     {t("additionalRewards.guarantee.badge", { rarities: label, count: guarantee.count })}
+                                   </span>
+                                   {guaranteeContext && removedNames.length > 0 && (
+                                     <span className="rounded bg-amber-500/20 px-2 py-0.5 text-amber-200">
+                                       {t("additionalRewards.guarantee.badgeRemoved", { names: removedNames.join(" / ") })}
+                                     </span>
+                                   )}
+                                 </>
+                               );
+                             })()}
                            </div>
                          </div>
                          <div className="flex shrink-0 items-center gap-3 pl-3">
@@ -1744,6 +1866,18 @@ export default function ChannelPointSettings({
                                )
                              )}
                            </div>
+                           <GachaGuaranteeFields
+                             variant="edit"
+                             drawCount={editingDrawCount}
+                             count={editingGuaranteeCount}
+                             rarities={editingGuaranteeRarities}
+                             onChange={(next) => {
+                               setEditingGuaranteeCount(next.count);
+                               setEditingGuaranteeRarities(next.rarities);
+                             }}
+                             customRarities={customRarityNames}
+                             poolContext={guaranteePoolContext(editingCollectionNames)}
+                           />
                            <div className="mt-2 grid gap-2 sm:grid-cols-[160px_auto] sm:items-center">
                              <label className="group flex h-9 items-center gap-2 rounded-md border border-gray-600 bg-gray-700 pl-3 pr-1.5 text-sm text-gray-200 transition-colors hover:border-gray-500 focus-within:border-purple-500 focus-within:ring-1 focus-within:ring-purple-500/40">
                                <span className="whitespace-nowrap text-xs text-gray-300">
@@ -1761,7 +1895,11 @@ export default function ChannelPointSettings({
                                  // Issue #641: onChange clamp must match the `max` attribute above,
                                  // otherwise keyboard-entered values beyond the old 10 cap would be
                                  // silently truncated back down (max alone doesn't block typed input).
-                                 onChange={(e) => setEditingDrawCount(Math.min(15, Math.max(1, Number(e.target.value) || 1)))}
+                                 onChange={(e) => {
+                                   const next = Math.min(15, Math.max(1, Number(e.target.value) || 1));
+                                   setEditingDrawCount(next);
+                                   followDrawCount(next, editingGuaranteeCount, setEditingGuaranteeCount, setEditingGuaranteeRarities);
+                                 }}
                                  className="h-7 w-12 rounded bg-gray-800 px-2 text-sm text-gray-100 focus:outline-none"
                                />
                              </label>
@@ -1769,7 +1907,11 @@ export default function ChannelPointSettings({
                                <button
                                  type="button"
                                  onClick={handleUpdateAdditionalReward}
-                                 disabled={updatingAdditional || isMaintenanceBlocked}
+                                 disabled={
+                                   updatingAdditional ||
+                                   isMaintenanceBlocked ||
+                                   isGuaranteeIncomplete(editingGuaranteeCount, editingGuaranteeRarities)
+                                 }
                                  title={isMaintenanceBlocked ? tMaintenance("writeDisabled") : undefined}
                                  className="inline-flex h-9 items-center justify-center rounded-md bg-purple-600 px-4 text-xs font-medium text-white shadow-sm transition-colors hover:bg-purple-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-800 disabled:cursor-not-allowed disabled:bg-gray-600 disabled:text-gray-400 disabled:shadow-none"
                                >
@@ -1848,13 +1990,22 @@ export default function ChannelPointSettings({
                      // Issue #641: onChange clamp must match the `max` attribute above,
                      // otherwise keyboard-entered values beyond the old 10 cap would be
                      // silently truncated back down (max alone doesn't block typed input).
-                     onChange={(e) => setAdditionalDrawCount(Math.min(15, Math.max(1, Number(e.target.value) || 1)))}
+                     onChange={(e) => {
+                       const next = Math.min(15, Math.max(1, Number(e.target.value) || 1));
+                       setAdditionalDrawCount(next);
+                       followDrawCount(next, additionalGuaranteeCount, setAdditionalGuaranteeCount, setAdditionalGuaranteeRarities);
+                     }}
                      className="h-7 w-12 rounded bg-gray-800 px-2 text-sm text-gray-100 focus:outline-none"
                    />
                  </label>
                  <button
                    onClick={handleAddAdditionalReward}
-                   disabled={addingAdditional || !selectedAdditionalRewardId || isMaintenanceBlocked}
+                   disabled={
+                     addingAdditional ||
+                     !selectedAdditionalRewardId ||
+                     isMaintenanceBlocked ||
+                     isGuaranteeIncomplete(additionalGuaranteeCount, additionalGuaranteeRarities)
+                   }
                    title={isMaintenanceBlocked ? tMaintenance("writeDisabled") : undefined}
                    className="inline-flex h-10 items-center justify-center rounded-md bg-purple-600 px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-purple-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-700 disabled:cursor-not-allowed disabled:bg-gray-600 disabled:text-gray-400 disabled:shadow-none"
                  >
@@ -1889,6 +2040,19 @@ export default function ChannelPointSettings({
                {additionalPackControlMode === "enabled" && showNoPacksRegisteredHint && (
                  <p className="mt-1 text-xs text-gray-500">{t("collections.packHint")}</p>
                )}
+               {/* レアリティ確定枠（任意）。drawCount >= 2 のときだけ表示される。 */}
+               <GachaGuaranteeFields
+                 variant="add"
+                 drawCount={additionalDrawCount}
+                 count={additionalGuaranteeCount}
+                 rarities={additionalGuaranteeRarities}
+                 onChange={(next) => {
+                   setAdditionalGuaranteeCount(next.count);
+                   setAdditionalGuaranteeRarities(next.rarities);
+                 }}
+                 customRarities={customRarityNames}
+                 poolContext={guaranteePoolContext(selectedAdditionalCollectionNames)}
+               />
              </SectionCard>
            )}
 

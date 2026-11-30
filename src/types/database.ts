@@ -607,6 +607,10 @@ export interface Database {
           // 常に一致するミラー。空配列なら collection_name を読む）。デプロイ窓では
           // 列が無く取得されないため optional。
           reward_pack_names?: string[]
+          // 20261130120000: N連の末尾 guaranteed_count 枠を guaranteed_rarities から抽選する
+          // 確定枠。デプロイ窓では列が無く取得されないため optional（無ければ [] / 0 = 確定なし）。
+          guaranteed_rarities?: string[]
+          guaranteed_count?: number
           created_at: string
         }
         Insert: {
@@ -618,6 +622,8 @@ export interface Database {
           is_raid_limited?: boolean
           collection_name?: string | null
           reward_pack_names?: string[]
+          guaranteed_rarities?: string[]
+          guaranteed_count?: number
           created_at?: string
         }
         Update: {
@@ -629,6 +635,8 @@ export interface Database {
           is_raid_limited?: boolean
           collection_name?: string | null
           reward_pack_names?: string[]
+          guaranteed_rarities?: string[]
+          guaranteed_count?: number
           created_at?: string
         }
       }
