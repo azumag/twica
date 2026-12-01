@@ -138,6 +138,18 @@ describe.each(["ja", "en"] as const)("/guide/features (%s)", (locale) => {
     expect(section("plans-image")).toContain(String(PLAN_MAX_IMAGE_WIDTH.patron));
   });
 
+  it("shows the copy-paste CSS samples only under the OBS custom CSS item", async () => {
+    const { container } = render(await FeaturesGuidePage());
+
+    const withSamples = [...container.querySelectorAll("article")].filter((article) => article.querySelector("pre"));
+    expect(withSamples.map((article) => article.id)).toEqual(["stream-customCss"]);
+    const code = [...withSamples[0].querySelectorAll("pre code")].map((node) => node.textContent ?? "");
+    expect(code).toHaveLength(Object.keys(readMessages(locale).featuresPage.sections.stream.items.customCss.samples).length);
+    // 安定した data 属性を selector に使う（Tailwind の class 名ではない）
+    expect(code.join("\n")).toContain('[data-overlay-card="true"]');
+    expect(code.join("\n")).toContain('[data-overlay-card-fallback="true"]');
+  });
+
   it("links the trade section to the illustrated guide and the plans section to /plans", async () => {
     const page = readMessages(locale).featuresPage;
     const { container } = render(await FeaturesGuidePage());

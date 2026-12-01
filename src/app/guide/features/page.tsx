@@ -62,7 +62,7 @@ const featureSections = [
   },
   {
     key: "stream",
-    items: ["overlay", "sound", "soundAdvanced", "chat"],
+    items: ["overlay", "customCss", "sound", "soundAdvanced", "chat"],
   },
   {
     key: "collection",
@@ -83,6 +83,47 @@ const featureSections = [
   items: readonly string[];
   href?: string;
 }[];
+
+// OBS のカスタム CSS（ブラウザソースの設定）で使える貼り付け用のサンプル。CSS はロケールに
+// 依存しないコードなので messages ではなくここに置き、説明文だけを
+// featuresPage.sections.stream.items.customCss.samples.<key> に持つ（キーはテストが
+// 1対1で突き合わせる）。selector は、オーバーレイが保守用に付けている data 属性
+// （src/app/overlay/[streamerId]/page.tsx の data-overlay-card / data-overlay-card-fallback）
+// だけを使う。Tailwind の utility class や DOM 階層は内部実装で変わりうるため使わない。
+// 手順と注意点の詳細は docs/obs-card-css-customization.md。
+const customCssSampleKeys = ["border", "filter", "fallback", "transparent"] as const;
+
+const customCssSamples: Record<(typeof customCssSampleKeys)[number], string> = {
+  // 内部のカード枠は選ばず、カード全体の疑似要素で外枠を足す（内部 DOM の変更に強い）。
+  border: `[data-overlay-card="true"] {
+  position: relative;
+}
+
+[data-overlay-card="true"]::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border: 4px solid #ffffff;
+  border-radius: 24px;
+  box-shadow: 0 0 24px rgba(255, 255, 255, 0.65);
+  pointer-events: none;
+}`,
+  // transform は TwiCa の表示・非表示アニメーションと衝突するので、filter を使う。
+  filter: `[data-overlay-card="true"] {
+  filter: drop-shadow(0 0 18px rgba(120, 180, 255, 0.8));
+}`,
+  fallback: `[data-overlay-card-fallback="true"] {
+  border: 2px dashed rgba(255, 255, 255, 0.7);
+}`,
+  transparent: `html,
+body {
+  background: transparent !important;
+  overflow: hidden;
+}`,
+};
+
+// サンプルを添える項目のアンカー id（<section>-<item>）。
+const customCssAnchorId = "stream-customCss";
 
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -236,6 +277,20 @@ export default async function FeaturesGuidePage() {
                         </div>
                       ))}
                     </dl>
+                    {`${section}-${item}` === customCssAnchorId && (
+                      <ul className="mt-4 space-y-4">
+                        {customCssSampleKeys.map((sample) => (
+                          <li key={sample}>
+                            <p className="mb-1 text-sm text-gray-300">
+                              {t(`sections.${section}.items.${item}.samples.${sample}`)}
+                            </p>
+                            <pre className="overflow-x-auto rounded-lg bg-black/40 p-4 text-sm text-gray-200">
+                              <code>{customCssSamples[sample]}</code>
+                            </pre>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </article>
                 ))}
               </div>

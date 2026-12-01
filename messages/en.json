@@ -1540,7 +1540,7 @@
             "title": "Per-pack drop distribution",
             "can": "In automatic mode, choose whether the rarity distribution is shared by every pack or set per pack. With per-pack distribution you set a rarity distribution for each pack, and packs without one inherit the shared distribution (use “Revert to inherited” to undo).",
             "where": "Card Management → “Drop Rate Settings” → “By Rarity” → “Distribution scope” (“One shared distribution” or “Per-pack distribution”)",
-            "notes": "A redemption limited to one pack recalculates probabilities among the cards in that pack only. A redemption with several packs ignores the per-pack settings and applies the shared distribution to the union pool."
+            "notes": "A redemption limited to one pack recalculates probabilities among the cards in that pack only. A redemption with several packs ignores the per-pack settings and applies the shared distribution to the union pool. Per-pack distribution assumes you use several packs, and registering new pack names is covered by support benefits, so in practice it is a feature used together with a support benefit."
           },
           "completion": {
             "title": "Pack completion rewards",
@@ -1601,6 +1601,18 @@
             "can": "Add the URL as a browser source in OBS and gacha results appear on the overlay in real time. You can adjust image-only display, effects per rarity (sparkles, confetti, fireworks and more), how long a card stays on screen and the extra information for portrait images (name, rarity, description, user name), and check it in a preview.",
             "where": "Stream Settings → “Overlay”",
             "notes": "“Preview DEMO” appears only inside the frame of the admin screen. “OBS DEMO” also appears on the overlay set up in OBS, so use it as a connection test. Display settings are saved automatically in this browser and are reflected in the generated URL."
+          },
+          "customCss": {
+            "title": "Customize the card display with OBS custom CSS (a power-user trick)",
+            "can": "Write CSS in the custom CSS field of the OBS browser source to add looks that TwiCa has no setting for (your own outer frame, a glowing shadow, color tweaks and so on) to the cards on the overlay. There is no item for this in TwiCa’s settings screens, and it does not affect what viewers see.",
+            "where": "OBS → the properties of the overlay browser source → the custom CSS field (nothing to set on the TwiCa side)",
+            "notes": "The whole card display carries a data-overlay-card attribute, so start your selectors from it. Tailwind class names and the inner structure of the card can change in future updates. TwiCa itself uses transform for the show and hide animation, so setting transform overrides the standard animation; use filter or pseudo-elements if you want to keep it. Image-only display and portrait images have a different inner structure from the normal card, so after changing the CSS, check the normal card, the image-only display and the display for when an image fails to load with “OBS DEMO”. Keep what OBS puts there by default (such as the rule that makes the background transparent) and add your CSS below it.",
+            "samples": {
+              "border": "Add your own frame outside the card (it uses a pseudo-element, so the card’s inner frame is left alone)",
+              "filter": "Give the whole card a glowing shadow (it is a filter, so the standard animation stays)",
+              "fallback": "Change the border of the placeholder shown when an image fails to load",
+              "transparent": "Make the background transparent again when other CSS has made it opaque"
+            }
           },
           "sound": {
             "title": "Sound effects (basic)",
@@ -1710,7 +1722,7 @@
             "title": "Extra card packs and advanced sound settings",
             "can": "Register new pack names and use the advanced sound settings (several rules by rarity or by redemption).",
             "where": "Card Management → “Pack Management” / Stream Settings → “Sound”",
-            "notes": "These are features of Josuke, Gohiiki and the Twitch subscription benefit. Using and deleting existing packs works without a benefit."
+            "notes": "These are features of Josuke, Gohiiki and the Twitch subscription benefit. Per-pack drop distribution assumes several packs, so in practice it is used together with this benefit. Using and deleting existing packs works without a benefit."
           },
           "twitchSub": {
             "title": "Twitch subscription benefit",

@@ -855,8 +855,10 @@ describe("features guide page", () => {
           for (const field of itemFields) {
             expect(sections[key].items[item][field], `${name}.${key}.${item}.${field}`).toBeTruthy();
           }
-          // 項目は title/can/where/notes の4キーだけ
-          expect(Object.keys(sections[key].items[item]), `${name}.${key}.${item}`).toEqual([...itemFields]);
+          // 項目は title/can/where/notes の4キーだけ（OBS のカスタムCSSの項目だけ、貼り付け用サンプルの
+          // 説明 samples を持つ。キーは page.tsx の customCssSampleKeys と1対1）
+          const expectedFields = `${key}.${item}` === "stream.customCss" ? [...itemFields, "samples"] : [...itemFields];
+          expect(Object.keys(sections[key].items[item]), `${name}.${key}.${item}`).toEqual(expectedFields);
         }
         expect(sections[key].title, `${name}.${key}.title`).toBeTruthy();
         expect(sections[key].summary, `${name}.${key}.summary`).toBeTruthy();
@@ -871,6 +873,29 @@ describe("features guide page", () => {
       }
       expect(Object.keys(messages.featuresPage.labels), name).toEqual(["can", "where", "notes"]);
     }
+  });
+
+  it("pairs every OBS custom CSS sample with a caption and uses only the stable data attributes", () => {
+    const sampleKeys = listedKeys(source, "customCssSampleKeys");
+    expect(sampleKeys.length).toBeGreaterThan(0);
+    for (const { name, messages } of locales) {
+      const samples = messages.featuresPage.sections.stream.items.customCss.samples;
+      expect(Object.keys(samples), name).toEqual(sampleKeys);
+      for (const key of sampleKeys) expect(samples[key], `${name}.${key}`).toBeTruthy();
+    }
+    // サンプルの selector は、オーバーレイが保守用に付けている data 属性（と html/body）だけ。
+    // Tailwind の utility class や DOM 階層に依存する selector は、内部実装の変更で壊れるため入れない。
+    const overlay = readSource("src/app/overlay/[streamerId]/page.tsx");
+    expect(overlay).toContain('data-overlay-card="true"');
+    expect(overlay).toContain('data-overlay-card-fallback="true"');
+    const cssBlock = source.slice(source.indexOf("  border: `"), source.indexOf("const customCssAnchorId"));
+    const selectors = [...cssBlock.matchAll(/^([^\s{}/][^{}\n]*)\{/gm)].map((m) => m[1].trim().replace(/,$/, ""));
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const selector of selectors) {
+      expect(selector, selector).toMatch(/^(\[data-overlay-card(-fallback)?="true"\](::before)?|html|body)$/);
+    }
+    // サンプルを添える項目の id が、実在する項目を指している
+    expect(source).toContain('const customCssAnchorId = "stream-customCss"');
   });
 
   it("links the trade section to /guide/trade and the plans section to /plans only", () => {
@@ -971,6 +996,7 @@ describe("features guide page", () => {
     } as const;
     const normalize = (text: string) => text.replace(/『/g, "「").replace(/』/g, "」");
     // ラベルではない引用（予約されたパック名の接頭辞の説明）
+    // OBS 側の画面名（カスタムCSS欄）も TwiCa の画面にはない
     const notLabels = new Set(["__"]);
 
     for (const { name, messages } of locales) {
