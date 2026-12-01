@@ -1009,8 +1009,10 @@ describe("features guide page", () => {
     const configKeys = [...previewSource.matchAll(/^ {2}(\w+): \{ variant:/gm)].map((match) => match[1]);
     expect([...configKeys].sort()).toEqual([...listedKeys(source, "customCssSampleKeys")].sort());
     // 文書を HTML 文字列として組み立てる XSS シンクは使わない（lint でも禁止）。CSS はスコープして当てる
+    // （コメントでこれらに触れて理由を説明しているので、コメントを除いたコードだけを見る）
+    const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     for (const text of [previewSource, componentSource]) {
-      expect(text).not.toMatch(/srcDoc|srcdoc|dangerouslySetInnerHTML|innerHTML/);
+      expect(withoutComments(text)).not.toMatch(/srcDoc|srcdoc|dangerouslySetInnerHTML|innerHTML/);
     }
     expect(componentSource).toContain("scopeSampleCss(");
     expect(previewSource).toContain("customCssSamples[");
