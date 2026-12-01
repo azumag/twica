@@ -853,7 +853,8 @@ describe("features guide page", () => {
     expect(frameSource).not.toContain("redirect(");
     // 目次のために JS を配らない（現在のカテゴリは props で受け取る）
     expect(frameSource).not.toContain('"use client"');
-    expect(frameSource).not.toContain("usePathname");
+    // コメントで usePathname に触れるため語そのものではなく、フック元の import が無いことを見る
+    expect(frameSource).not.toContain("next/navigation");
     expect(frameSource).toContain('import PublicFooter from "@/components/PublicFooter"');
     expect(frameSource).toContain("<PublicFooter />");
     expect(jaMessages.featuresPage.title).toBe("TwiCaでできること一覧");
