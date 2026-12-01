@@ -1132,7 +1132,8 @@ describe("features guide page", () => {
     expect(constants).toMatch(/export const DUPLICATE_DISPLAY_TIER_SETTINGS_UI_VISIBLE = false/);
     for (const { name, messages } of locales) {
       const copy = JSON.stringify(messages.featuresPage);
-      expect(copy, name).not.toMatch(/重複カード|バッジ|duplicate/i);
+      // 支援特典のバッジ（plan バッジ）は公開機能なので、「バッジ」単独ではなく重複との組み合わせを見る
+      expect(copy, name).not.toMatch(/重複カード|重複.{0,12}バッジ|バッジ.{0,12}重複|duplicate/i);
     }
   });
 
