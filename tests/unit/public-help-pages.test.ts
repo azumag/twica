@@ -1099,6 +1099,12 @@ describe("features guide page", () => {
     const used = new Set<string>();
     for (const { name, messages } of locales) {
       for (const [path, text] of leaves(messages.featuresPage)) {
+        // 前後のカテゴリへのリンクの {title} は、上限ではなく移動先の見出しで、ページが直接渡す
+        if (path === "prevSection" || path === "nextSection") {
+          expect(text.match(/\{\w+\}/g), `${name}.${path}`).toEqual(["{title}"]);
+          expect(sectionSource, path).toContain(`t("${path}", { title:`);
+          continue;
+        }
         for (const match of text.matchAll(/\{(\w+)(?:, number)?\}/g)) {
           used.add(match[1]);
           expect(passed.has(match[1]), `${name}.${path} needs {${match[1]}}`).toBe(true);
