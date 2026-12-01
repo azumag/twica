@@ -66,6 +66,7 @@ describe("FAQ page", () => {
       "src/app/guide/page.tsx",
       "src/app/usages/page.tsx",
       "src/app/guide/trade/page.tsx",
+      "src/app/guide/features/page.tsx",
       "src/app/about/page.tsx",
       "src/app/privacy/page.tsx",
       "src/app/tos/page.tsx",
@@ -89,6 +90,7 @@ describe("FAQ page", () => {
 
     expect(source).toContain("PUBLIC_FOOTER_LINKS");
     expect(source).toContain('href: "/guide"');
+    expect(source).toContain('href: "/guide/features"');
     expect(source).toContain('href: "/usages"');
     expect(source).toContain('href: "/faq"');
     expect(source).toContain('href: "/tos"');
@@ -329,7 +331,14 @@ describe("streamer enablement documentation", () => {
           ])
         : [];
 
-    for (const scope of ["guidePage", "faqPage", "usagesPage", "tradeGuidePage", "channelPointsAccess"] as const) {
+    for (const scope of [
+      "guidePage",
+      "faqPage",
+      "usagesPage",
+      "tradeGuidePage",
+      "featuresPage",
+      "channelPointsAccess",
+    ] as const) {
       expect(collectKeys(jaMessages[scope]).sort(), scope).toEqual(collectKeys(enMessages[scope]).sort());
     }
     expect(collectKeys(jaMessages.topPage.streamerInfo).sort()).toEqual(
@@ -754,8 +763,12 @@ describe("trade guide page", () => {
     });
   });
 
-  it("is linked only from the trade screens, not from /guide or the public footer", () => {
-    // 本番ではトレード入口がまだ非表示のため、一般向けの導線には出さない
+  it("is linked from the trade screens and the feature reference, not from /guide, the footer or the top page", () => {
+    // トレードは公開済みの機能（CARD_TRADE_UI_VISIBLE = true）。図解ガイドへの導線は
+    // トレード画面（TradeGuideLink）と /guide/features の「カードトレード」セクションに集約し、
+    // /guide・フッター・トップページ・おすすめの使い方からは直接リンクしない
+    // （一般向けの案内は /guide/features 経由にして、導線の重複を増やさない）。
+    expect(readSource("src/lib/constants.ts")).toMatch(/export const CARD_TRADE_UI_VISIBLE = true/);
     for (const path of [
       "src/app/guide/page.tsx",
       "src/app/usages/page.tsx",
@@ -766,6 +779,9 @@ describe("trade guide page", () => {
       expect(publicSource, path).not.toContain("/guide/trade");
       expect(publicSource, path).not.toContain("TradeGuideLink");
     }
+
+    // 機能リファレンスは、トレードの詳細を重複して書かず /guide/trade へ誘導する
+    expect(readSource("src/app/guide/features/page.tsx")).toContain('href: "/guide/trade"');
 
     expect(readSource("src/components/TradeGuideLink.tsx")).toContain('href="/guide/trade"');
     for (const path of [
@@ -781,5 +797,237 @@ describe("trade guide page", () => {
     for (const { name, messages } of locales) {
       expect(messages.tradeGuidePage.entryLink, name).toBeTruthy();
     }
+  });
+});
+
+/**
+ * TwiCa でできること一覧（/guide/features）。
+ * ページ側の配列とメッセージの1対1対応、上限値を文言へ直書きせず実定数から差し込むこと、
+ * 文言が引用する画面上のラベルが実画面と一致すること、導線（フッター・/guide）を固定する。
+ * 描画結果（目次・アンカー・プレースホルダーの解決）は tests/unit/features-guide-page.test.tsx が担う。
+ */
+describe("features guide page", () => {
+  const locales = [
+    { name: "ja", messages: jaMessages },
+    { name: "en", messages: enMessages },
+  ] as const;
+  const source = readSource("src/app/guide/features/page.tsx");
+
+  /** page.tsx の featureSections から、セクションキー・項目キー・href を並び順どおりに抜き出す。 */
+  const pageSections = [
+    ...source.matchAll(/key: "(\w+)",\s*items: \[([^\]]*)\],?(?:\s*href: "([^"]+)",?)?/g),
+  ].map((match) => ({ key: match[1], items: quotedStrings(match[2]), href: match[3] }));
+
+  const itemFields = ["title", "can", "where", "notes"] as const;
+
+  /** ICU のプレースホルダー（`{name}` / `{name, number}`）を取り除いた文言。 */
+  const withoutPlaceholders = (text: string) => text.replace(/\{[^}]*\}/g, "");
+
+  const leaves = (value: unknown, path = ""): [string, string][] =>
+    typeof value === "string"
+      ? [[path, value]]
+      : Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
+          leaves(child, path ? `${path}.${key}` : key),
+        );
+
+  it("adds a localized public route that renders without login, with the shared footer", () => {
+    expect(source).toContain('getTranslations("featuresPage")');
+    expect(source).toContain("getSession()");
+    expect(source).not.toContain("redirect(");
+    // Server Component のまま（操作を持たない辞書ページ）
+    expect(source).not.toContain('"use client"');
+    expect(source).toContain('import PublicFooter from "@/components/PublicFooter"');
+    expect(source).toContain("<PublicFooter />");
+    expect(jaMessages.featuresPage.title).toBe("TwiCaでできること一覧");
+    expect(enMessages.featuresPage.title).toBe("What You Can Do with TwiCa");
+  });
+
+  it("keeps the page arrays in sync with the message catalogs (order included)", () => {
+    expect(pageSections.length).toBeGreaterThan(0);
+    for (const { name, messages } of locales) {
+      const sections = messages.featuresPage.sections;
+      // セクションの並びは配列順
+      expect(pageSections.map((section) => section.key), name).toEqual(Object.keys(sections));
+      for (const { key, items, href } of pageSections) {
+        // 項目の並びも配列順。配列に無い項目が messages にだけ残る（逆も）ことを防ぐ
+        expect(items, `${name}.${key}`).toEqual(Object.keys(sections[key].items));
+        for (const item of items) {
+          for (const field of itemFields) {
+            expect(sections[key].items[item][field], `${name}.${key}.${item}.${field}`).toBeTruthy();
+          }
+          // 項目は title/can/where/notes の4キーだけ（OBS のカスタムCSSの項目だけ、貼り付け用サンプルの
+          // 説明 samples を持つ。キーは page.tsx の customCssSampleKeys と1対1）
+          const expectedFields = `${key}.${item}` === "stream.customCss" ? [...itemFields, "samples"] : [...itemFields];
+          expect(Object.keys(sections[key].items[item]), `${name}.${key}.${item}`).toEqual(expectedFields);
+        }
+        expect(sections[key].title, `${name}.${key}.title`).toBeTruthy();
+        expect(sections[key].summary, `${name}.${key}.summary`).toBeTruthy();
+        // 詳細ページへの導線（href）を持つセクションだけが link を持つ
+        expect(Boolean(sections[key].link), `${name}.${key}.link`).toBe(Boolean(href));
+      }
+    }
+    // ラベルと目次の文言
+    for (const { name, messages } of locales) {
+      for (const key of ["title", "lead", "guideLink", "tocTitle", "tocAria"]) {
+        expect(messages.featuresPage[key], `${name}.${key}`).toBeTruthy();
+      }
+      expect(Object.keys(messages.featuresPage.labels), name).toEqual(["can", "where", "notes"]);
+    }
+  });
+
+  it("pairs every OBS custom CSS sample with a caption and uses only the stable data attributes", () => {
+    const sampleKeys = listedKeys(source, "customCssSampleKeys");
+    expect(sampleKeys.length).toBeGreaterThan(0);
+    for (const { name, messages } of locales) {
+      const samples = messages.featuresPage.sections.stream.items.customCss.samples;
+      expect(Object.keys(samples), name).toEqual(sampleKeys);
+      for (const key of sampleKeys) expect(samples[key], `${name}.${key}`).toBeTruthy();
+    }
+    // サンプルの selector は、オーバーレイが保守用に付けている data 属性（と html/body）だけ。
+    // Tailwind の utility class や DOM 階層に依存する selector は、内部実装の変更で壊れるため入れない。
+    const overlay = readSource("src/app/overlay/[streamerId]/page.tsx");
+    expect(overlay).toContain('data-overlay-card="true"');
+    expect(overlay).toContain('data-overlay-card-fallback="true"');
+    const cssBlock = source.slice(source.indexOf("  border: `"), source.indexOf("const customCssAnchorId"));
+    const selectors = [...cssBlock.matchAll(/^([^\s{}/][^{}\n]*)\{/gm)].map((m) => m[1].trim().replace(/,$/, ""));
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const selector of selectors) {
+      expect(selector, selector).toMatch(/^(\[data-overlay-card(-fallback)?="true"\](::before)?|html|body)$/);
+    }
+    // サンプルを添える項目の id が、実在する項目を指している
+    expect(source).toContain('const customCssAnchorId = "stream-customCss"');
+  });
+
+  it("links the trade section to /guide/trade and the plans section to /plans only", () => {
+    expect(pageSections.filter((section) => section.href).map((section) => [section.key, section.href])).toEqual([
+      ["trade", "/guide/trade"],
+      ["plans", "/plans"],
+    ]);
+  });
+
+  it("keeps the ja/en featuresPage structure identical", () => {
+    const paths = (messages: unknown) => leaves(messages).map(([path]) => path).sort();
+    expect(paths(jaMessages.featuresPage)).toEqual(paths(enMessages.featuresPage));
+    // 目次・ガイドからの導線文言とフッターのラベルも両ロケールにある
+    for (const { name, messages } of locales) {
+      expect(messages.guidePage.featuresLink.title, name).toBeTruthy();
+      expect(messages.guidePage.featuresLink.description, name).toBeTruthy();
+      expect(messages.guidePage.featuresLink.cta, name).toBeTruthy();
+      expect(messages.footer.features, name).toBeTruthy();
+    }
+  });
+
+  it("puts no fixed limit in the copy (limits are injected from the code constants)", () => {
+    // 上限・プラン値は文言へ直書きしない。0 と 1（「空欄なら無制限、1なら完全ユニーク」「0で無効」
+    // など仕様上の値）以外の数字を禁止する。解像度の呼称「4K」だけは上限ではないため除く。
+    for (const { name, messages } of locales) {
+      for (const [path, text] of leaves(messages.featuresPage)) {
+        const plain = withoutPlaceholders(text).replace(/4K/g, "");
+        expect(plain, `${name}.${path}`).not.toMatch(/[2-9]|\d{2,}/);
+      }
+    }
+  });
+
+  it("passes the limits from the code constants, not from literals in the page", () => {
+    for (const constant of [
+      "MAX_CUSTOM_RARITIES",
+      "MAX_RARITY_KEY_LENGTH",
+      "MAX_CARD_PACK_NAMES",
+      "MAX_COLLECTION_NAME_LENGTH",
+      "MAX_ISSUANCE_COUNT_CAP",
+      "MAX_GUARANTEED_COUNT",
+      "MAX_GACHA_SOUND_RULES",
+      "SOUND_UPLOAD_CONFIG",
+      "ALBUM_GRID_SIZE_MIN",
+      "ALBUM_GRID_SIZE_MAX",
+      "DEFAULT_ALBUM_GRID_SIZE",
+      "UPLOAD_CONFIG",
+      "PLAN_STORAGE_BONUS",
+      "PLAN_MAX_IMAGE_WIDTH",
+      "PLAN_MAX_UPLOAD_SIZE",
+    ]) {
+      expect(source, constant).toContain(constant);
+    }
+
+    // 文言で使うプレースホルダーは、すべてページが値を渡している（渡し忘れは画面に {name} が出る）
+    const passed = new Set(
+      [...source.slice(source.indexOf("const placeholderValues = {")).matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]),
+    );
+    const used = new Set<string>();
+    for (const { name, messages } of locales) {
+      for (const [path, text] of leaves(messages.featuresPage)) {
+        for (const match of text.matchAll(/\{(\w+)(?:, number)?\}/g)) {
+          used.add(match[1]);
+          expect(passed.has(match[1]), `${name}.${path} needs {${match[1]}}`).toBe(true);
+        }
+      }
+    }
+    // 渡しているのに使っていない値（文言から消えた上限の取り残し）も残さない
+    expect([...passed].sort()).toEqual([...used].sort());
+  });
+
+  it("matches the limits the server actually enforces", () => {
+    // 複数連・レイドガチャ・確定枚数の上限は同じ 15。ページは MAX_GUARANTEED_COUNT を
+    // maxDrawCount にも使うので、追加の引き換え API・レイドガチャ API の上限と値が
+    // ずれたらここで検知する（ずれたらガイドの定数の取り方を見直すこと）。
+    expect(readSource("src/lib/validation/gacha-guarantee.ts")).toMatch(/export const MAX_GUARANTEED_COUNT = 15;/);
+    expect(readSource("src/app/api/streamer/additional-rewards/route.ts")).toContain(
+      "drawCount must be an integer between 1 and 15",
+    );
+    expect(readSource("src/app/api/streamer/raid-gacha/route.ts")).toContain(
+      "drawCount must be an integer between 0 and 15",
+    );
+    // 機能の公開状態: トレードは公開済み、重複カードのバッジ設定は隠れている（ガイドに載せない）
+    const constants = readSource("src/lib/constants.ts");
+    expect(constants).toMatch(/export const CARD_TRADE_UI_VISIBLE = true/);
+    expect(constants).toMatch(/export const DUPLICATE_DISPLAY_TIER_SETTINGS_UI_VISIBLE = false/);
+    for (const { name, messages } of locales) {
+      const copy = JSON.stringify(messages.featuresPage);
+      expect(copy, name).not.toMatch(/重複カード|バッジ|duplicate/i);
+    }
+  });
+
+  it("quotes the labels the screens actually render (so the reference and the screens use the same words)", () => {
+    // ja は「…」、en は “…” でラベルを引用する。入れ子の引用（ja の『…』）は、画面側の「…」と
+    // 同じ形にそろえてから突き合わせる。
+    const quotes = {
+      ja: { open: "「", close: "」" },
+      en: { open: "“", close: "”" },
+    } as const;
+    const normalize = (text: string) => text.replace(/『/g, "「").replace(/』/g, "」");
+    // ラベルではない引用（予約されたパック名の接頭辞の説明）
+    // OBS 側の画面名（カスタムCSS欄）も TwiCa の画面にはない
+    const notLabels = new Set(["__"]);
+
+    for (const { name, messages } of locales) {
+      const { open, close } = quotes[name];
+      // 画面に出る文言。参照ガイド自身（featuresPage / guidePage）は除く。
+      const screens = normalize(
+        Object.entries(messages as Record<string, unknown>)
+          .filter(([namespace]) => !["featuresPage", "guidePage"].includes(namespace))
+          .flatMap(([, value]) => leaves(value).map(([, text]) => text))
+          .join("\n"),
+      );
+      const missing: string[] = [];
+      for (const [path, text] of leaves(messages.featuresPage)) {
+        for (const match of normalize(text).matchAll(new RegExp(`${open}([^${close}]+)${close}`, "g"))) {
+          if (!notLabels.has(match[1]) && !screens.includes(match[1])) missing.push(`${path}: ${match[1]}`);
+        }
+      }
+      // 失敗時に全画面文言を出力しないよう、見つからなかった引用だけを比較する
+      expect(missing, name).toEqual([]);
+    }
+  });
+
+  it("is reachable from the public footer and from the guide page", () => {
+    const footer = readSource("src/components/PublicFooter.tsx");
+    expect(footer).toContain('href: "/guide/features"');
+    expect(footer).toContain('label: "features"');
+
+    const guide = readSource("src/app/guide/page.tsx");
+    expect(guide).toContain('href="/guide/features"');
+    expect(guide).toContain('t("featuresLink.title")');
+    expect(guide).toContain('t("featuresLink.description")');
+    expect(guide).toContain('t("featuresLink.cta")');
   });
 });

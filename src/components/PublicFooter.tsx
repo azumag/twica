@@ -3,6 +3,8 @@ import { getTranslations } from "next-intl/server";
 
 export const PUBLIC_FOOTER_LINKS = [
   { href: "/guide", label: "guide" },
+  // 機能の仕様と設定場所を横断して引ける公開リファレンス（/guide は初期導入の手順が中心）
+  { href: "/guide/features", label: "features" },
   { href: "/usages", label: "usages" },
   { href: "/faq", label: "faq" },
   { href: "/tos", label: "tos" },
