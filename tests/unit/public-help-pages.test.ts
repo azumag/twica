@@ -66,7 +66,9 @@ describe("FAQ page", () => {
       "src/app/guide/page.tsx",
       "src/app/usages/page.tsx",
       "src/app/guide/trade/page.tsx",
-      "src/app/guide/features/page.tsx",
+      // 機能ガイド（一覧と各カテゴリ）のフッターは、共通の枠が描く（下の features guide page で、
+      // 両ページがこの枠を使うことを検査する）
+      "src/components/FeaturesGuideFrame.tsx",
       "src/app/about/page.tsx",
       "src/app/privacy/page.tsx",
       "src/app/tos/page.tsx",
@@ -781,7 +783,7 @@ describe("trade guide page", () => {
     }
 
     // 機能リファレンスは、トレードの詳細を重複して書かず /guide/trade へ誘導する
-    expect(readSource("src/app/guide/features/page.tsx")).toContain('href: "/guide/trade"');
+    expect(readSource("src/lib/features-guide.ts")).toContain('href: "/guide/trade"');
 
     expect(readSource("src/components/TradeGuideLink.tsx")).toContain('href="/guide/trade"');
     for (const path of [
@@ -811,14 +813,19 @@ describe("features guide page", () => {
     { name: "ja", messages: jaMessages },
     { name: "en", messages: enMessages },
   ] as const;
-  const source = readSource("src/app/guide/features/page.tsx");
+  // 配列・上限の定数・CSS サンプルは features-guide.ts に置く（page.tsx から Next.js のルート以外を
+  // export できないため）。ページ側（一覧・カテゴリ・共通の枠）のソースは別に読む。
+  const source = readSource("src/lib/features-guide.ts");
+  const frameSource = readSource("src/components/FeaturesGuideFrame.tsx");
+  const indexSource = readSource("src/app/guide/features/page.tsx");
+  const sectionSource = readSource("src/app/guide/features/[section]/page.tsx");
 
-  /** page.tsx の featureSections から、セクションキー・項目キー・href を並び順どおりに抜き出す。 */
+  /** features-guide.ts の featureSections から、セクションキー・項目キー・href を並び順どおりに抜き出す。 */
   const pageSections = [
     ...source.matchAll(/key: "(\w+)",\s*items: \[([^\]]*)\],?(?:\s*href: "([^"]+)",?)?/g),
   ].map((match) => ({ key: match[1], items: quotedStrings(match[2]), href: match[3] }));
 
-  const itemFields = ["title", "can", "where", "notes"] as const;
+  const itemFields = ["title", "description", "where", "notes"] as const;
 
   /** ICU のプレースホルダー（`{name}` / `{name, number}`）を取り除いた文言。 */
   const withoutPlaceholders = (text: string) => text.replace(/\{[^}]*\}/g, "");
@@ -830,16 +837,38 @@ describe("features guide page", () => {
           leaves(child, path ? `${path}.${key}` : key),
         );
 
-  it("adds a localized public route that renders without login, with the shared footer", () => {
-    expect(source).toContain('getTranslations("featuresPage")');
-    expect(source).toContain("getSession()");
-    expect(source).not.toContain("redirect(");
-    // Server Component のまま（操作を持たない辞書ページ）
-    expect(source).not.toContain('"use client"');
-    expect(source).toContain('import PublicFooter from "@/components/PublicFooter"');
-    expect(source).toContain("<PublicFooter />");
+  it("adds localized public routes that render without login, with the shared footer", () => {
+    // 一覧（/guide/features）とカテゴリ（/guide/features/<section>）は、どちらも共通の枠を使う。
+    // 枠がヘッダー（ログイン状態の表示）・サイドバー・フッターを持つ。
+    for (const page of [indexSource, sectionSource]) {
+      expect(page).toContain('getTranslations("featuresPage")');
+      expect(page).toContain('import FeaturesGuideFrame from "@/components/FeaturesGuideFrame"');
+      expect(page).toContain("<FeaturesGuideFrame ");
+      expect(page).not.toContain("redirect(");
+      // Server Component のまま（操作を持たない辞書ページ）
+      expect(page).not.toContain('"use client"');
+    }
+    expect(frameSource).toContain('getTranslations("featuresPage")');
+    expect(frameSource).toContain("getSession()");
+    expect(frameSource).not.toContain("redirect(");
+    // 目次のために JS を配らない（現在のカテゴリは props で受け取る）
+    expect(frameSource).not.toContain('"use client"');
+    // コメントで usePathname に触れるため語そのものではなく、フック元の import が無いことを見る
+    expect(frameSource).not.toContain("next/navigation");
+    expect(frameSource).toContain('import PublicFooter from "@/components/PublicFooter"');
+    expect(frameSource).toContain("<PublicFooter />");
     expect(jaMessages.featuresPage.title).toBe("TwiCaでできること一覧");
     expect(enMessages.featuresPage.title).toBe("What You Can Do with TwiCa");
+  });
+
+  it("gives every category its own static URL and 404s for anything else", () => {
+    // ルート以外の export は page.tsx に置けない（next build が拒否する）ので、配列は lib にある
+    for (const page of [indexSource, sectionSource]) {
+      expect(page).not.toMatch(/export const featureSections/);
+    }
+    expect(sectionSource).toContain("export const dynamicParams = false");
+    expect(sectionSource).toContain("export function generateStaticParams()");
+    expect(sectionSource).toContain("notFound()");
   });
 
   it("keeps the page arrays in sync with the message catalogs (order included)", () => {
@@ -868,11 +897,125 @@ describe("features guide page", () => {
     }
     // ラベルと目次の文言
     for (const { name, messages } of locales) {
-      for (const key of ["title", "lead", "guideLink", "tocTitle", "tocAria"]) {
+      for (const key of [
+        "title",
+        "lead",
+        "guideLink",
+        "tocTitle",
+        "tocAria",
+        "overviewLink",
+        "pagerAria",
+        "prevSection",
+        "nextSection",
+        "planLegendAria",
+      ]) {
         expect(messages.featuresPage[key], `${name}.${key}`).toBeTruthy();
       }
-      expect(Object.keys(messages.featuresPage.labels), name).toEqual(["can", "where", "notes"]);
+      // 概要（description）は見出しの直後の説明文として読ませるのでラベルを持たない。
+      // ラベルは設定場所と仕様・注意点だけ
+      expect(Object.keys(messages.featuresPage.labels), name).toEqual(["where", "notes"]);
+      // 支援特典バッジの文言と凡例は、バッジの種類と1対1
+      expect(Object.keys(messages.featuresPage.plan), name).toEqual(["support", "partial"]);
+      expect(Object.keys(messages.featuresPage.planLegend), name).toEqual(["support", "partial"]);
+      // カスタム CSS サンプルの見た目プレビューの文言
+      expect(Object.keys(messages.featuresPage.cssPreview), name).toEqual(["before", "after", "note"]);
     }
+  });
+
+  it("marks support-benefit features with badges that point at real items", () => {
+    const plans = [...source.matchAll(/^ {2}"(\w+)\.(\w+)": "(support|partial)",$/gm)].map((match) => ({
+      section: match[1],
+      item: match[2],
+      plan: match[3],
+    }));
+    expect(plans.length).toBeGreaterThan(0);
+    for (const { section, item } of plans) {
+      // 実在しない項目のバッジ（項目の削除・改名で取り残されたもの）を残さない
+      const entry = pageSections.find((candidate) => candidate.key === section);
+      expect(entry, `badge section ${section}`).toBeDefined();
+      expect(entry!.items, `badge item ${section}.${item}`).toContain(item);
+    }
+    // 「特典がないと使えない」バッジは、文言が特典を前提にしている項目だけ
+    expect(
+      plans
+        .filter((entry) => entry.plan === "support")
+        .map(({ section, item }) => `${section}.${item}`)
+        .sort(),
+    ).toEqual(["plans.extras", "plans.inquiries", "plans.twitchSub", "stream.soundAdvanced"]);
+    // 支援特典はバッジで示すので、見出しに（支援特典）を重ねない
+    for (const { name, messages } of locales) {
+      expect(messages.featuresPage.sections.stream.items.soundAdvanced.title, name).not.toMatch(
+        /支援特典|support benefit/i,
+      );
+    }
+  });
+
+  it("keeps the reference to features users set up, not internal behavior", () => {
+    // 反復抑制は設定のない内部の挙動で、使い方の説明ではないので載せない
+    expect(pageSections.find((section) => section.key === "gacha")!.items).not.toContain("repeat");
+    for (const { name, messages } of locales) {
+      expect(JSON.stringify(messages.featuresPage), name).not.toMatch(/反復抑制|repeat suppression/i);
+    }
+  });
+
+  it("marks the important parts in bold with <b> tags, in the same places in ja and en", () => {
+    // 太字は項目の説明・設定場所・仕様の文言だけ（見出し・要約・ラベルには付けない）。
+    // タグつきの文言は t() では描画できない（next-intl がエラーにする）ため、ページ側は t.rich を使う
+    expect(sectionSource).toContain("t.rich(");
+    const boldCounts = (messages: typeof jaMessages) => {
+      const counts: Record<string, number> = {};
+      for (const [sectionKey, section] of Object.entries(messages.featuresPage.sections) as [
+        string,
+        { title: string; summary: string; items: Record<string, Record<string, unknown>> },
+      ][]) {
+        expect(section.title + section.summary, sectionKey).not.toMatch(/<\/?b>/);
+        for (const [itemKey, item] of Object.entries(section.items)) {
+          for (const [field, value] of Object.entries(item)) {
+            if (typeof value !== "string") continue;
+            const opens = (value.match(/<b>/g) ?? []).length;
+            const closes = (value.match(/<\/b>/g) ?? []).length;
+            const path = `${sectionKey}.${itemKey}.${field}`;
+            // 開閉が揃い、入れ子にしない。太字にする欄は description / where / notes だけ
+            expect(opens, path).toBe(closes);
+            expect(value, path).not.toMatch(/<b>(?:(?!<\/b>)[\s\S])*<b>/);
+            expect(value, path).not.toMatch(/<\/b>\s*<b>/);
+            if (opens > 0) {
+              expect(["description", "where", "notes"], path).toContain(field);
+              counts[path] = opens;
+            }
+            // b 以外のタグは使わない（rich の対応表は b だけ）
+            expect(value.replace(/<\/?b>/g, ""), path).not.toMatch(/<\/?[a-z]+>/i);
+          }
+          expect(item.title as string, `${sectionKey}.${itemKey}.title`).not.toMatch(/<\/?b>/);
+        }
+      }
+      return counts;
+    };
+    const jaBold = boldCounts(jaMessages);
+    const enBold = boldCounts(enMessages);
+    expect(Object.keys(jaBold).length).toBeGreaterThan(0);
+    // 同じ欄に同じ数だけ（片方の言語だけ強調が抜ける・増えるのを防ぐ）
+    expect(enBold).toEqual(jaBold);
+    // 利用者が最初に気づくべき前提（例: チャット通知の再認証）は太字になっている
+    expect(jaMessages.featuresPage.sections.stream.items.chat.notes).toContain(
+      "<b>Twitchアカウントの追加権限の再認証が必要です</b>",
+    );
+  });
+
+  it("previews every OBS custom CSS sample before and after, from the same CSS shown as code", () => {
+    const previewSource = readSource("src/lib/features-guide-css-preview.ts");
+    const componentSource = readSource("src/components/FeatureCssPreview.tsx");
+    // 各サンプルに見た目の設定がある（キー漏れは型でも防ぐが、実行時にも一覧と突き合わせる）
+    const configKeys = [...previewSource.matchAll(/^ {2}(\w+): \{ variant:/gm)].map((match) => match[1]);
+    expect([...configKeys].sort()).toEqual([...listedKeys(source, "customCssSampleKeys")].sort());
+    // 文書を HTML 文字列として組み立てる XSS シンクは使わない（lint でも禁止）。CSS はスコープして当てる
+    // （コメントでこれらに触れて理由を説明しているので、コメントを除いたコードだけを見る）
+    const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    for (const text of [previewSource, componentSource]) {
+      expect(withoutComments(text)).not.toMatch(/srcDoc|srcdoc|dangerouslySetInnerHTML|innerHTML/);
+    }
+    expect(componentSource).toContain("scopeSampleCss(");
+    expect(previewSource).toContain("customCssSamples[");
   });
 
   it("pairs every OBS custom CSS sample with a caption and uses only the stable data attributes", () => {
@@ -956,6 +1099,12 @@ describe("features guide page", () => {
     const used = new Set<string>();
     for (const { name, messages } of locales) {
       for (const [path, text] of leaves(messages.featuresPage)) {
+        // 前後のカテゴリへのリンクの {title} は、上限ではなく移動先の見出しで、ページが直接渡す
+        if (path === "prevSection" || path === "nextSection") {
+          expect(text.match(/\{\w+\}/g), `${name}.${path}`).toEqual(["{title}"]);
+          expect(sectionSource, path).toContain(`t("${path}", { title:`);
+          continue;
+        }
         for (const match of text.matchAll(/\{(\w+)(?:, number)?\}/g)) {
           used.add(match[1]);
           expect(passed.has(match[1]), `${name}.${path} needs {${match[1]}}`).toBe(true);
@@ -983,7 +1132,8 @@ describe("features guide page", () => {
     expect(constants).toMatch(/export const DUPLICATE_DISPLAY_TIER_SETTINGS_UI_VISIBLE = false/);
     for (const { name, messages } of locales) {
       const copy = JSON.stringify(messages.featuresPage);
-      expect(copy, name).not.toMatch(/重複カード|バッジ|duplicate/i);
+      // 支援特典のバッジ（plan バッジ）は公開機能なので、「バッジ」単独ではなく重複との組み合わせを見る
+      expect(copy, name).not.toMatch(/重複カード|重複.{0,12}バッジ|バッジ.{0,12}重複|duplicate/i);
     }
   });
 
