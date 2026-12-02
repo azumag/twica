@@ -851,8 +851,15 @@ describe("features guide page", () => {
     expect(frameSource).toContain('getTranslations("featuresPage")');
     expect(frameSource).toContain("getSession()");
     expect(frameSource).not.toContain("redirect(");
-    // 目次のために JS を配らない（現在のカテゴリは props で受け取る）
+    // 目次自体は Server Component（現在のカテゴリは props で受け取る）。サイドバーの外枠と
+    // ドロワーは、ダッシュボードと同じ DashboardShell（見た目・挙動をそろえるため）に任せる
     expect(frameSource).not.toContain('"use client"');
+    expect(frameSource).toContain('import DashboardShell from "@/components/DashboardShell"');
+    expect(frameSource).toContain("<DashboardShell nav={nav}>");
+    // DashboardNav と同じリンクのクラス（lg 以上は薄い紫の背景、ドロワーは紫の塗り）
+    expect(frameSource).toContain("bg-purple-600 text-white lg:bg-purple-500/15 lg:text-purple-100");
+    // DashboardShell が読む navigation 名前空間は、root の provider に含まれている
+    expect(readSource("src/i18n/client-namespaces.ts")).toMatch(/ROOT_CLIENT_NAMESPACES = \[[^\]]*"navigation"/);
     // コメントで usePathname に触れるため語そのものではなく、フック元の import が無いことを見る
     expect(frameSource).not.toContain("next/navigation");
     expect(frameSource).toContain('import PublicFooter from "@/components/PublicFooter"');
@@ -901,7 +908,6 @@ describe("features guide page", () => {
         "title",
         "lead",
         "guideLink",
-        "tocTitle",
         "tocAria",
         "overviewLink",
         "pagerAria",
