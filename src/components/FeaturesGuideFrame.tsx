@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
 import { getSession } from "@/lib/session";
+import DashboardShell from "@/components/DashboardShell";
 import PublicFooter from "@/components/PublicFooter";
 import { featureSections, placeholderValues } from "@/lib/features-guide";
 
@@ -9,12 +10,16 @@ import { featureSections, placeholderValues } from "@/lib/features-guide";
  * 機能ガイド（/guide/features と /guide/features/<section>）の共通の枠:
  * ヘッダー・左サイドバー（目次）・本文・フッター。ログイン不要の公開ページ用。
  *
- * サイドバーは Server Component のまま、現在のカテゴリを `current` プロパティで受け取る。
- * usePathname を使うと Client Component になり、目次のために JS を配る必要が出るため避ける。
+ * サイドバーの見た目と挙動はダッシュボードに合わせる。外枠は DashboardShell（lg 以上は幅 w-56 の
+ * 左カラム + 右の境界線、lg 未満は「メニュー」ボタンで開くドロワー）をそのまま使い、リンクの
+ * クラスは DashboardNav と同じ（現在地は lg 以上で薄い紫の背景、ドロワーでは紫の塗り）にする。
+ * 項目のアイコンは付けない（カテゴリごとに意味のあるアイコンを新たに作らないため）。
+ *
+ * 目次自体は Server Component のまま、現在のカテゴリを `current` プロパティで受け取る
+ * （usePathname を使うのは DashboardShell の中のドロワーの開閉だけ）。
  * カテゴリの URL は /guide/features/<section> で、現在のカテゴリの配下にだけ、そのカテゴリの
  * 項目へのアンカー（#<section>-<item>）を出す（全カテゴリの全項目を並べると縦に長くなるため）。
- * 狭い画面ではサイドバーを本文の上に積み、広い画面（lg 以上）では左に固定して、
- * 本文をスクロールしても目次が見えるようにする。
+ * DashboardShell が読む navigation 名前空間は、root の ROOT_CLIENT_NAMESPACES に含める。
  */
 export default async function FeaturesGuideFrame({
   current,
@@ -29,14 +34,55 @@ export default async function FeaturesGuideFrame({
   const tGuide = await getTranslations("guidePage");
   const tHeader = await getTranslations("header");
 
-  const linkBase =
-    "block rounded-md px-3 py-1.5 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400";
+  // DashboardNav のリンクと同じクラス。ドロワー（lg 未満）では現在地を紫の塗りで、lg 以上では
+  // 薄い紫の背景で示す。aria-current は支援技術向けで、色だけに頼らない。
   const linkClass = (active: boolean) =>
-    `${linkBase} ${
+    `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors lg:focus-visible:-outline-offset-2 lg:focus-visible:outline-2 lg:focus-visible:outline-purple-200 ${
       active
-        ? "bg-purple-500/15 font-semibold text-purple-200"
-        : "text-gray-300 hover:bg-gray-700/60 hover:text-white"
+        ? "bg-purple-600 text-white lg:bg-purple-500/15 lg:text-purple-100"
+        : "text-gray-300 hover:bg-gray-700 hover:text-white lg:hover:bg-gray-800"
     }`;
+
+  const nav = (
+    <nav aria-label={t("tocAria")} className="rounded-xl bg-gray-800 p-2 lg:bg-transparent lg:p-0 lg:pr-4">
+      <ul className="flex flex-col gap-1">
+        <li>
+          <Link
+            href="/guide/features"
+            aria-current={current === null ? "page" : undefined}
+            className={linkClass(current === null)}
+          >
+            <span>{t("overviewLink")}</span>
+          </Link>
+        </li>
+        {featureSections.map(({ key: section, items }) => (
+          <li key={section}>
+            <Link
+              href={`/guide/features/${section}`}
+              aria-current={current === section ? "page" : undefined}
+              className={linkClass(current === section)}
+            >
+              <span>{t(`sections.${section}.title`)}</span>
+            </Link>
+            {current === section && (
+              <ul className="mb-1 ml-5 mt-1 space-y-0.5 border-l border-gray-700 pl-2">
+                {items.map((item) => (
+                  <li key={item}>
+                    <a
+                      href={`#${section}-${item}`}
+                      className="block rounded px-2 py-1 text-xs text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                    >
+                      {t(`sections.${section}.items.${item}.title`, placeholderValues)}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
 
   return (
     <div className="min-h-screen bg-gray-900">
@@ -62,55 +108,11 @@ export default async function FeaturesGuideFrame({
         </div>
       </header>
 
-      <main className="container mx-auto max-w-6xl px-4 py-10 sm:py-12">
-        <div className="grid gap-8 lg:grid-cols-[15rem_minmax(0,1fr)]">
-          <aside>
-            <nav
-              aria-label={t("tocAria")}
-              className="rounded-xl border border-gray-700 bg-gray-800 p-3 lg:sticky lg:top-8 lg:max-h-[calc(100vh-4rem)] lg:overflow-y-auto"
-            >
-              <h2 className="px-3 pb-2 pt-1 text-sm font-semibold text-white">{t("tocTitle")}</h2>
-              <ul className="space-y-0.5">
-                <li>
-                  <Link
-                    href="/guide/features"
-                    aria-current={current === null ? "page" : undefined}
-                    className={linkClass(current === null)}
-                  >
-                    {t("overviewLink")}
-                  </Link>
-                </li>
-                {featureSections.map(({ key: section, items }) => (
-                  <li key={section}>
-                    <Link
-                      href={`/guide/features/${section}`}
-                      aria-current={current === section ? "page" : undefined}
-                      className={linkClass(current === section)}
-                    >
-                      {t(`sections.${section}.title`)}
-                    </Link>
-                    {current === section && (
-                      <ul className="mb-1 ml-3 mt-0.5 space-y-0.5 border-l border-gray-700 pl-2">
-                        {items.map((item) => (
-                          <li key={item}>
-                            <a
-                              href={`#${section}-${item}`}
-                              className="block rounded px-2 py-1 text-xs text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
-                            >
-                              {t(`sections.${section}.items.${item}.title`, placeholderValues)}
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          </aside>
-
-          <div className="min-w-0 max-w-4xl">{children}</div>
-        </div>
+      {/* ダッシュボードと同じ外枠の幅・余白（dashboard-container）。本文は読みやすい幅に収める */}
+      <main className="dashboard-container py-4 sm:py-6">
+        <DashboardShell nav={nav}>
+          <div className="max-w-4xl py-2 sm:py-4">{children}</div>
+        </DashboardShell>
       </main>
 
       <PublicFooter />

@@ -32,6 +32,16 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+// ダッシュボードと共通のサイドバー外枠（クライアント）。ドロワーの開閉は別のテストの範囲なので、
+// ここでは目次（nav）と本文をそのまま並べるだけにする
+vi.mock("@/components/DashboardShell", () => ({
+  default: ({ nav, children }: { nav: ReactNode; children: ReactNode }) => (
+    <div data-testid="dashboard-shell">
+      <aside>{nav}</aside>
+      <div>{children}</div>
+    </div>
+  ),
+}));
 vi.mock("@/components/FeaturesLegacyHashRedirect", () => ({
   default: ({ sectionKeys }: { sectionKeys: readonly string[] }) => (
     <span data-testid="legacy-redirect" data-keys={sectionKeys.join(",")} />
