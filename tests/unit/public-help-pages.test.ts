@@ -1181,3 +1181,29 @@ describe("features guide page", () => {
     expect(guide).toContain('t("featuresLink.cta")');
   });
 });
+
+/**
+ * 支援特典ページ（/plans）。特典一覧には「現在実装されている特典」だけを載せ、実装していない
+ * 先の予定は載せない。
+ */
+describe("plans page", () => {
+  const source = readSource("src/app/plans/page.tsx");
+
+  it("does not announce planned benefits", () => {
+    // 「今後予定している特典」の節は削除した。動画カード対応など未実装のものを特典として
+    // 見せない（全期間統計はプランで制限していない機能なので特典ではない）
+    expect(source).not.toContain("今後予定している特典");
+    expect(source).not.toContain("動画カード");
+    expect(source).not.toContain("全期間統計");
+  });
+
+  it("lists the implemented per-pack rarity distribution among the support and patron benefits", () => {
+    // 助力・ご贔屓の2枚のカードに1回ずつ（Twitchサブスク特典は「ご贔屓と同等」の1行で足りる）
+    expect(source.match(/パック別のレアリティ排出率設定/g)).toHaveLength(2);
+    expect(source).toContain("ご贔屓と同等の特典");
+    // 既に載せている実装済みの特典も残っている
+    for (const benefit of ["支援者向け問い合わせフォーム", "カードパックの追加登録", "効果音の詳細設定"]) {
+      expect(source.match(new RegExp(benefit, "g")), benefit).toHaveLength(2);
+    }
+  });
+});
