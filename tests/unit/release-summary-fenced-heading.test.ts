@@ -5,8 +5,12 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const notifyWorkflow = readFileSync(
+const validationWorkflow = readFileSync(
   join(repositoryRoot, ".github/workflows/notify-discord-main-merge.yml"),
+  "utf8"
+);
+const notifyWorkflow = readFileSync(
+  join(repositoryRoot, ".github/workflows/notify-discord-on-push.yml"),
   "utf8"
 );
 const releaseSummaryScript = join(
@@ -64,7 +68,7 @@ describe("promotion summary fenced heading contract", () => {
   });
 
   it("uses the shared helper from validation and notification instead of duplicating the parser", () => {
-    expect(notifyWorkflow).toContain(
+    expect(validationWorkflow).toContain(
       "python3 .github/scripts/release_summary.py --validate"
     );
     expect(notifyWorkflow).toContain('sys.path.insert(0, ".github/scripts")');

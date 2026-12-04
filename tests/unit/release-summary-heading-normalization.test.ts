@@ -5,8 +5,12 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const notifyWorkflow = readFileSync(
+const validationWorkflow = readFileSync(
   join(repositoryRoot, ".github/workflows/notify-discord-main-merge.yml"),
+  "utf8"
+);
+const notifyWorkflow = readFileSync(
+  join(repositoryRoot, ".github/workflows/notify-discord-on-push.yml"),
   "utf8"
 );
 const releaseSummaryScriptPath = join(
@@ -54,7 +58,7 @@ describe("promotion summary heading normalization", () => {
     expect(releaseSummaryScript).toContain(
       'match = re.fullmatch(r"##[ \\t]+(.+?)(?:[ \\t]+#+)?[ \\t]*", line.strip())'
     );
-    expect(notifyWorkflow).toContain(
+    expect(validationWorkflow).toContain(
       "python3 .github/scripts/release_summary.py --validate"
     );
     expect(notifyWorkflow).toContain(

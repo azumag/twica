@@ -9,7 +9,9 @@ preview から main への昇格PRでは、`.github/workflows/notify-discord-mai
 - workflow はリリース要約の検証ロジックと check run を提供する。required 化そのものは repository rules / branch protection 側の責務であり、workflow ファイルだけではマージ禁止を保証しない。
 - required status check の context は workflow ファイル名ではなく **job 名**（`validate-promotion-summary`）で決まる。job 名を変更する場合は repository rules / branch protection の required check 設定を同時に更新し、保護が外れる時間を作らない。
 - GitHub は skip された job を成功として扱う（`.github/workflows/ci.yml` の注記参照）。required 設定だけでは skip を検知できないため、「昇格PRで `validate-promotion-summary` が skipped のままならマージしない」は運用側で守る。
-- workflow は `preview` へマージする機能 PR の Discord 通知も兼ねるため `preview` 向け PR でも起動するが、`validate-promotion-summary` job は base が `main` かつ head が同一リポジトリの `preview` のときだけ実行する。preview 向け PR では job が skip され、この check を required として扱わない。`pull_request_target` の workflow ファイルは既定ブランチ（`main`）から解決されるため、preview 側の変更は main 昇格後に有効になる。
+- validation workflow は `main` 向け PR で起動し、`validate-promotion-summary` job は head が同一リポジトリの `preview` のときだけ実行する。direct-to-main の機能 PR では job が skip され、この check を required として扱わない。preview 向け PR では workflow自体を起動しない。通知処理は `pull_request` では実行せず、`.github/workflows/notify-discord-on-push.yml` のマージ後 `push` event で行う。
+- validation workflow には `push` トリガーを持たせない。1 つの workflow に `pull_request` と `push` を同居させると、preview への push で job が skipped になり、同じ SHA を head に持つ開いている昇格 PR へ skipped check run が付いて運用判定を混乱させるためである。
+- `pull_request` トリガーの workflow 定義は PR merge commit から解決される。validate job は base 側 commit の parser を checkout するが、workflow ファイル自体を変更する PR は必ずレビューし、必要に応じて CODEOWNERS / ruleset で保護する。これは base 側 workflow が常に実行された `pull_request_target` からの移行差分である。
 - 実際に required として登録されているかは下記「現状」を確認し、未有効の間はこの契約が成立していないものとして扱う。
 
 ## 現状（2026-10-14 実測）
