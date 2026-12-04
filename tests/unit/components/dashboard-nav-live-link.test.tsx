@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import DashboardNav from "@/components/DashboardNav";
+import DashboardNav, { DashboardInquiriesNavItem } from "@/components/DashboardNav";
 import jaMessages from "../../../messages/ja.json";
 
 // `usePathname` はテストごとに変える。トレード配下の prefix 判定を
@@ -105,6 +105,22 @@ describe("DashboardNav trade link (#2078)", () => {
 
       unmount();
     }
+  });
+
+
+  it("renders a deferred supporter item before /live even without the legacy isSupporter flag", () => {
+    render(
+      <NextIntlClientProvider locale="ja" messages={jaMessages}>
+        <DashboardNav isStreamer supporterItem={<DashboardInquiriesNavItem />} />
+      </NextIntlClientProvider>,
+    );
+
+    // dashboard layout はプラン判定をSuspense化し、isSupporter=falseの静的一覧へ
+    // 後から同じ位置の項目を差し込む。/live が最後の補助導線である順序は維持する。
+    const hrefs = sidebarHrefs();
+    expect(hrefs).toContain("/dashboard/inquiries");
+    expect(hrefs.indexOf("/dashboard/inquiries")).toBeLessThan(hrefs.indexOf("/live"));
+    expect(hrefs.at(-1)).toBe("/live");
   });
 
   it("keeps the /collection/* special case on my collection, not trade", () => {
