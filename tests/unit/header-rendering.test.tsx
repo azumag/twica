@@ -75,4 +75,21 @@ describe("Header rendering", () => {
     expect(html).toContain('href="/dashboard/account"');
     expect(html).toContain('aria-label="header.logout"');
   });
+
+  it("uses an injected announcements badge instead of the eagerly supplied count", async () => {
+    const element = await Header({
+      session: {
+        twitchDisplayName: "Viewer",
+        twitchProfileImageUrl: null,
+        broadcasterType: "",
+      } as never,
+      unreadAnnouncementsCount: 0,
+      unreadAnnouncementsBadge: <span data-testid="deferred-badge">7</span>,
+    });
+
+    const html = renderToStaticMarkup(element);
+
+    expect(html).toContain('data-testid="deferred-badge"');
+    expect(html).toContain("7");
+  });
 });

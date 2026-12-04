@@ -9,6 +9,7 @@ vi.mock('@/lib/storage-db', () => ({
 }))
 vi.mock('@/lib/plan', () => ({
   getPlanStorageBytes: vi.fn(),
+  getUserPlanSnapshot: vi.fn(),
 }))
 
 describe('getStorageUsage', () => {
@@ -226,6 +227,77 @@ describe('getStorageUsage', () => {
     const result = await getStorageUsage('testprefix', 'twitch-user-123')
 
     expect(result.planOverLimit).toBe(false)
+  })
+})
+
+
+describe('getStorageUsageForDisplay', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.resetModules()
+  })
+
+  it('uses getUserPlanSnapshot instead of the Twitch-revalidating getPlanStorageBytes path', async () => {
+    const bonusBytes = 5 * 1024 * 1024
+    const planBytes = 250 * 1024 * 1024 // support plan
+    const usage = UPLOAD_CONFIG.USER_STORAGE_LIMIT + bonusBytes + planBytes - 1
+    const { getStorageUsageFromDB, getStorageBonusBytes } = await import('@/lib/storage-db')
+    const { getPlanStorageBytes, getUserPlanSnapshot } = await import('@/lib/plan')
+    vi.mocked(getStorageUsageFromDB).mockResolvedValue({
+      userUsage: usage,
+      globalUsage: 0,
+      userLimitReached: true,
+      globalLimitReached: false,
+      userLimitBytes: UPLOAD_CONFIG.USER_STORAGE_LIMIT,
+      globalLimitBytes: UPLOAD_CONFIG.GLOBAL_STORAGE_LIMIT,
+    })
+    vi.mocked(getStorageBonusBytes).mockResolvedValue(bonusBytes)
+    vi.mocked(getUserPlanSnapshot).mockResolvedValue('support')
+
+    const { getStorageUsageForDisplay } = await import('@/lib/storage-usage')
+    const result = await getStorageUsageForDisplay('twitch-user-123')
+
+    // sha256Prefix('twitch-user-123') と同じ prefix を引き、アップロード経路と同じ
+    // ユーザー別使用量を表示する。プラン判定は外部Twitch APIへ進み得る
+    // getPlanStorageBytes ではなく、DB保存済み状態の snapshot で行う。
+    expect(getStorageUsageFromDB).toHaveBeenCalledWith('67139ce9')
+    expect(getUserPlanSnapshot).toHaveBeenCalledWith('twitch-user-123')
+    expect(getPlanStorageBytes).not.toHaveBeenCalled()
+    expect(result?.userLimitBytes).toBe(UPLOAD_CONFIG.USER_STORAGE_LIMIT + bonusBytes + planBytes)
+    expect(result?.userUsage).toBe(usage)
+    expect(result?.userLimitReached).toBe(false)
+    expect(result?.planOverLimit).toBe(false)
+  })
+
+  it('marks planOverLimit from the cached snapshot plan when usage exceeds the effective display limit', async () => {
+    const { getStorageUsageFromDB, getStorageBonusBytes } = await import('@/lib/storage-db')
+    const { getUserPlanSnapshot } = await import('@/lib/plan')
+    vi.mocked(getStorageUsageFromDB).mockResolvedValue({
+      userUsage: UPLOAD_CONFIG.USER_STORAGE_LIMIT + 1,
+      globalUsage: 0,
+      userLimitReached: true,
+      globalLimitReached: false,
+      userLimitBytes: UPLOAD_CONFIG.USER_STORAGE_LIMIT,
+      globalLimitBytes: UPLOAD_CONFIG.GLOBAL_STORAGE_LIMIT,
+    })
+    vi.mocked(getStorageBonusBytes).mockResolvedValue(0)
+    vi.mocked(getUserPlanSnapshot).mockResolvedValue('basic')
+
+    const { getStorageUsageForDisplay } = await import('@/lib/storage-usage')
+    const result = await getStorageUsageForDisplay('twitch-user-123')
+
+    expect(result?.planOverLimit).toBe(true)
+  })
+
+  it('returns null rather than a fail-closed upload result when display data cannot be loaded', async () => {
+    const { getStorageUsageFromDB, getStorageBonusBytes } = await import('@/lib/storage-db')
+    const { getUserPlanSnapshot } = await import('@/lib/plan')
+    vi.mocked(getStorageUsageFromDB).mockRejectedValue(new Error('DB error'))
+    vi.mocked(getStorageBonusBytes).mockResolvedValue(0)
+    vi.mocked(getUserPlanSnapshot).mockResolvedValue('basic')
+
+    const { getStorageUsageForDisplay } = await import('@/lib/storage-usage')
+    await expect(getStorageUsageForDisplay('twitch-user-123')).resolves.toBeNull()
   })
 })
 
