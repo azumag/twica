@@ -81,27 +81,29 @@ export const featureSections = [
   href?: string;
 }[];
 
-// 支援特典（助力・ご贔屓・Twitchサブスク特典）との関係を示すバッジ。キーは `<section>.<item>`。
-// 載せていない項目は、誰でも使える機能で、バッジを出さない。
-//   - support: 特典がないと使えない機能（効果音の詳細設定、問い合わせフォームなど）。
-//   - partial: 基本は誰でも使え、一部の機能や上限が特典で変わる（新しいパック名の登録、
-//     ストレージ容量、画像の最大幅など）。
-// 根拠は各項目の文言（messages の notes）と、サーバー側のゲート（src/lib/plan-gate.ts: 新しい
-// パック名の登録だけを basic で拒否、src/lib/plan-constants.ts: プラン別の容量・画像上限）。
+// 支援特典（助力・ご贔屓・Twitchサブスク特典）で使える機能に付ける「支援機能」バッジ。
+// キーは `<section>.<item>`。バッジは1種類だけにする（「一部が支援特典」のような中間の種類は、
+// どこまでが誰でも使えるのかがバッジから読み取れないため設けない）。
+// 載せていない項目はバッジを出さない。画像の最大幅や保存容量のように、誰でも使えて上限だけが
+// 特典で変わる項目は、バッジではなく各項目の文言で説明する。
+//
+// パックは、サーバー側で制限しているのは新しいパック名の登録だけ（src/lib/plan-gate.ts が basic
+// を拒否する）。ただしパックを複数作れない状態では機能全体が使えないため、パックのカテゴリは
+// 全項目を支援機能として扱う。特典が切れたあとも使える操作は packs.planBoundary の文言で説明する。
 // 項目の文言を変えて対象が変わるときは、ここも合わせて直す。
-// tests/unit/public-help-pages.test.ts が、キーが実在する項目を指していることを検査する。
+// tests/unit/public-help-pages.test.ts が、キーが実在する項目を指していることと、パックの
+// 全項目にバッジがあることを検査する。
 export const featurePlans = {
-  "cards.display": "partial",
-  "packs.overview": "partial",
-  "packs.weights": "partial",
-  "packs.planBoundary": "partial",
+  "packs.overview": "support",
+  "packs.assignment": "support",
+  "packs.weights": "support",
+  "packs.completion": "support",
+  "packs.planBoundary": "support",
   "stream.soundAdvanced": "support",
-  "plans.storage": "partial",
-  "plans.image": "partial",
   "plans.inquiries": "support",
   "plans.extras": "support",
   "plans.twitchSub": "support",
-} as const satisfies Record<string, "support" | "partial">;
+} as const satisfies Record<string, "support">;
 
 export type FeaturePlan = (typeof featurePlans)[keyof typeof featurePlans];
 

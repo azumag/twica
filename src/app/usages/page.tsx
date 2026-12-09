@@ -5,7 +5,7 @@ import { getSession } from "@/lib/session";
 import PublicFooter from "@/components/PublicFooter";
 
 export const metadata: Metadata = {
-  title: "Usage Ideas - TwiCa",
+  title: "Use Cases - TwiCa",
   description: "Fun ways to use TwiCa cards, from topic decks to fan art.",
 };
 
@@ -24,7 +24,7 @@ const usages = [
 
 /**
  * Usage ideas page: fun ways to use TwiCa cards
- * おすすめの使い方ページ: カードの楽しい企画アイデアを紹介
+ * 活用例ページ: カードの楽しい企画アイデアを紹介
  */
 export default async function UsagesPage() {
   const session = await getSession();
@@ -68,7 +68,7 @@ export default async function UsagesPage() {
         </p>
 
         {/* Usage idea cards */}
-        {/* おすすめの使い方カード */}
+        {/* 活用例カード */}
         <div className="grid gap-6 md:grid-cols-2">
           {usages.map((key) => (
             <div key={key} className="rounded-xl bg-gray-800 p-6">
