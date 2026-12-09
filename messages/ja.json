@@ -1484,10 +1484,6 @@
     "plan": {
       "support": "支援機能"
     },
-    "planLegendAria": "支援機能のバッジの見方",
-    "planLegend": {
-      "support": "助力・ご贔屓・Twitchサブスク特典のいずれかで使える機能です。特典が切れたあとの扱いは、各項目の仕様・注意点で説明しています。"
-    },
     "cssPreview": {
       "before": "適用前",
       "after": "適用後",

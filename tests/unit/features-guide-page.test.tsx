@@ -127,11 +127,9 @@ type Messages = {
     overviewLink: string;
     tocAria: string;
     pagerAria: string;
-    planLegendAria: string;
     guideLink: string;
     labels: Record<string, string>;
     plan: Record<string, string>;
-    planLegend: Record<string, string>;
     cssPreview: Record<string, string>;
     sections: Record<
       string,
@@ -207,8 +205,12 @@ describe.each(["ja", "en"] as const)("/guide/features (%s)", (locale) => {
     }
     // 一覧ではカテゴリの項目の詳細を描かない（ページを分けている）
     expect(container.querySelectorAll("article")).toHaveLength(0);
-    // バッジの凡例と、旧アンカー転送（クライアント）に全カテゴリのキーを渡している
-    expect(screen.getByRole("list", { name: page.planLegendAria })).toBeInTheDocument();
+    // 一覧ではカードパックの欄に1つだけ「支援機能」タグ（/plans へのリンク）を付け、凡例は置かない
+    const overviewBadges = container.querySelectorAll("main ol [data-plan]");
+    expect(overviewBadges).toHaveLength(1);
+    expect(overviewBadges[0]).toHaveAttribute("data-plan", "support");
+    expect(overviewBadges[0]).toHaveAttribute("href", "/plans");
+    expect(overviewBadges[0]).toHaveTextContent(page.plan.support);
     expect(screen.getByTestId("legacy-redirect")).toHaveAttribute("data-keys", sectionKeys.join(","));
     expect(screen.getByTestId("public-footer")).toBeInTheDocument();
     // 未ログインでもホームへ戻れる（/guide と同じヘッダー）
@@ -291,22 +293,19 @@ describe.each(["ja", "en"] as const)("/guide/features (%s)", (locale) => {
 
     for (const section of sectionKeys) {
       const { container, unmount } = await renderSection(section);
-      const marked = Object.keys(featurePlans).filter((key) => key.startsWith(`${section}.`));
-      // バッジは、対象の項目の見出しの横に、その種類の文言で出る
+      // バッジは、対象の項目の見出しの横に、その種類の文言で出て /plans へリンクする
       for (const article of container.querySelectorAll("article")) {
         const key = `${section}.${article.id.slice(section.length + 1)}`;
         const badge = article.querySelector("[data-plan]");
         if (key in featurePlans) {
           const plan = featurePlans[key as keyof typeof featurePlans];
           expect(badge, `${locale}: badge ${key}`).toHaveAttribute("data-plan", plan);
+          expect(badge, `${locale}: badge href ${key}`).toHaveAttribute("href", "/plans");
           expect(badge).toHaveTextContent(page.plan[plan]);
         } else {
           expect(badge, `${locale}: no badge ${key}`).toBeNull();
         }
       }
-      // 凡例は、バッジのあるカテゴリにだけ置く（凡例の中のバッジは記事の外）
-      const legend = container.querySelector(`ul[aria-label="${page.planLegendAria}"]`);
-      expect(Boolean(legend), `${locale}: legend ${section}`).toBe(marked.length > 0);
       unmount();
     }
   });

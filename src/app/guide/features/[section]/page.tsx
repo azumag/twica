@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import FeatureCssPreview from "@/components/FeatureCssPreview";
-import FeaturePlanBadge, { FeaturePlanLegend } from "@/components/FeaturePlanBadge";
+import FeaturePlanBadge from "@/components/FeaturePlanBadge";
 import FeaturesGuideFrame from "@/components/FeaturesGuideFrame";
 import {
   customCssAnchorId,
@@ -61,7 +61,6 @@ export default async function FeatureSectionPage({ params }: PageProps) {
   const next = index < featureSections.length - 1 ? featureSections[index + 1].key : null;
   const t = await getTranslations("featuresPage");
   const rich = (key: Parameters<typeof t.rich>[0]) => t.rich(key, { ...placeholderValues, ...richTags });
-  const hasPlanBadge = items.some((item) => getFeaturePlan(section, item) !== null);
 
   return (
     <FeaturesGuideFrame current={section}>
@@ -75,8 +74,6 @@ export default async function FeatureSectionPage({ params }: PageProps) {
             </Link>
           </p>
         )}
-
-        {hasPlanBadge && <FeaturePlanLegend />}
 
         <div className="space-y-4">
           {items.map((item) => {

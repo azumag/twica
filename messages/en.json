@@ -1484,10 +1484,6 @@
     "plan": {
       "support": "Supporter feature"
     },
-    "planLegendAria": "How to read the supporter feature badge",
-    "planLegend": {
-      "support": "Available with a Josuke, Gohiiki or Twitch subscription benefit. What happens after a benefit ends is explained in each item's notes."
-    },
     "cssPreview": {
       "before": "Before",
       "after": "After",
