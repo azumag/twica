@@ -46,6 +46,8 @@
 | ガチャの抽選対象（`src/lib/services/gacha.ts`） | `is_active=true` のカードのうち報酬のパック指定に合うもの。パック指定の無い報酬はすべての有効カードから引く | 「ガチャには出ないがトレードには使えるカード」は今は表せない。§12 の将来課題とする |
 | 所持カードの表示（`get_user_card_counts`、baseline） | `is_active` で絞らない。所持している無効カードもコレクションに出る | 受け取りカードが無効でも、コレクションに表示される |
 | `card_owner_stats`（トリガー `trg_sync_card_owner_stat`、行単位） | `user_cards` を INSERT / DELETE するたびに、その (user, card) の枚数を数え直す | 何もしなくても集計は保たれる。ただし行数に比例して重くなるので、1回の交換枚数に上限を置く（§3.4） |
+| 所有ベースの公開ランキング（`get_card_ranking` の「蒐集カード数」、#934。配信者の opt-in が必要） | 有効カードの**種類数**で順位を決め、合計枚数は表示だけに使う | 交換では種類数が減らず（D4）、増えるのは受け取りカードの1種類まで。合計枚数の表示は交換で増減する。対応は不要 |
+| 通常出品の INSERT トリガー（`trade_offers_enforce_copy_lock`） | コピーを FOR UPDATE して所有と拘束を確かめる。**コピーの行が無ければ拒否せずに通す**（応諾時に `accept_trade_offer` が `OFFER_INVALID` で cancelled にする）。ボード（`openOfferConditions`）とマイトレード（`tradeableStateFor`）は出品コピーの実在を見ない | 交換所は、コピーを DELETE する初めての日常的な経路になる。§4.3 の「残るリスク」を参照 |
 | カスタムレアリティ（`streamers.custom_rarities`） | 一覧を丸ごと置き換えて保存する。名前を変えても消しても、`cards.rarity` には伝わらない（#2130） | ルールは `cards.rarity` の文字列と照合する。一覧から消えたレアリティのルールにも、そのレアリティのカードが残っていれば当たる。設定画面では警告バッジを出す（§3.1） |
 | トレード設定の置き場所 | `/dashboard/account` のコレクション設定セクション（`TradeSettings`、`CARD_TRADE_UI_VISIBLE` で表示を切り替える） | 交換所の設定も同じセクションに置く |
 | メンテナンス中の書き込み | `src/middleware.ts` が /api の書き込みを一律に止める。`config/maintenance-write-surfaces.json` への登録は CI（`check:maintenance-surfaces`）で強制される | 新しい書き込み route は 2本。どちらも `block` で登録する |
@@ -194,6 +196,16 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp
 - `accept_trade_offer`・入札 RPC: 同じ利用者のコピーを交換と別の順で取りうるので、40P01（デッドロック）は理論上残る。アプリ側で1回だけ再試行する（`acceptTradeOffer` と同じ扱い）。
 - 6 で入力カードの行をロックしないので、交換と同時に配信者が入力カードのレアリティ・上限を変えると、変更の直前に交換したのと同じ結果になる。`accept_trade_offer` が `trade_wantable` をロックしないのと同じ判断。
 
+**受け取りカードのロックを持つ時間**: 5 の `cards` 行のロックは、9 の DELETE と 10 の INSERT が終わるまで続く。その間、行単位トリガー（§2）が最大 200 + 200 回、(user, card) の枚数を数え直す。受け取りカード X が有効なカードなら、同じ時間だけ X のガチャ排出（EventSub 経由を含む）が待たされる。§3.4 の 1回 200 / 200 の上限は、この待ち時間の上限でもある。X が無効なカードならガチャは X を引かないので、待たせない。所要時間は §10 で preview で測る。
+
+**残るリスク（v1 では受け入れる）: 消えたコピーに出品が残る。** 同じ利用者が、別のタブで同じコピーの出品と交換を同時に行うと、次の順で起こる。
+1. 出品 API のアプリ側チェックを通る
+2. 交換が確定してコピーを DELETE する
+3. 出品の INSERT トリガーは、コピーの行が無いので通す（既存の仕様。§2）
+4. 実在しないコピーの open な出品が残る
+
+この出品はボードに出て、出品者の上限（10件）にも数えられる。誰かが応諾しようとした時点で `accept_trade_offer` が `OFFER_INVALID` を返して cancelled にする。出品者はマイトレードから取り消せる。起きるのはアプリ側チェックから INSERT までの短い間だけで、カード定義の削除でも同じことは起こりうる。根本対策は「status='open' の INSERT で、行が無いコピーを拒否する」ようにトリガーを変えることだが、既存の契約と `tests/fixtures/add-card-trading-postgres.sql` の前提を変えるので、別 Issue に切り出す。
+
 `COMMENT ON FUNCTION` に本書への参照を残し、`REVOKE ALL … FROM PUBLIC, anon, authenticated; GRANT EXECUTE … TO service_role`。
 
 ### 4.4 `src/lib/db/schema.ts`
@@ -203,7 +215,8 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp
 
 ### 5.1 配信者: `PUT /api/streamer/card-exchange-rules`
 - body: `{ rules: [{ id?, inputRarity, inputQuantity, outputCardId, outputQuantity, enabled }] }`。配信者はセッションから決める（body の streamerId は受けない）。
-- **差分で更新する**: id のある行は内容が変わったときだけ UPDATE、id の無い行は INSERT、送られなかった既存の行は DELETE。1トランザクションで行う。ルールの id を保つことで、内容が変わっていないルールの交換が `RULE_CHANGED` にならない。
+- **差分で更新する**: id のある行は内容が変わったときだけ UPDATE、id の無い行は INSERT、送られなかった既存の行は DELETE。1トランザクションで、**DELETE → UPDATE → INSERT の順**に行う。ルールの id を保つことで、内容が変わっていないルールの交換が `RULE_CHANGED` にならない。
+- **既存のルールの inputRarity は変えられない**（id のある行で、保存済みの値と違えば 400）。レアリティが実質的にルールの鍵なので、変えるときは「削除して追加」にする。UI は、保存済みの行のレアリティを変えたら id を外して送る。こうすると、2つのルールのレアリティを入れ替える保存も、先に DELETE が走るので UNIQUE (streamer_id, input_rarity) に途中でぶつからない（UNIQUE は遅延しない制約なので、UPDATE で入れ替えると途中で違反になる）。
 - 検証（API 層）: UUID の正規化、R の正規化（trim + NFC。カスタムレアリティの検証と同じ規則）、R が一覧にあること（§3.1 の例外を含む）、R の重複なし、N と M が 1〜100、X が S のカードであること、X がコンプ報酬カードでないこと。他配信者のカードと存在しないカードは区別せず 404。
 - 定型処理: CSRF、`validateContentType`、`rateLimits.streamerSettings`、`canUseStreamerFeatures`、テーブルが無いときは 503（`trade-wanted-restrictions` と同じ縮退）。
 - 初期表示に使う読み込みは、`/dashboard/account` のサーバーコンポーネントから直接呼ぶ（`getTradeWantedRestrictionSettings` と同じ形）。
@@ -289,7 +302,7 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp
   - 新しい順に消費する（最初に入手したコピーが残る）
 - **並行（`tests/fixtures/card-exchange-concurrency.sh`。既存の `trade-auction-concurrency.sh` と同じ形）**
   - 同じ requestId の同時2本 → 成功1 + リプレイ1
-  - 同じコピーへの交換と出品の同時実行 → どちらか一方だけ成立する
+  - 同じコピーへの交換と出品の同時実行 → 出品が先に確定したら、交換はそのコピーを数えない（`NOT_ENOUGH_COPIES` か、他のコピーで成立）。交換が先に確定したら、交換は成立し、INSERT された出品は応諾時に `OFFER_INVALID` で cancelled になる（§4.3 の残るリスク）。どちらの順でも、1枚のコピーが交換と成立トレードの両方に使われることは無い
   - 発行上限 1 の受け取りカードへの、交換とガチャ排出の同時実行 → 上限を超えない
 - 新しいテストファイルは `.github/workflows/ci.yml` のパスフィルタに追加する（実 PG のテストは列挙したファイルだけが走る）。
 
@@ -307,6 +320,7 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp
   4. 配信者がレートを変えた後に、古い画面から交換する → `RULE_CHANGED`
   5. 上限付きの受け取りカードの在庫切れ
   6. 375px 幅
+  7. 最大枚数（出す 200 / 受け取る 200）で交換し、交換 API の応答時間を測る。受け取りカードが有効なら、これがガチャ排出の最大の待ち時間になる（§4.3）
 - ブラウザの操作は subagent に任せる。本番アカウントの状態を変える操作は、明示の指示が無いかぎりしない（CLAUDE.md）。preview の検証用データは後で消す。
 
 ## 11. 実装の分割
