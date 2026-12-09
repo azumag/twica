@@ -920,16 +920,14 @@ describe("features guide page", () => {
         "pagerAria",
         "prevSection",
         "nextSection",
-        "planLegendAria",
       ]) {
         expect(messages.featuresPage[key], `${name}.${key}`).toBeTruthy();
       }
       // 概要（description）は見出しの直後の説明文として読ませるのでラベルを持たない。
       // ラベルは設定場所と仕様・注意点だけ
       expect(Object.keys(messages.featuresPage.labels), name).toEqual(["where", "notes"]);
-      // 支援特典バッジの文言と凡例は、バッジの種類と1対1
+      // 支援機能バッジの文言は、バッジの種類と1対1
       expect(Object.keys(messages.featuresPage.plan), name).toEqual(["support"]);
-      expect(Object.keys(messages.featuresPage.planLegend), name).toEqual(["support"]);
       // カスタム CSS サンプルの見た目プレビューの文言
       expect(Object.keys(messages.featuresPage.cssPreview), name).toEqual(["before", "after", "note"]);
     }

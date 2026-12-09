@@ -1484,10 +1484,6 @@
     "plan": {
       "support": "Supporter feature"
     },
-    "planLegendAria": "How to read the supporter feature badge",
-    "planLegend": {
-      "support": "Available with a Josuke, Gohiiki or Twitch subscription benefit. What happens after a benefit ends is explained in each item's notes."
-    },
     "cssPreview": {
       "before": "Before",
       "after": "After",
@@ -2283,7 +2279,7 @@
     },
     "acquaintanceStreamers": {
       "title": "Fellow streamers",
-      "description": "Turn streamers you know into cards and spark friendships and collabs between streamers. You will use their name and image, so always get their permission first.",
+      "description": "Turn streamers you know into cards and spark friendships and collabs between streamers. Since this uses their name and image, we recommend getting their permission first.",
       "example": "Examples: streaming buddies, collab partners, streamers you often play with",
       "feature": "Collection × Completion"
     },

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { FeaturePlanLegend } from "@/components/FeaturePlanBadge";
+import FeaturePlanBadge from "@/components/FeaturePlanBadge";
 import FeaturesGuideFrame from "@/components/FeaturesGuideFrame";
 import FeaturesLegacyHashRedirect from "@/components/FeaturesLegacyHashRedirect";
 import { featureSections, placeholderValues } from "@/lib/features-guide";
@@ -36,16 +36,18 @@ export default async function FeaturesGuidePage() {
         </Link>
       </p>
 
-      <FeaturePlanLegend />
-
       <ol className="grid gap-4 sm:grid-cols-2">
         {featureSections.map(({ key: section, items }) => (
           <li key={section} className="rounded-xl bg-gray-800 p-5">
-            <h2 className="mb-1 text-lg font-semibold">
-              <Link href={`/guide/features/${section}`} className={`text-purple-300 ${linkClassName}`}>
-                {t(`sections.${section}.title`)}
-              </Link>
-            </h2>
+            <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h2 className="text-lg font-semibold">
+                <Link href={`/guide/features/${section}`} className={`text-purple-300 ${linkClassName}`}>
+                  {t(`sections.${section}.title`)}
+                </Link>
+              </h2>
+              {/* パック機能は全体として支援特典（新しいパック名の登録）が前提のため、一覧でも支援機能タグを1つ添える */}
+              {section === "packs" && <FeaturePlanBadge plan="support" />}
+            </div>
             <p className="mb-3 text-sm text-gray-300">{t(`sections.${section}.summary`)}</p>
             <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
               {items.map((item) => (
