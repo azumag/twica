@@ -56,8 +56,15 @@ describe("FAQ page", () => {
     const source = readSource("src/app/usages/page.tsx");
 
     expect(source).toContain('getTranslations("usagesPage")');
-    expect(jaMessages.usagesPage.title).toBe("こんなおすすめの使い方！");
-    expect(enMessages.usagesPage.title).toBe("Fun ways to use TwiCa!");
+    expect(jaMessages.usagesPage.title).toBe("TwiCaの活用例");
+    expect(enMessages.usagesPage.title).toBe("TwiCa Use Cases");
+  });
+
+  it("tells streamers to get permission before making a card of someone else", () => {
+    // 知り合い配信者のカードは他人の名前と画像を使う。許可を取る注意書きが文言の改稿で
+    // 落ちないように固定する。
+    expect(jaMessages.usagesPage.acquaintanceStreamers.description).toContain("許可");
+    expect(enMessages.usagesPage.acquaintanceStreamers.description).toContain("permission");
   });
 
   it("renders the shared public footer on every public page", () => {
@@ -266,7 +273,7 @@ describe("streamer enablement documentation", () => {
       }
     }
 
-    // おすすめの使い方ページ（#852）: グリッドの表示順は配列順なので厳密比較する。
+    // 活用例ページ（#852）: グリッドの表示順は配列順なので厳密比較する。
     // メタ情報キー（title/metaDescription/lead/getStarted）は配列対象外。
     const usageSource = readSource("src/app/usages/page.tsx");
     const usageKeys = Object.keys(jaMessages.usagesPage).filter(
@@ -768,7 +775,7 @@ describe("trade guide page", () => {
   it("is linked from the trade screens and the feature reference, not from /guide, the footer or the top page", () => {
     // トレードは公開済みの機能（CARD_TRADE_UI_VISIBLE = true）。図解ガイドへの導線は
     // トレード画面（TradeGuideLink）と /guide/features の「カードトレード」セクションに集約し、
-    // /guide・フッター・トップページ・おすすめの使い方からは直接リンクしない
+    // /guide・フッター・トップページ・活用例からは直接リンクしない
     // （一般向けの案内は /guide/features 経由にして、導線の重複を増やさない）。
     expect(readSource("src/lib/constants.ts")).toMatch(/export const CARD_TRADE_UI_VISIBLE = true/);
     for (const path of [
@@ -921,15 +928,15 @@ describe("features guide page", () => {
       // ラベルは設定場所と仕様・注意点だけ
       expect(Object.keys(messages.featuresPage.labels), name).toEqual(["where", "notes"]);
       // 支援特典バッジの文言と凡例は、バッジの種類と1対1
-      expect(Object.keys(messages.featuresPage.plan), name).toEqual(["support", "partial"]);
-      expect(Object.keys(messages.featuresPage.planLegend), name).toEqual(["support", "partial"]);
+      expect(Object.keys(messages.featuresPage.plan), name).toEqual(["support"]);
+      expect(Object.keys(messages.featuresPage.planLegend), name).toEqual(["support"]);
       // カスタム CSS サンプルの見た目プレビューの文言
       expect(Object.keys(messages.featuresPage.cssPreview), name).toEqual(["before", "after", "note"]);
     }
   });
 
   it("marks support-benefit features with badges that point at real items", () => {
-    const plans = [...source.matchAll(/^ {2}"(\w+)\.(\w+)": "(support|partial)",$/gm)].map((match) => ({
+    const plans = [...source.matchAll(/^ {2}"(\w+)\.(\w+)": "(support)",$/gm)].map((match) => ({
       section: match[1],
       item: match[2],
       plan: match[3],
@@ -941,13 +948,25 @@ describe("features guide page", () => {
       expect(entry, `badge section ${section}`).toBeDefined();
       expect(entry!.items, `badge item ${section}.${item}`).toContain(item);
     }
-    // 「特典がないと使えない」バッジは、文言が特典を前提にしている項目だけ
-    expect(
-      plans
-        .filter((entry) => entry.plan === "support")
-        .map(({ section, item }) => `${section}.${item}`)
-        .sort(),
-    ).toEqual(["plans.extras", "plans.inquiries", "plans.twitchSub", "stream.soundAdvanced"]);
+    // 「支援機能」バッジは、特典を前提にしている項目だけ
+    const supportItems = plans.map(({ section, item }) => `${section}.${item}`).sort();
+    expect(supportItems).toEqual([
+      "packs.assignment",
+      "packs.completion",
+      "packs.overview",
+      "packs.planBoundary",
+      "packs.weights",
+      "plans.extras",
+      "plans.inquiries",
+      "plans.twitchSub",
+      "stream.soundAdvanced",
+    ]);
+    // パックはカテゴリ全体を支援機能として扱う。項目を足したときのバッジの付け忘れを検知する
+    const packItems = pageSections.find((section) => section.key === "packs")!.items;
+    expect(packItems.length).toBeGreaterThan(0);
+    for (const item of packItems) {
+      expect(supportItems, `packs.${item}`).toContain(`packs.${item}`);
+    }
     // 支援特典はバッジで示すので、見出しに（支援特典）を重ねない
     for (const { name, messages } of locales) {
       expect(messages.featuresPage.sections.stream.items.soundAdvanced.title, name).not.toMatch(
@@ -1138,7 +1157,7 @@ describe("features guide page", () => {
     expect(constants).toMatch(/export const DUPLICATE_DISPLAY_TIER_SETTINGS_UI_VISIBLE = false/);
     for (const { name, messages } of locales) {
       const copy = JSON.stringify(messages.featuresPage);
-      // 支援特典のバッジ（plan バッジ）は公開機能なので、「バッジ」単独ではなく重複との組み合わせを見る
+      // 支援機能のバッジ（plan バッジ）は公開機能なので、「バッジ」単独ではなく重複との組み合わせを見る
       expect(copy, name).not.toMatch(/重複カード|重複.{0,12}バッジ|バッジ.{0,12}重複|duplicate/i);
     }
   });

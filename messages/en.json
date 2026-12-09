@@ -1482,13 +1482,11 @@
     "prevSection": "← {title}",
     "nextSection": "{title} →",
     "plan": {
-      "support": "Support benefit",
-      "partial": "Partly a support benefit"
+      "support": "Supporter feature"
     },
-    "planLegendAria": "How to read the support benefit badges",
+    "planLegendAria": "How to read the supporter feature badge",
     "planLegend": {
-      "support": "Needs one of the Josuke, Gohiiki or Twitch subscription benefits.",
-      "partial": "The basics are available to everyone. Some features or limits change with a support benefit."
+      "support": "Available with a Josuke, Gohiiki or Twitch subscription benefit. What happens after a benefit ends is explained in each item's notes."
     },
     "cssPreview": {
       "before": "Before",
@@ -1556,7 +1554,7 @@
             "title": "Per-pack drop distribution",
             "description": "In automatic mode, choose whether the rarity distribution is shared by every pack or set per pack. With per-pack distribution you set a rarity distribution for each pack, and packs without one inherit the shared distribution (use “Revert to inherited” to undo).",
             "where": "Card Management → “Drop Rate Settings” → “By Rarity” → “Distribution scope” (“One shared distribution” or “Per-pack distribution”)",
-            "notes": "A redemption limited to one pack recalculates probabilities among the cards in that pack only. <b>A redemption with several packs ignores the per-pack settings</b> and applies the shared distribution to the union pool. Per-pack distribution assumes you use several packs, and registering new pack names is covered by support benefits, so in practice it is a feature used together with a support benefit."
+            "notes": "A redemption limited to one pack recalculates probabilities among the cards in that pack only. <b>A redemption with several packs ignores the per-pack settings</b> and applies the shared distribution to the union pool. Per-pack distribution is a feature for when you use several packs."
           },
           "completion": {
             "title": "Pack completion rewards",
@@ -1565,10 +1563,10 @@
             "notes": "The reward card does not count toward completion, and <b>it cannot be resumed while it is set as a reward</b>. Viewers who have already completed the pack receive it the next time they open their collection, and <b>a grant cannot be revoked</b>. Changing or removing the reward leaves already-received cards in place and does not grant again for the same pack. The notice shown on receipt is fixed text, and there is no message setting."
           },
           "planBoundary": {
-            "title": "What support benefits cover",
-            "description": "Support benefits (Josuke, Gohiiki and the Twitch subscription benefit) cover <b>only the registration of new pack names</b>.",
+            "title": "When a support benefit ends",
+            "description": "Using any pack other than the Default pack requires registering a new pack name, so card packs as a whole are treated as a supporter feature. A benefit is needed <b>only to register new pack names</b>.",
             "where": "Card Management → “Pack Management”, and User Settings → “Support Benefits”",
-            "notes": "Assigning existing packs to cards or redemptions, deleting packs and renaming existing packs work without any benefit. If a support code or Twitch subscription lapses, registered packs and existing links keep working."
+            "notes": "Assigning existing packs to cards or redemptions, deleting packs and renaming existing packs work without any benefit. Even if a support code or Twitch subscription lapses, you can keep using registered packs and existing links."
           }
         }
       },
@@ -1628,13 +1626,13 @@
             "title": "Sound effects (basic)",
             "description": "Play a sound effect during the gacha animation. The basic setup registers one sound effect that plays for every gacha.",
             "where": "Stream Settings → “Sound”",
-            "notes": "Supported formats are {soundFormats}, with <b>a maximum of {soundMaxMb}MB per file</b>. A sound effect can be switched on and off. Playing different sounds by rarity or by redemption is the advanced setting, a support benefit (next item)."
+            "notes": "Supported formats are {soundFormats}, with <b>a maximum of {soundMaxMb}MB per file</b>. A sound effect can be switched on and off. Playing different sounds by rarity or by redemption is the advanced setting, a supporter feature (next item)."
           },
           "soundAdvanced": {
             "title": "Advanced sound settings",
             "description": "Register several sound rules and choose when each plays: all gacha draws, by rarity or by channel point redemption. You upload a sound for each rule.",
             "where": "Stream Settings → “Sound” → “Playback condition”",
-            "notes": "<b>This is a feature of Josuke, Gohiiki and the Twitch subscription benefit</b>. You can register up to {maxSoundRules} rules. Without a benefit you can register one sound for “All gacha draws”."
+            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. You can register up to {maxSoundRules} rules. Without a benefit you can register one sound for “All gacha draws”."
           },
           "chat": {
             "title": "Twitch chat alerts",
@@ -1729,10 +1727,10 @@
             "notes": "This is a feature of Josuke, Gohiiki and the Twitch subscription benefit, and <b>is not available without a benefit</b>."
           },
           "extras": {
-            "title": "Extra card packs and advanced sound settings",
-            "description": "Register new pack names and use the advanced sound settings (several rules by rarity or by redemption).",
+            "title": "Card packs and advanced sound settings",
+            "description": "Use the card pack features, including registering new pack names, and the advanced sound settings (several rules by rarity or by redemption).",
             "where": "Card Management → “Pack Management” / Stream Settings → “Sound”",
-            "notes": "<b>These are features of Josuke, Gohiiki and the Twitch subscription benefit</b>. Per-pack drop distribution assumes several packs, so in practice it is used together with this benefit. Using and deleting existing packs works without a benefit."
+            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. Even after a benefit ends, you can keep using registered packs and existing links."
           },
           "twitchSub": {
             "title": "Twitch subscription benefit",
@@ -1897,7 +1895,7 @@
     "about": "About",
     "privacy": "Privacy Policy",
     "releaseNotes": "Release Notes",
-    "usages": "Usage Ideas"
+    "usages": "Use Cases"
   },
   "header": {
     "dashboard": "Dashboard",
@@ -2268,7 +2266,7 @@
     "dismiss": "Don't show again"
   },
   "usagesPage": {
-    "title": "Fun ways to use TwiCa!",
+    "title": "TwiCa Use Cases",
     "metaDescription": "Looking for card ideas? From topic decks to fan art, here are fun ways to use TwiCa cards.",
     "lead": "Cards are not just for gacha and collections. Try these ideas to make your streams even more fun!",
     "topicDeck": {
@@ -2285,8 +2283,8 @@
     },
     "acquaintanceStreamers": {
       "title": "Fellow streamers",
-      "description": "Turn streamers you know into cards. Use collections to spark collaboration and community.",
-      "example": "Examples: streamer friends, collab partners, streamers you follow",
+      "description": "Turn streamers you know into cards and spark friendships and collabs between streamers. You will use their name and image, so always get their permission first.",
+      "example": "Examples: streaming buddies, collab partners, streamers you often play with",
       "feature": "Collection × Completion"
     },
     "quoteCards": {
