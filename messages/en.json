@@ -36,6 +36,7 @@
     "stats": "Stats",
     "collection": "My Collection",
     "trade": "Trade",
+    "features": "Features",
     "announcements": "Announcements",
     "inquiries": "Inquiries",
     "menu": "Menu",
@@ -1621,13 +1622,14 @@
       "exampleNote": "Each step is a separate exchange. What you can exchange depends on the streamer's settings."
     },
     "featuresLink": {
-      "title": "What You Can Do with TwiCa",
+      "title": "TwiCa Features",
       "description": "Look up how card packs, guaranteed rarity slots, custom rarities, issue limits, album view, trading and more work, and where to set them.",
-      "cta": "Open the feature reference"
+      "cta": "Open the feature list"
     }
   },
   "featuresPage": {
-    "title": "What You Can Do with TwiCa",
+    "title": "TwiCa Features",
+    "usagesLink": "Use Cases",
     "lead": "A reference of TwiCa features. Each one is summarized with an overview, where to set it, and its rules and caveats. Step-by-step instructions are in the usage guide.",
     "guideLink": "New to TwiCa? Start with the usage guide",
     "tocAria": "Table of contents by category",

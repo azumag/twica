@@ -131,6 +131,7 @@ type Messages = {
     title: string;
     lead: string;
     overviewLink: string;
+    usagesLink: string;
     tocAria: string;
     pagerAria: string;
     guideLink: string;
@@ -241,6 +242,10 @@ describe.each(["ja", "en"] as const)("/guide/features (%s)", (locale) => {
     }
     // 現在のカテゴリが無いので、項目のアンカーは出ない
     expect(nav.querySelectorAll('a[href^="#"]')).toHaveLength(0);
+    // カテゴリ一覧の外に活用例への導線がある（このページ群が現在地になることはない）
+    const usagesOnOverview = within(nav).getByRole("link", { name: page.usagesLink });
+    expect(usagesOnOverview).toHaveAttribute("href", "/usages");
+    expect(usagesOnOverview).not.toHaveAttribute("aria-current");
     overview.unmount();
 
     for (const section of sectionKeys) {
@@ -257,6 +262,9 @@ describe.each(["ja", "en"] as const)("/guide/features (%s)", (locale) => {
       expect([...nav.querySelectorAll('a[href^="#"]')].map((a) => a.getAttribute("href"))).toEqual(
         items.map((item) => `#${section}-${item}`),
       );
+      const usages = within(nav).getByRole("link", { name: page.usagesLink });
+      expect(usages).toHaveAttribute("href", "/usages");
+      expect(usages).not.toHaveAttribute("aria-current");
       view.unmount();
     }
   });
@@ -463,7 +471,7 @@ describe("/guide/features routing and header", () => {
   });
 
   it("exports static English metadata like the other public help pages", () => {
-    expect(metadata.title).toBe("What You Can Do with TwiCa - TwiCa");
+    expect(metadata.title).toBe("TwiCa Features - TwiCa");
     expect(metadata.description).toBeTruthy();
   });
 });

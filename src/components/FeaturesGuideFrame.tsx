@@ -81,6 +81,18 @@ export default async function FeaturesGuideFrame({
           </li>
         ))}
       </ul>
+      {/*
+        活用例は機能カテゴリではなく別ページ（/usages）への導線なので、カテゴリ一覧とは
+        区切り線で分けて末尾に置く。同じ nav の中に置くことで、ドロワー（lg 未満）からも開ける。
+        このページ自身が現在地になることはないため、常に非アクティブの見た目にする。
+      */}
+      <ul className="mt-2 flex flex-col gap-1 border-t border-gray-700 pt-2 lg:border-gray-800">
+        <li>
+          <Link href="/usages" className={linkClass(false)}>
+            <span>{t("usagesLink")}</span>
+          </Link>
+        </li>
+      </ul>
     </nav>
   );
 
