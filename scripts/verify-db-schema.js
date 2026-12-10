@@ -57,6 +57,12 @@ const TYPE_FN_TO_DATA_TYPE = {
   // timestamp は withTimezone の有無で分岐するため parseColumnChunk 内で処理
 }
 
+// .array() を付けて使っている型関数 → 配列列の information_schema.columns.udt_name
+const ARRAY_TYPE_FN_TO_UDT_NAME = {
+  text: '_text',
+  uuid: '_uuid',
+}
+
 /**
  * schema.ts のソースから解析の邪魔になる部分を除去する。
  * - テンプレートリテラル（sql`...`）: 中に '{}' や引用符を含み（例: '{}'::text[]）、
@@ -131,13 +137,16 @@ function parseColumns(tableName, block) {
     const chunk = block.slice(col.index, chunkEnd)
 
     let dataType
+    let udtName
     if (col.typeFn === 'timestamp') {
       dataType = /withTimezone:\s*true/.test(chunk)
         ? 'timestamp with time zone'
         : 'timestamp without time zone'
-    } else if (col.typeFn === 'text' && /\.array\(\)/.test(chunk)) {
-      // text[] は information_schema 上 data_type='ARRAY'（udt_name='_text'）
+    } else if (Object.hasOwn(ARRAY_TYPE_FN_TO_UDT_NAME, col.typeFn) && /\.array\(\)/.test(chunk)) {
+      // 配列は information_schema 上 data_type='ARRAY' で、要素型は udt_name
+      // （text[] = '_text'、uuid[] = '_uuid'）で区別する
       dataType = 'ARRAY'
+      udtName = ARRAY_TYPE_FN_TO_UDT_NAME[col.typeFn]
     } else {
       dataType = TYPE_FN_TO_DATA_TYPE[col.typeFn]
     }
@@ -147,7 +156,7 @@ function parseColumns(tableName, block) {
     // schema.ts 側で全列に .notNull() が明示されている前提（現状すべて明示済み）。
     const notNull = /\.notNull\(\)/.test(chunk) || /\.primaryKey\(\)/.test(chunk)
 
-    columns.set(col.columnName, { dataType, notNull })
+    columns.set(col.columnName, udtName ? { dataType, udtName, notNull } : { dataType, notNull })
   })
 
   if (columns.size === 0) {
@@ -265,10 +274,10 @@ function diffSchemas(schemaTables, dbTables, allDbTableNames = []) {
         push(tableName, columnName, 'column missing in DB', schemaCol.dataType, 'missing')
         continue
       }
-      // 型比較: ARRAY は udt_name（_text）まで見て text[] であることを確認する
+      // 型比較: ARRAY は udt_name（_text / _uuid）まで見て要素型を確認する
       if (schemaCol.dataType === 'ARRAY') {
-        if (dbCol.dataType !== 'ARRAY' || dbCol.udtName !== '_text') {
-          push(tableName, columnName, 'type mismatch', 'text[] (ARRAY/_text)', `${dbCol.dataType}/${dbCol.udtName}`)
+        if (dbCol.dataType !== 'ARRAY' || dbCol.udtName !== schemaCol.udtName) {
+          push(tableName, columnName, 'type mismatch', `ARRAY/${schemaCol.udtName}`, `${dbCol.dataType}/${dbCol.udtName}`)
         }
       } else if (schemaCol.dataType !== dbCol.dataType) {
         push(tableName, columnName, 'type mismatch', schemaCol.dataType, dbCol.dataType)

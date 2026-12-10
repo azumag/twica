@@ -17,6 +17,7 @@ const fixtures = vi.hoisted(() => ({
   views: [] as Array<{ collectionName: string; state: 'locked' | 'granted' | 'grantedNow'; rarity?: string; card?: Card }>,
 }));
 
+vi.mock('@/lib/card-exchange/entry', () => ({ hasEnabledCardExchangeRules: async () => false }));
 vi.mock('@/lib/session', () => ({ getSession: async () => ({ twitchUserId: 'viewer' }) }));
 vi.mock('@/lib/dashboard-data', () => ({
   getStreamerById: async () => fixtures.streamer,

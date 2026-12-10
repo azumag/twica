@@ -495,6 +495,18 @@ export const VOTE_CAMPAIGN_DISMISS_KEY = 'vote-campaign-dismissed'
 export const CARD_TRADE_UI_VISIBLE = true
 
 /**
+ * 公式交換所（レアリティ別・カード個別の固定交換ルール）の入口UIを表示するか。
+ * 設計: tasks/plans/card-exchange-shop.md §6.3。
+ *
+ * preview での確認が終わるまで false にする。false の間は次を描画しない:
+ *   - /dashboard/account の交換所の設定セクション
+ *   - /collection/[streamerId] の「交換所」ボタン
+ *
+ * CARD_TRADE_UI_VISIBLE と同じく入口を隠すだけで、API はこの値に関係なく動く。
+ */
+export const CARD_EXCHANGE_UI_VISIBLE = false
+
+/**
  * 重複カードのバッジ設定（Issue #1782）の入口UIの表示ゲート。
  *
  * 設定の仕様と実装方式を見直す間、配信者が目にする設定欄を隠す。false の間は

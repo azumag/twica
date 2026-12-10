@@ -489,7 +489,7 @@ export default function TradeCreateForm({
                 onClick={() => chooseOfferedQuantity(offeredQuantity + 1)}
                 className={stepperButtonClass}
               >
-                ＋
+                +
               </button>
               <button
                 type="button"

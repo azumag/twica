@@ -20,6 +20,8 @@ import {
   deriveCollectionPackGroups,
 } from "@/lib/collection-packs";
 import StreamerCollection from "@/components/StreamerCollection";
+import { hasEnabledCardExchangeRules } from "@/lib/card-exchange/entry";
+import { CARD_EXCHANGE_UI_VISIBLE } from "@/lib/constants";
 import type { StreamerCollectionCard } from "@/components/StreamerCollection";
 import { aggregateCustomRarities } from "@/lib/rarity";
 import {
@@ -88,7 +90,7 @@ export default async function StreamerCollectionPage({
 
   // Fetch user's cards, all active cards, and completion history in parallel
   // ユーザー所持カード・全アクティブカード・コンプリート履歴を並列取得
-  const [initialUserCards, activeCards, allCards, completionHistory] = await Promise.all([
+  const [initialUserCards, activeCards, allCards, completionHistory, exchangeAvailable] = await Promise.all([
     getUserCardsForStreamer(session.twitchUserId, streamerId),
     getActiveCardsForStreamer(streamerId),
     // 表示番号（#N）の入力は「その配信者の全カード（無効化含む）」でなければ
@@ -96,6 +98,8 @@ export default async function StreamerCollectionPage({
     // トレード側（src/lib/trade.ts の番号表）と一致しなくなる。
     getAllCardsForStreamer(streamerId),
     getCollectionCompletions(session.twitchUserId, streamerId),
+    // 公式交換所の入口ボタンの判定。公開前は問い合わせもしない。失敗は false になる。
+    CARD_EXCHANGE_UI_VISIBLE ? hasEnabledCardExchangeRules(streamerId) : false,
   ]);
 
   const rewardResult = await applyPackCompletionRewards(session.twitchUserId, streamerId, activeCards, initialUserCards);
@@ -302,6 +306,7 @@ export default async function StreamerCollectionPage({
       // the trade-columns deploy window the safe-column fallback omits it and
       // the button stays hidden (fail closed).
       tradeEnabled={(streamer as typeof streamer & { trade_enabled?: boolean }).trade_enabled === true}
+      exchangeAvailable={exchangeAvailable}
       // #1765 フォローアップ: 配信者がパックごとに指定したアルバムの並び N と、
       // コレクションページの初期表示モード。デプロイ窓で列が未作成の間は
       // undefined になるため、安全側（3×3 / カード表示）へ縮退させる。

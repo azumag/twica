@@ -7,6 +7,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
  * fallback) must fail closed.
  */
 const streamerRow = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+vi.mock('@/lib/card-exchange/entry', () => ({ hasEnabledCardExchangeRules: async () => false }));
 vi.mock('@/lib/session', () => ({ getSession: async () => ({ twitchUserId: 'viewer' }) }));
 vi.mock('@/lib/dashboard-data', () => ({
   getStreamerById: async () => streamerRow.current,

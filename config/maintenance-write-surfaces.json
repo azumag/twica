@@ -566,5 +566,27 @@
     "reason": "トレードの交換対象の制限（配信者ごとの許可リスト）の保存・解除。DB書き込みを伴うため、既存の一般 write 拒否に従う。",
     "owner": "azumag",
     "reviewedAt": "2026-11-23"
+  },
+  {
+    "path": "/api/streamer/card-exchange-rules",
+    "methods": [
+      "PUT"
+    ],
+    "category": "streamer",
+    "maintenanceBehavior": "block",
+    "reason": "公式交換所の交換ルールの保存（追加・変更・削除）。DB書き込みを伴うため、既存の一般 write 拒否に従う。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-10"
+  },
+  {
+    "path": "/api/card-exchange/[streamerId]/exchanges",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "公式交換所の交換。execute_card_exchange DB関数がuser_cardsを削除・追加し交換履歴を書くためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-10"
   }
 ]
