@@ -117,6 +117,7 @@ export default function TradeOfferRow({
         <div className="min-w-0 flex-1">
           <TradeCardSummary
             card={offer.offeredCard}
+            quantity={offer.offeredQuantity}
             label={t(offer.isOwnOffer ? "myTradesGive" : "receiveLabel")}
             streamer={showStreamers ? offer.offeredStreamer : null}
           />

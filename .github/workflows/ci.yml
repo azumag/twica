@@ -126,6 +126,7 @@ jobs:
               - 'src/app/api/streamer/settings/route.ts'
               - 'tests/integration/trade-auction-pg.test.ts'
               - 'tests/integration/trade-wanted-restriction-pg.test.ts'
+              - 'tests/integration/trade-multi-copy-pg.test.ts'
               # 公式交換所の migration・RPC・トリガーの実DB検証。この suite は
               # schema.ts と実DBの突き合わせに verify-db-schema.js の解析も使う。
               - 'tests/integration/card-exchange-pg.test.ts'
@@ -789,6 +790,14 @@ jobs:
         env:
           TRADE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: npx vitest run tests/integration/trade-wanted-restriction-pg.test.ts
+
+      - name: Verify multi-copy trade listings against PostgreSQL
+        # 出品側の複数枚指定（20261211000000）: 作成・追加コピーの拘束・N対M の応諾と成立・
+        # 旧シグネチャの互換ラッパーを実 DB に対して検証する。TRADE_TEST_DATABASE_URL が
+        # 無いとスイート全体が skip されるため、test job の test:integration では実行されない。
+        env:
+          TRADE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: npx vitest run tests/integration/trade-multi-copy-pg.test.ts
 
       - name: Verify card exchange shop against PostgreSQL
         # 公式交換所の交換 RPC(エラーコード・冪等リプレイ・循環しない不変条件)と

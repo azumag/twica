@@ -23,6 +23,7 @@ function makeOffer(overrides: Partial<TradeOfferDto> = {}): TradeOfferDto {
     offeredStreamerId: "s-1",
     wantedCardId: "card-wanted",
     wantedStreamerId: "s-1",
+    offeredQuantity: 1,
     wantedQuantity: 1,
     offeredCard: { name: "Offered Dragon", rarity: "epic", imageUrl: null, collectionNumber: null },
     wantedCard: { name: "Wanted Slime", rarity: "common", imageUrl: null, collectionNumber: null },

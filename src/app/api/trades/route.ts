@@ -5,12 +5,13 @@ import {
   createTradeOffer,
   listTradeOffers,
   TRADE_MAX_WANTED_QUANTITY,
-  type TradeServiceErrorCode,
+  type TradeCreateErrorCode,
   type TradeScope,
 } from "@/lib/trade";
 import {
   authorizeTradeWrite,
   limitTradeRead,
+  parseTradeOfferedSelection,
   parseTradePage,
   readTradeJsonBody,
   tradeErrorResponse,
@@ -18,8 +19,8 @@ import {
 } from "@/lib/trade-api";
 import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
-/** HTTP status per create-path service code (unchanged since #723). */
-function createErrorStatus(code: TradeServiceErrorCode): number {
+/** HTTP status per create-path service code (existing codes unchanged since #723). */
+function createErrorStatus(code: TradeCreateErrorCode): number {
   switch (code) {
     case "TRADE_DISABLED":
       return 403;
@@ -34,7 +35,12 @@ function createErrorStatus(code: TradeServiceErrorCode): number {
     // The offered card's streamer restricted its exchange targets (whitelist)
     // and the wanted card is not in it (a form opened before the rule changed).
     case "TRADE_WANTED_CARD_NOT_ALLOWED_FOR_OFFERED":
+    // Fewer free copies than the quantity to list (they were locked since the
+    // form was opened).
+    case "TRADE_NOT_ENOUGH_CARDS":
       return 409;
+    case "TRADE_BUSY":
+      return 503;
     default:
       return 400;
   }
@@ -93,6 +99,12 @@ export async function GET(request: NextRequest) {
   }
 }
 
+/**
+ * POST /api/trades
+ *   { offeredCardId, offeredQuantity?: 1..200, wantedCardId, wantedQuantity?: 1..10, requestId }
+ * The legacy `offeredUserCardId` (one copy) is still accepted instead of
+ * offeredCardId for browser bundles that predate multi-copy listing.
+ */
 export async function POST(request: NextRequest) {
   const auth = await authorizeTradeWrite(request);
   if (!auth.ok) return auth.response;
@@ -103,9 +115,7 @@ export async function POST(request: NextRequest) {
     const { body } = parsed;
     // #2061: normalize every client-supplied UUID before the service compares
     // it with the lowercase ids read back from the DB (same-card check, etc.).
-    const offeredUserCardId = normalizeCanonicalUuid(
-      typeof body.offeredUserCardId === "string" ? body.offeredUserCardId : "",
-    );
+    const offered = parseTradeOfferedSelection(body);
     const wantedCardId = normalizeCanonicalUuid(
       typeof body.wantedCardId === "string" ? body.wantedCardId : "",
     );
@@ -119,7 +129,7 @@ export async function POST(request: NextRequest) {
     const wantedQuantity = body.wantedQuantity === undefined ? 1 : body.wantedQuantity;
 
     if (
-      !offeredUserCardId
+      !offered
       || !wantedCardId
       || !requestId
       || typeof wantedQuantity !== "number"
@@ -132,7 +142,7 @@ export async function POST(request: NextRequest) {
 
     const result = await createTradeOffer({
       twitchUserId: auth.session.twitchUserId,
-      offeredUserCardId,
+      offered,
       wantedCardId,
       wantedQuantity,
       requestId,
@@ -149,6 +159,7 @@ export async function POST(request: NextRequest) {
         offeredStreamerId: result.offer.offered_streamer_id,
         wantedCardId: result.offer.wanted_card_id,
         wantedStreamerId: result.offer.wanted_streamer_id,
+        offeredQuantity: result.offer.offered_quantity,
         wantedQuantity: result.offer.wanted_quantity,
         // #2070 フォローアップ: snapshot は生の JSONB を返さず、createTradeOffer が
         // maskTradeCards でマスクし collectionNumber を付けた DTO を返す。

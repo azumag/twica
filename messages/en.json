@@ -813,7 +813,7 @@
     "confirmModalTitle": "Complete this trade?",
     "confirmModalGiveLabel": "You give",
     "confirmModalReceiveLabel": "You get",
-    "confirmModalWarning": "{count, plural, one {Your oldest copy of the card will be given.} other {Your # oldest copies of the card will be given.}} Trades cannot be undone.",
+    "confirmModalWarning": "{count, plural, one {Your oldest copy of the card will be given.} other {Your # oldest copies of the card will be given.}} {receiveCount, plural, =1 {} other {You will receive # copies. }}Trades cannot be undone.",
     "confirmModalCancelButton": "Cancel",
     "confirmModalSubmitButton": "Trade",
     "confirmModalSubmitting": "Trading...",
@@ -849,7 +849,8 @@
     "errorTradeBidCardUnavailable": "This card cannot be used for a bid.",
     "errorTradeBidCardNotWantable": "The streamer does not allow using this card as payment in trades.",
     "errorTradeBidCardNotAllowedForOffered": "The streamer does not allow bidding this card on the listed card.",
-    "errorTradeNotEnoughCards": "You do not have enough free copies for this bid (listed or bid copies cannot be used).",
+    "errorTradeNotEnoughCards": "You do not have enough free copies (listed or bid copies cannot be used).",
+    "errorTradeAuctionQuantityMismatch": "This auction changed since it was displayed. Please reload.",
     "errorUnauthorized": "Login required. Please reload the page and log in again.",
     "errorRateLimited": "Too many requests. Please try again shortly.",
     "errorTradeQuantityMismatch": "The offer was listed for {stored, plural, one {# copy} other {# copies}} instead of the {requested, plural, one {# copy} other {# copies}} you chose. Please cancel it in My Trades.",
@@ -864,6 +865,11 @@
     "createStep1ListedBadge": "Listed",
     "quantityBadge": "×{count}",
     "createStep1ListedCount": "{count} listed",
+    "createStep1QuantityLabel": "Number of copies you give",
+    "createStep1QuantityDecrease": "Give one copy fewer",
+    "createStep1QuantityIncrease": "Give one copy more",
+    "createStep1QuantityMax": "Max",
+    "createStep1QuantityHint": "Up to {max, plural, one {# copy} other {# copies}}",
     "createStep1Empty": "You have no cards from this channel that can be traded.",
     "createStep2Title": "2. Choose the card you want",
     "createStep2QuantityLabel": "Number of copies you want",
@@ -876,8 +882,7 @@
     "createStep2UnrevealedNotice": "This streamer doesn't reveal cards you don't own, so you can only request cards you own.",
     "createStep2NumberOnlyNotice": "This collection doesn't reveal the names of cards you don't own, so you choose them by display number (#N).",
     "createConfirmTitle": "3. Confirm",
-    "createConfirmSummary": "Give {offeredCard} ⇄ want {wantedCard}",
-    "createConfirmSummaryMultiple": "Give {offeredCard} ⇄ want {wantedCard} ×{count}",
+    "createConfirmSummary": "Give {offeredCard}{offeredCount, plural, =1 {} other { ×#}} ⇄ want {wantedCard}{wantedCount, plural, =1 {} other { ×#}}",
     "createConfirmPending": "Choose the card to give and the card you want.",
     "createSubmitButton": "Create offer",
     "createSubmitting": "Creating...",
@@ -969,13 +974,13 @@
     "auctionSettleButton": "Trade with this bid",
     "auctionSettleSubmitting": "Completing...",
     "auctionSettleConfirmTitle": "Complete the auction with this bid?",
-    "auctionSettleConfirmWarning": "Your auctioned card is exchanged for the cards of this bid. All other bids are released. This trade cannot be undone.",
+    "auctionSettleConfirmWarning": "{count, plural, =1 {Your auctioned card is} other {Your # auctioned copies are}} exchanged for the cards of this bid. All other bids are released. This trade cannot be undone.",
     "auctionSettleConfirmButton": "Complete",
     "auctionSettleSuccess": "The auction has been completed",
     "auctionCancelButton": "Cancel auction",
     "auctionCancelSubmitting": "Cancelling...",
     "auctionCancelConfirmTitle": "Cancel this auction?",
-    "auctionCancelConfirmWarning": "Your card is returned to you and the auction is removed from the list.",
+    "auctionCancelConfirmWarning": "{count, plural, =1 {Your card is} other {Your # copies are}} returned to you and the auction is removed from the list.",
     "auctionCancelConfirmButton": "Cancel auction",
     "auctionCancelSuccess": "The auction has been cancelled",
     "auctionCancelHasBidsHelp": "An auction with bids cannot be cancelled. Pick a bid after the deadline.",
@@ -1018,7 +1023,7 @@
     "createAuctionDuration3d": "3 days",
     "createAuctionDuration7d": "7 days",
     "createAuctionRulesNotice": "Pick one bid within 72 hours after the deadline. An auction with bids cannot be cancelled. If nobody bids by the deadline, the auction ends and your card is returned.",
-    "createAuctionConfirmSummary": "Auction {offeredCard} with a {duration} deadline",
+    "createAuctionConfirmSummary": "Auction {offeredCard}{count, plural, =1 {} other { ×#}} with a {duration} deadline",
     "createAuctionConfirmPending": "Choose the card and the deadline",
     "createAuctionSubmitButton": "Start auction",
     "myTradesTabAuction": "Auctions",
@@ -2589,8 +2594,8 @@
           "description": "In \"2. Choose the collection to offer\", pick the collection of the card you give; in \"3. Choose the collection to request\", pick the collection of the card you want. Picking the same collection makes it an \"In-channel\" listing; picking a different one makes it \"Cross-channel\"."
         },
         "cards": {
-          "title": "Pick the cards and the quantity",
-          "description": "Pick the card to give in \"1. Choose the card to give\" and the card you want in \"2. Choose the card you want\", then set \"Number of copies you want\" (1 to {max})."
+          "title": "Pick the cards and quantities",
+          "description": "Pick the card to give in \"1. Choose the card to give\" and set \"Number of copies you give\" (1 to {maxOffered}). Then pick the card you want in \"2. Choose the card you want\" and set \"Number of copies you want\" (1 to {max})."
         },
         "confirm": {
           "title": "Check and list it",
@@ -2600,7 +2605,7 @@
       "cancel": "Before it is accepted, you can cancel it with \"Cancel\" under \"Open\" in \"My trades\". The card stays with you.",
       "rules": {
         "summary": "Details",
-        "limit": "You can have up to {max} listings at a time, regular listings and auctions combined. A slot frees up when one is completed or cancelled, and also when an auction ends without a trade.",
+        "limit": "You can have up to {max} listings at a time, regular listings and auctions combined. A slot frees up when one is completed or cancelled, and also when an auction ends without a trade. The limit counts listings, so a listing of several copies counts as one.",
         "locked": "A card in a listing cannot be used for another listing or a bid. It is free to use again when the listing ends or is cancelled. A listing that can no longer be accepted also keeps its card until you cancel it.",
         "crossTitle": "To trade with cards of other channels",
         "inChannelCaption": "Same collection picked (cards of that channel)",
@@ -2623,7 +2628,7 @@
           "pixie": "Pixie"
         },
         "bidding": {
-          "title": "List Dragon ×1 for \"{duration}\"",
+          "title": "List Dragon ×{offered} for \"{duration}\"",
           "bidsLabel": "Bids that came in"
         },
         "deadline": "Deadline",
@@ -2631,7 +2636,7 @@
           "title": "The seller picks \"{bid}\""
         },
         "maxHours": "Within {hours} hours of the deadline",
-        "completed": "Dragon ×1 is traded for \"{bid}\". The cards of the bids not picked are free to use again.",
+        "completed": "Dragon ×{offered} is traded for \"{bid}\". The cards of the bids not picked are free to use again.",
         "expired": "If the seller picks nothing within {hours} hours, or there are no bids, it ends with no trade.",
         "caption": "Bids come in until the deadline. After it, the seller picks one bid and the trade happens."
       },
@@ -2639,7 +2644,7 @@
         "title": "If you are the seller",
         "create": {
           "title": "List the card",
-          "description": "Press \"Create offer\", pick \"Auction\" in \"1. Listing type\" and the collection in \"2. Choose the collection to offer\", then choose one card in \"1. Choose the card to auction\" and a duration ({durations}) in \"2. Choose the deadline\"."
+          "description": "Press \"Create offer\", pick \"Auction\" in \"1. Listing type\" and the collection in \"2. Choose the collection to offer\", then choose the card and the number of copies (1 to {maxOffered}) in \"1. Choose the card to auction\" and a duration ({durations}) in \"2. Choose the deadline\"."
         },
         "wait": {
           "title": "Wait for the deadline",
@@ -2719,7 +2724,7 @@
       },
       "alreadyListed": {
         "question": "\"This card is already listed or used in a bid\" is shown",
-        "reason": "One copy of a card cannot be used in a listing, an auction and a bid at the same time.",
+        "reason": "One copy of a card cannot be used in a listing, an auction and a bid at the same time. When you list several copies at once, all of them are unavailable.",
         "action": "The listing form automatically uses a free copy if you own several, and a card with no free copy cannot be selected. If another listing or bid took the copy first, check \"My trades\" and wait for the result. If the listing shows \"No longer acceptable\", cancel it."
       },
       "wantNotSelectable": {

@@ -331,6 +331,7 @@ export const ERROR_MESSAGES = {
   TRADE_BID_CARD_NOT_WANTABLE: 'The streamer does not allow using this card in trades',
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: 'The streamer does not allow bidding this card on the listed card',
   TRADE_NOT_ENOUGH_CARDS: 'You do not have enough free copies of this card',
+  TRADE_AUCTION_QUANTITY_MISMATCH: 'This auction changed since it was displayed. Please reload and try again',
   UNEXPECTED_ERROR: 'Unexpected error',
 
   // File upload errors

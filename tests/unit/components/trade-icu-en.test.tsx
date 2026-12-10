@@ -15,11 +15,29 @@ describe("trade ICU plural wording in English (#1799 item 3)", () => {
   });
 
   it("confirmModalWarning uses the one/other branches", () => {
-    expect(trEn("confirmModalWarning", { count: 1 })).toBe(
+    expect(trEn("confirmModalWarning", { count: 1, receiveCount: 1 })).toBe(
       "Your oldest copy of the card will be given. Trades cannot be undone.",
     );
-    expect(trEn("confirmModalWarning", { count: 3 })).toBe(
+    expect(trEn("confirmModalWarning", { count: 3, receiveCount: 1 })).toBe(
       "Your 3 oldest copies of the card will be given. Trades cannot be undone.",
+    );
+    expect(trEn("confirmModalWarning", { count: 1, receiveCount: 4 })).toBe(
+      "Your oldest copy of the card will be given. You will receive 4 copies. Trades cannot be undone.",
+    );
+  });
+
+  it("auction confirm warnings stay unchanged for one copy and name the count for more", () => {
+    expect(trEn("auctionCancelConfirmWarning", { count: 1 })).toBe(
+      "Your card is returned to you and the auction is removed from the list.",
+    );
+    expect(trEn("auctionCancelConfirmWarning", { count: 5 })).toBe(
+      "Your 5 copies are returned to you and the auction is removed from the list.",
+    );
+    expect(trEn("auctionSettleConfirmWarning", { count: 1 })).toBe(
+      "Your auctioned card is exchanged for the cards of this bid. All other bids are released. This trade cannot be undone.",
+    );
+    expect(trEn("auctionSettleConfirmWarning", { count: 5 })).toBe(
+      "Your 5 auctioned copies are exchanged for the cards of this bid. All other bids are released. This trade cannot be undone.",
     );
   });
 

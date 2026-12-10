@@ -20,6 +20,8 @@ function rpcSuccess(overrides: Record<string, unknown> = {}) {
     success: true,
     tradeOfferId: TRADE_ID,
     receivedUserCardId: RECEIVED_CARD_ID,
+    receivedUserCardIds: [RECEIVED_CARD_ID],
+    offeredQuantity: 1,
     givenUserCardId: GIVEN_CARD_ID,
     offeredCardSnapshot: { name: "Offered", rarity: "rare", imageUrl: null },
     wantedCardSnapshot: { name: "Wanted", rarity: "common", imageUrl: null },
@@ -173,6 +175,10 @@ describe("acceptTradeOffer (#724)", () => {
     ["missing success fields", { success: true }],
     ["mismatched trade offer", rpcSuccess({ tradeOfferId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" })],
     ["invalid received card id", rpcSuccess({ receivedUserCardId: "not-a-uuid" })],
+    ["missing received card id list", rpcSuccess({ receivedUserCardIds: undefined })],
+    ["received list shorter than offeredQuantity", rpcSuccess({ offeredQuantity: 2 })],
+    ["received list without the representative copy", rpcSuccess({ receivedUserCardIds: [GIVEN_CARD_ID] })],
+    ["non-uuid in the received list", rpcSuccess({ offeredQuantity: 2, receivedUserCardIds: [RECEIVED_CARD_ID, "x"] })],
     ["invalid completion timestamp", rpcSuccess({ completedAt: "not-a-date" })],
     ["invalid replay flag", rpcSuccess({ idempotentReplay: "false" })],
     ["unknown failure code", { success: false, error: "FUTURE_UNKNOWN_ERROR" }],
@@ -256,7 +262,7 @@ describe("acceptTradeOffer (#724)", () => {
     expect(call.text).toContain("public.accept_trade_offer(");
     expect(call.text).toContain("::uuid");
     expect(call.text).toContain("::smallint");
-    expect(call.values).toEqual(["viewer-1", TRADE_ID, REQUEST_ID, 3]);
+    expect(call.values).toEqual(["viewer-1", TRADE_ID, REQUEST_ID, 3, 1]);
   });
 
   it("defaults the expected quantity to 1 (#1789)", async () => {
@@ -266,7 +272,20 @@ describe("acceptTradeOffer (#724)", () => {
     const { acceptTradeOffer } = await import("@/lib/trade");
     await acceptTradeOffer(ACCEPT_INPUT);
 
-    expect(sqlCall(sqlMock, 0).values).toEqual(["viewer-1", TRADE_ID, REQUEST_ID, 1]);
+    expect(sqlCall(sqlMock, 0).values).toEqual(["viewer-1", TRADE_ID, REQUEST_ID, 1, 1]);
+  });
+
+  it("passes the expected offered quantity as the fifth argument and accepts a matching list", async () => {
+    const received = [RECEIVED_CARD_ID, GIVEN_CARD_ID, TRADE_ID];
+    const success = rpcSuccess({ offeredQuantity: 3, receivedUserCardIds: received });
+    const sqlMock = vi.fn().mockResolvedValue([{ result: success }]);
+    primeSql(sqlMock);
+
+    const { acceptTradeOffer } = await import("@/lib/trade");
+    await expect(acceptTradeOffer({ ...ACCEPT_INPUT, expectedOfferedQuantity: 3 }))
+      .resolves.toEqual(maskedRpcSuccess(success));
+
+    expect(sqlCall(sqlMock, 0).values).toEqual(["viewer-1", TRADE_ID, REQUEST_ID, 1, 3]);
   });
 
   it("passes WANTED_CARD_NOT_WANTABLE through as a known RPC error (#1790)", async () => {
@@ -367,7 +386,7 @@ describe("acceptTradeOffer (#724)", () => {
     expect(sqlMock).toHaveBeenCalledTimes(1);
   });
 
-  it("retries SQLSTATE 40P01 with the 4-argument call again, keeping the expected quantity (#1789)", async () => {
+  it("retries SQLSTATE 40P01 with the same call again, keeping the expected quantities (#1789)", async () => {
     const success = rpcSuccess();
     const sqlMock = vi.fn()
       .mockRejectedValueOnce({ code: "40P01" })
@@ -381,7 +400,7 @@ describe("acceptTradeOffer (#724)", () => {
     expect(sqlMock).toHaveBeenCalledTimes(2);
     for (const n of [0, 1]) {
       expect(sqlCall(sqlMock, n).text).toContain("::smallint");
-      expect(sqlCall(sqlMock, n).values).toEqual(["viewer-1", TRADE_ID, REQUEST_ID, 2]);
+      expect(sqlCall(sqlMock, n).values).toEqual(["viewer-1", TRADE_ID, REQUEST_ID, 2, 1]);
     }
   });
 
@@ -525,13 +544,13 @@ describe("acceptTradeOffer visibility / is_active precheck (#715 PR-C)", () => {
   });
 });
 
-describe("acceptTradeOffer: accepts call the 4-argument RPC directly (#1789, #1792 item 5)", () => {
+describe("acceptTradeOffer: accepts call the 5-argument RPC directly (#1789, #1792 item 5)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(Math, "random").mockReturnValue(0);
   });
 
-  it("the RPC is always called with expectedQuantity (::smallint), no 3-argument retry", async () => {
+  it("the RPC is always called with both expected quantities (::smallint), no shorter-signature retry", async () => {
     const success = rpcSuccess();
     const sqlMock = vi.fn().mockResolvedValueOnce([{ result: success }]);
     primeSql(sqlMock);
@@ -542,14 +561,14 @@ describe("acceptTradeOffer: accepts call the 4-argument RPC directly (#1789, #17
 
     expect(sqlMock).toHaveBeenCalledTimes(1);
     expect(sqlCall(sqlMock, 0).text).toContain("::smallint");
-    expect(sqlCall(sqlMock, 0).values).toEqual(["viewer-1", TRADE_ID, REQUEST_ID, 3]);
+    expect(sqlCall(sqlMock, 0).values).toEqual(["viewer-1", TRADE_ID, REQUEST_ID, 3, 1]);
   });
 
   it("a 42883 for a missing function is no longer a deploy window and surfaces as-is", async () => {
     // 20261011120000 is applied on production and preview (#1792 measurement);
     // a 42883 about the RPC itself must not be swallowed into a silent
     // 1-copy accept anymore.
-    const FUNCTION_MISSING = { code: "42883", message: "function public.accept_trade_offer(text, uuid, uuid, smallint) does not exist" };
+    const FUNCTION_MISSING = { code: "42883", message: "function public.accept_trade_offer(text, uuid, uuid, smallint, smallint) does not exist" };
     const sqlMock = vi.fn().mockRejectedValue(FUNCTION_MISSING);
     primeSql(sqlMock);
 

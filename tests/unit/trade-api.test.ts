@@ -17,6 +17,7 @@ vi.mock("@/lib/session", () => ({ getSession: mocks.getSession }));
 vi.mock("@/lib/trade", () => ({
   // Mirrors the real constant (the real module pulls in the DB layer).
   TRADE_MAX_WANTED_QUANTITY: 10,
+  TRADE_MAX_OFFERED_QUANTITY: 200,
   listTradeOffers: mocks.listTradeOffers,
   createTradeOffer: mocks.createTradeOffer,
   listMyTradeOffers: mocks.listMyTradeOffers,
@@ -59,6 +60,22 @@ function postJson(path: string, body: unknown = {}) {
 
 const VALID_CREATE_BODY = {
   offeredUserCardId: USER_CARD_ID,
+  wantedCardId: WANTED_CARD_ID,
+  requestId: REQUEST_ID,
+};
+
+/** What the route hands the service for VALID_CREATE_BODY (the legacy copy form). */
+const COPY_SERVICE_INPUT = {
+  offered: { kind: "copy", userCardId: USER_CARD_ID },
+  wantedCardId: WANTED_CARD_ID,
+  requestId: REQUEST_ID,
+};
+
+const OFFERED_CARD_ID = "66666666-6666-4666-8666-666666666666";
+
+/** The current form: a card and a number of copies. */
+const CARD_CREATE_BODY = {
+  offeredCardId: OFFERED_CARD_ID,
   wantedCardId: WANTED_CARD_ID,
   requestId: REQUEST_ID,
 };
@@ -203,6 +220,17 @@ describe("POST /api/trades (#723, #715 PR-C)", () => {
     ["malformed JSON", "{"],
     ["array body", "[]"],
     ["bad offeredUserCardId", { ...VALID_CREATE_BODY, offeredUserCardId: "bad" }],
+    ["bad offeredCardId", { ...CARD_CREATE_BODY, offeredCardId: "bad" }],
+    // Exactly one of the two ways to say what is offered.
+    ["both offeredCardId and offeredUserCardId", { ...VALID_CREATE_BODY, offeredCardId: OFFERED_CARD_ID }],
+    ["neither offeredCardId nor offeredUserCardId", { wantedCardId: WANTED_CARD_ID, requestId: REQUEST_ID }],
+    ["offeredQuantity 0", { ...CARD_CREATE_BODY, offeredQuantity: 0 }],
+    ["offeredQuantity above range (201)", { ...CARD_CREATE_BODY, offeredQuantity: 201 }],
+    ["fractional offeredQuantity", { ...CARD_CREATE_BODY, offeredQuantity: 1.5 }],
+    ["string offeredQuantity", { ...CARD_CREATE_BODY, offeredQuantity: "2" }],
+    ["null offeredQuantity", { ...CARD_CREATE_BODY, offeredQuantity: null }],
+    // A single copy id cannot stand for several copies.
+    ["offeredUserCardId with offeredQuantity 2", { ...VALID_CREATE_BODY, offeredQuantity: 2 }],
     ["missing requestId", { ...VALID_CREATE_BODY, requestId: undefined }],
     // #1789: wantedQuantity must be an integer number in 1..10.
     ["wantedQuantity 0", { ...VALID_CREATE_BODY, wantedQuantity: 0 }],
@@ -232,6 +260,8 @@ describe("POST /api/trades (#723, #715 PR-C)", () => {
     ["TRADE_WANTED_CARD_NOT_WANTABLE", 409],
     // The offered card's streamer's exchange-target list excludes the wanted card.
     ["TRADE_WANTED_CARD_NOT_ALLOWED_FOR_OFFERED", 409],
+    ["TRADE_NOT_ENOUGH_CARDS", 409],
+    ["TRADE_BUSY", 503],
   ])("maps service error %s to HTTP %d with the same code", async (code, status) => {
     mocks.getSession.mockResolvedValue(SESSION);
     mocks.createTradeOffer.mockResolvedValue({ kind: "error", code });
@@ -283,7 +313,7 @@ describe("POST /api/trades (#723, #715 PR-C)", () => {
     // 1-copy offer.
     expect(mocks.createTradeOffer).toHaveBeenCalledWith({
       twitchUserId: "viewer-1",
-      ...VALID_CREATE_BODY,
+      ...COPY_SERVICE_INPUT,
       wantedQuantity: 1,
     });
   });
@@ -357,7 +387,7 @@ describe("POST /api/trades (#723, #715 PR-C)", () => {
       expect(response.status).toBe(200);
       expect(mocks.createTradeOffer).toHaveBeenCalledWith({
         twitchUserId: "viewer-1",
-        ...VALID_CREATE_BODY,
+        ...COPY_SERVICE_INPUT,
         wantedQuantity: quantity,
       });
       await expect(response.json()).resolves.toMatchObject({
@@ -376,6 +406,52 @@ describe("POST /api/trades (#723, #715 PR-C)", () => {
         expect.objectContaining({ wantedQuantity: 1 }),
       );
       await expect(response.json()).resolves.toMatchObject({ tradeOffer: { wantedQuantity: 1 } });
+    });
+  });
+
+  describe("card form (offeredCardId + offeredQuantity)", () => {
+    it.each([
+      [undefined, 1],
+      [1, 1],
+      [200, 200],
+    ])("passes offeredQuantity %s to the service as %d and echoes the stored value", async (sent, expected) => {
+      mocks.getSession.mockResolvedValue(SESSION);
+      mocks.createTradeOffer.mockResolvedValue({
+        kind: "ok",
+        idempotentReplay: false,
+        offer: {
+          id: OFFER_ID,
+          offered_user_card_id: USER_CARD_ID,
+          offered_card_id: OFFERED_CARD_ID,
+          offered_streamer_id: STREAMER_ID,
+          offered_quantity: expected,
+          wanted_card_id: WANTED_CARD_ID,
+          wanted_streamer_id: STREAMER_ID,
+          wanted_quantity: 1,
+          offered_card_snapshot: { name: "A" },
+          wanted_card_snapshot: { name: "B" },
+          is_cross_channel: false,
+          status: "open",
+          created_at: "2026-10-04T00:00:00.000Z",
+        },
+      });
+
+      const { POST } = await import("@/app/api/trades/route");
+      const response = await POST(
+        postJson("/api/trades", { ...CARD_CREATE_BODY, offeredQuantity: sent }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(mocks.createTradeOffer).toHaveBeenCalledWith({
+        twitchUserId: "viewer-1",
+        offered: { kind: "card", cardId: OFFERED_CARD_ID, quantity: expected },
+        wantedCardId: WANTED_CARD_ID,
+        wantedQuantity: 1,
+        requestId: REQUEST_ID,
+      });
+      await expect(response.json()).resolves.toMatchObject({
+        tradeOffer: { id: OFFER_ID, offeredQuantity: expected },
+      });
     });
   });
 });

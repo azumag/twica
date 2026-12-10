@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { getSession } from "@/lib/session";
 import {
   TRADE_COLLECTION_PREVIEW_SIZE,
+  TRADE_MAX_OFFERED_QUANTITY,
   TRADE_MAX_OPEN_OFFERS,
   TRADE_MAX_WANTED_QUANTITY,
 } from "@/lib/trade";
@@ -37,6 +38,7 @@ import {
   EXAMPLE_ACCEPT_GIVE,
   EXAMPLE_AUCTION_BIDS,
   EXAMPLE_AUCTION_DURATION_HOURS,
+  EXAMPLE_AUCTION_OFFERED,
   EXAMPLE_COLLECTION_TOTAL,
   EXAMPLE_OFFER_GIVE,
   EXAMPLE_OFFER_WANT,
@@ -411,7 +413,10 @@ export default async function TradeGuidePage() {
             steps={offerSteps.map(({ key, icon }) => ({
               icon,
               title: t(`offer.steps.${key}.title`),
-              description: t(`offer.steps.${key}.description`, { max: TRADE_MAX_WANTED_QUANTITY }),
+              description: t(`offer.steps.${key}.description`, {
+                max: TRADE_MAX_WANTED_QUANTITY,
+                maxOffered: TRADE_MAX_OFFERED_QUANTITY,
+              }),
             }))}
           />
           <p className="mt-5 text-gray-300">{t("offer.cancel")}</p>
@@ -446,7 +451,10 @@ export default async function TradeGuidePage() {
           <div className="mb-8">
             <AuctionTimeline
               biddingChip={tTrade("auctionPhaseBidding")}
-              biddingTitle={t("auction.timeline.bidding.title", { duration: exampleDuration })}
+              biddingTitle={t("auction.timeline.bidding.title", {
+                duration: exampleDuration,
+                offered: EXAMPLE_AUCTION_OFFERED,
+              })}
               durationLabels={durationLabels}
               selectedDuration={Math.max(exampleDurationIndex, 0)}
               bidsLabel={t("auction.timeline.bidding.bidsLabel")}
@@ -456,7 +464,10 @@ export default async function TradeGuidePage() {
               selectingTitle={t("auction.timeline.selecting.title", { bid: pickedBid.label })}
               maxHoursLabel={t("auction.timeline.maxHours", { hours: selectionHours })}
               completedChip={tTrade("auctionPhaseCompleted")}
-              completedDescription={t("auction.timeline.completed", { bid: pickedBid.label })}
+              completedDescription={t("auction.timeline.completed", {
+                bid: pickedBid.label,
+                offered: EXAMPLE_AUCTION_OFFERED,
+              })}
               expiredChip={tTrade("auctionPhaseExpired")}
               expiredDescription={t("auction.timeline.expired", { hours: selectionHours })}
               caption={t("auction.timeline.caption")}
@@ -475,7 +486,11 @@ export default async function TradeGuidePage() {
                 steps={sellerSteps.map(({ key, icon }) => ({
                   icon,
                   title: t(`auction.seller.${key}.title`),
-                  description: t(`auction.seller.${key}.description`, { durations, hours: selectionHours }),
+                  description: t(`auction.seller.${key}.description`, {
+                    durations,
+                    hours: selectionHours,
+                    maxOffered: TRADE_MAX_OFFERED_QUANTITY,
+                  }),
                 }))}
               />
               <div className="mt-4">

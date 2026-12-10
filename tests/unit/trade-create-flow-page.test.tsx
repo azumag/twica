@@ -28,6 +28,7 @@ vi.mock("next-intl/server", () => ({
 }));
 vi.mock("@/lib/trade", () => ({
   TRADE_MAX_WANTED_QUANTITY: 10,
+  TRADE_MAX_OFFERED_QUANTITY: 200,
   listCrossTradePartnerStreamers: mocks.listCrossTradePartnerStreamers,
   // The page itself only uses the two above; these keep the real shared flow
   // module importable under the mock.
@@ -176,6 +177,7 @@ describe("/trade/new scope decision", () => {
       // listable card of the viewer.
       initialOfferedCardId: "card-keep",
       maxWantedQuantity: 10,
+      maxOfferedQuantity: 200,
     });
     // #2080 round 2: the form no longer chooses the kind or the partner, so it
     // must not receive those props (and no dead board destination).

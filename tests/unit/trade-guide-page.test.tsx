@@ -50,6 +50,7 @@ vi.mock("next-intl/server", async () => {
 import TradeGuidePage, { metadata } from "@/app/guide/trade/page";
 import {
   TRADE_COLLECTION_PREVIEW_SIZE,
+  TRADE_MAX_OFFERED_QUANTITY,
   TRADE_MAX_OPEN_OFFERS,
   TRADE_MAX_WANTED_QUANTITY,
 } from "@/lib/trade";
@@ -58,6 +59,7 @@ import {
   EXAMPLE_ACCEPT_GIVE,
   EXAMPLE_AUCTION_BIDS,
   EXAMPLE_AUCTION_DURATION_HOURS,
+  EXAMPLE_AUCTION_OFFERED,
   EXAMPLE_COLLECTION_TOTAL,
   EXAMPLE_OFFER_GIVE,
   EXAMPLE_OFFER_WANT,
@@ -151,7 +153,12 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
     // The labels are looked up per hour value; make sure the lookup covers the constant.
     expect([...TRADE_AUCTION_DURATIONS_HOURS]).toEqual([24, 72, 168]);
 
-    expect(text).toContain(fill(page.offer.steps.cards.description, { max: TRADE_MAX_WANTED_QUANTITY }));
+    expect(text).toContain(
+      fill(page.offer.steps.cards.description, {
+        max: TRADE_MAX_WANTED_QUANTITY,
+        maxOffered: TRADE_MAX_OFFERED_QUANTITY,
+      }),
+    );
     // #2081: the {preview}/{count} of the per-collection lists come from the same
     // constants the hub uses, so a change there cannot leave the guide stale.
     expect(text).toContain(
@@ -161,7 +168,9 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
       }),
     );
     expect(text).toContain(fill(page.offer.rules.limit, { max: TRADE_MAX_OPEN_OFFERS }));
-    expect(text).toContain(fill(page.auction.seller.create.description, { durations }));
+    expect(text).toContain(
+      fill(page.auction.seller.create.description, { durations, maxOffered: TRADE_MAX_OFFERED_QUANTITY }),
+    );
     expect(text).toContain(fill(page.auction.seller.select.description, { hours }));
     expect(text).toContain(fill(page.auction.seller.note, { hours }));
     expect(text).toContain(fill(page.auction.timeline.maxHours, { hours }));
@@ -178,8 +187,11 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
     // The examples are illustrations, not rules, but an example that the app would refuse
     // ("want 11 copies") would teach the wrong thing.
     expect([...TRADE_AUCTION_DURATIONS_HOURS]).toContain(EXAMPLE_AUCTION_DURATION_HOURS);
-    // A listing always gives exactly one card; the wanted side is 1..max copies.
-    expect(EXAMPLE_OFFER_GIVE).toBe(1);
+    // The offered side is 1..maxOffered copies; the wanted side is 1..max copies.
+    for (const offered of [EXAMPLE_OFFER_GIVE, EXAMPLE_AUCTION_OFFERED]) {
+      expect(offered).toBeGreaterThanOrEqual(1);
+      expect(offered).toBeLessThanOrEqual(TRADE_MAX_OFFERED_QUANTITY);
+    }
     expect(EXAMPLE_ACCEPT_GET).toBe(1);
     for (const wanted of [EXAMPLE_OFFER_WANT, EXAMPLE_ACCEPT_GIVE]) {
       expect(wanted).toBeGreaterThanOrEqual(1);

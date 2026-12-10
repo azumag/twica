@@ -9,7 +9,7 @@ export type TimelineBid = {
 
 type AuctionTimelineProps = {
   biddingChip: string;
-  /** "List 1 Dragon for 3 days": the worked example's starting point. */
+  /** "List Dragon ×2 for 3 days": the worked example's starting point. */
   biddingTitle: string;
   /** The real duration labels ("24 hours" / "3 days" / "7 days") as shown in the listing form. */
   durationLabels: readonly string[];

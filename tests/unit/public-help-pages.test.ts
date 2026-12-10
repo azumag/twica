@@ -456,11 +456,11 @@ describe("trade guide page", () => {
         : [];
     expect(collect(jaMessages.tradeGuidePage).sort()).toEqual(collect(enMessages.tradeGuidePage).sort());
 
-    // 上限（10）・選択期限（72）・最長期限（168）はメッセージに直書きしない。
+    // 上限（欲しい枚数10・渡す枚数200）・選択期限（72）・最長期限（168）はメッセージに直書きしない。
     // コード定数からプレースホルダーで差し込む（定数を変えてもガイドが古くならない）。
     for (const { name, messages } of locales) {
       const copy = JSON.stringify(messages.tradeGuidePage);
-      expect(copy, name).not.toMatch(/(?<![\d.])(10|72|168)(?![\d])/);
+      expect(copy, name).not.toMatch(/(?<![\d.])(10|72|168|200)(?![\d])/);
     }
   });
 
@@ -468,6 +468,7 @@ describe("trade guide page", () => {
     for (const constant of [
       "TRADE_MAX_OPEN_OFFERS",
       "TRADE_MAX_WANTED_QUANTITY",
+      "TRADE_MAX_OFFERED_QUANTITY",
       "TRADE_AUCTION_DURATIONS_HOURS",
       "TRADE_AUCTION_SELECTION_HOURS",
       "TRADE_MAX_ACTIVE_BIDS",
@@ -484,6 +485,7 @@ describe("trade guide page", () => {
     expect(tradeSource).toMatch(/export const TRADE_COLLECTION_PREVIEW_SIZE = 5;/);
     expect(tradeSource).toMatch(/export const TRADE_MAX_OPEN_OFFERS = 10;/);
     expect(tradeSource).toMatch(/export const TRADE_MAX_WANTED_QUANTITY = 10;/);
+    expect(tradeSource).toMatch(/export const TRADE_MAX_OFFERED_QUANTITY = 200;/);
     expect(auctionSource).toMatch(/TRADE_AUCTION_DURATIONS_HOURS = \[24, 72, 168\] as const;/);
     expect(auctionSource).toMatch(/TRADE_AUCTION_SELECTION_HOURS = 72;/);
     expect(auctionSource).toMatch(/TRADE_MAX_ACTIVE_BIDS = 10;/);

@@ -6,8 +6,14 @@ import { recordApiError } from "@/lib/error-handler";
 import { checkRateLimit, getRateLimitIdentifier, rateLimits } from "@/lib/rate-limit";
 import { validateContentType } from "@/lib/request-validation";
 import { getSession, type Session } from "@/lib/session";
-import type { TradeAcceptPrecheckError, TradeServiceErrorCode } from "@/lib/trade";
+import {
+  TRADE_MAX_OFFERED_QUANTITY,
+  type TradeAcceptPrecheckError,
+  type TradeOfferedSelection,
+  type TradeServiceErrorCode,
+} from "@/lib/trade";
 import type { TradeAuctionErrorCode, TradeAuctionServiceErrorCode } from "@/lib/trade-auction";
+import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
 // -----------------------------------------------------------------------------
 // Shared HTTP contract for /api/trades/** (#726/#727)
@@ -86,6 +92,7 @@ export const TRADE_AUCTION_ERROR_STATUS: Record<TradeAuctionServiceErrorCode, nu
   TRADE_BID_CARD_NOT_WANTABLE: 409,
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: 409,
   TRADE_NOT_ENOUGH_CARDS: 409,
+  TRADE_AUCTION_QUANTITY_MISMATCH: 409,
 };
 
 export function tradeAuctionErrorResponse(code: TradeAuctionServiceErrorCode) {
@@ -136,6 +143,7 @@ const TRADE_API_ERROR_MESSAGES: Record<TradeApiErrorCode, string> = {
   TRADE_BID_CARD_NOT_WANTABLE: ERROR_MESSAGES.TRADE_BID_CARD_NOT_WANTABLE,
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: ERROR_MESSAGES.TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED,
   TRADE_NOT_ENOUGH_CARDS: ERROR_MESSAGES.TRADE_NOT_ENOUGH_CARDS,
+  TRADE_AUCTION_QUANTITY_MISMATCH: ERROR_MESSAGES.TRADE_AUCTION_QUANTITY_MISMATCH,
 };
 
 export function tradeErrorResponse(
@@ -248,6 +256,42 @@ export async function readTradeJsonBody(
     return { ok: false, response: tradeErrorResponse("INVALID_REQUEST", 400) };
   }
   return { ok: true, body: body as Record<string, unknown> };
+}
+
+/**
+ * `offeredQuantity` of a request body: an integer in
+ * 1..TRADE_MAX_OFFERED_QUANTITY, or null when invalid. Omitted means 1: a
+ * bundle that predates the field has only ever shown "1 copy", so the
+ * compare-and-set of accept / bid / settle then refuses a multi-copy listing
+ * instead of moving copies nobody agreed to.
+ */
+export function parseTradeOfferedQuantity(value: unknown): number | null {
+  if (value === undefined) return 1;
+  if (typeof value !== "number" || !Number.isInteger(value)) return null;
+  if (value < 1 || value > TRADE_MAX_OFFERED_QUANTITY) return null;
+  return value;
+}
+
+/**
+ * The offered side of a create request (offers and auctions). Exactly one of
+ * `offeredCardId` (+ `offeredQuantity`) or the legacy `offeredUserCardId` is
+ * accepted; the legacy form names one copy, so a quantity above 1 with it is
+ * contradictory and rejected. Returns null for every invalid combination.
+ */
+export function parseTradeOfferedSelection(
+  body: Record<string, unknown>,
+): TradeOfferedSelection | null {
+  const hasCard = body.offeredCardId !== undefined;
+  const hasCopy = body.offeredUserCardId !== undefined;
+  if (hasCard === hasCopy) return null;
+  const quantity = parseTradeOfferedQuantity(body.offeredQuantity);
+  if (quantity === null) return null;
+  const rawId = hasCard ? body.offeredCardId : body.offeredUserCardId;
+  // #2061: the DB returns lowercase uuids; the services compare them as strings.
+  const id = normalizeCanonicalUuid(typeof rawId === "string" ? rawId : "");
+  if (!id) return null;
+  if (hasCard) return { kind: "card", cardId: id, quantity };
+  return quantity === 1 ? { kind: "copy", userCardId: id } : null;
 }
 
 /** Strict `page` query parsing shared by the board and /mine (1..100000). */

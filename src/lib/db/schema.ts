@@ -923,7 +923,8 @@ export const cardStoneTransactions = pgTable('card_stone_transactions', {
 
 // -----------------------------------------------------------------------------
 // trade_offers（カードトレードのオープンオファー。completed 行がそのまま履歴になる）
-// 根拠: 20260817100000 初版（Issue #722, #715 子2）、20261011120000（#1789 wanted_quantity）
+// 根拠: 20260817100000 初版（Issue #722, #715 子2）、20261011120000（#1789 wanted_quantity）、
+//       20261211000000（出品側の複数枚指定 offered_quantity）
 // -----------------------------------------------------------------------------
 // 列定義はファクトリで共有する。Drizzle の pgTable は列ビルダーからテーブルごとに列
 // オブジェクトを生成するため、同じビルダーを2つのテーブルへ渡さず、呼び出しごとに新しい
@@ -962,11 +963,27 @@ export const tradeOffers = pgTable('trade_offers', {
   ...tradeOfferBaseColumns(),
   // #1789: 応諾者が渡す wanted_card_id のコピー枚数（1〜10。CHECK は DB 側で担保）
   wanted_quantity: smallint('wanted_quantity').notNull().default(1),
+  // 出品者が渡す offered_card_id のコピー枚数（1〜200。CHECK は DB 側で担保）。
+  // offered_user_card_id（代表コピー）1枚 + tradeOfferExtraCopies の offered_quantity - 1 枚。
+  // 全列の select / insert / returning がこの列を参照するため、20261211000000 を
+  // DB に適用する前にこの定義を含むアプリをデプロイすると 42703 になる
+  // （tasks/plans/trade-multi-copy-listing.md §1.9。アプリ側の縮退は入れない）。
+  offered_quantity: smallint('offered_quantity').notNull().default(1),
+})
+
+// 複数枚の通常出品の、代表コピー以外のコピー（20261211000000）。書き込みは
+// create_trade_offer RPC だけが行う。拘束中かどうかは親の status から DB 関数
+// trade_copy_locked が導出する。
+export const tradeOfferExtraCopies = pgTable('trade_offer_extra_copies', {
+  offer_id: uuid('offer_id').notNull(),
+  // 意図的に FK なし（trade_offers.offered_user_card_id と同じ理由）
+  user_card_id: uuid('user_card_id').notNull(),
 })
 
 // -----------------------------------------------------------------------------
 // trade_auctions / trade_auction_bids / trade_auction_bid_items（オークション形式の出品）
-// 根拠: 20261018030000_trade_auctions.sql（Issue #1791）
+// 根拠: 20261018030000_trade_auctions.sql（Issue #1791）、
+//       20261211000000（出品側の複数枚指定 offered_quantity / trade_auction_extra_copies）
 // 書き込みはすべて同 migration の RPC（create/place/withdraw/cancel/settle）が行う。
 // アプリはこれらの定義を一覧・詳細の読み取りにだけ使う（src/lib/trade-auction.ts）。
 // migration 未適用の窓では参照すると 42P01 になるため、オークション API は 503 を返し、
@@ -991,6 +1008,18 @@ export const tradeAuctions = pgTable('trade_auctions', {
   completed_at: timestamp('completed_at', { withTimezone: true, mode: 'string' }),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  // 出品者が渡す offered_card_id のコピー枚数（1〜200。CHECK は DB 側で担保）。
+  // offered_user_card_id（代表コピー）1枚 + tradeAuctionExtraCopies の offered_quantity - 1 枚。
+  // デプロイ順の注意は tradeOffers.offered_quantity のコメントと同じ。
+  offered_quantity: smallint('offered_quantity').notNull().default(1),
+})
+
+// 複数枚のオークション出品の、代表コピー以外のコピー（20261211000000）。書き込みは
+// create_trade_auction RPC だけが行う。
+export const tradeAuctionExtraCopies = pgTable('trade_auction_extra_copies', {
+  auction_id: uuid('auction_id').notNull(),
+  // 意図的に FK なし
+  user_card_id: uuid('user_card_id').notNull(),
 })
 
 export const tradeAuctionBids = pgTable('trade_auction_bids', {

@@ -99,6 +99,7 @@ describe("TRADE_AUCTION_ERROR_STATUS", () => {
       TRADE_AUCTION_HAS_BIDS: 409,
       TRADE_AUCTION_BID_LOCKED: 409,
       TRADE_NOT_ENOUGH_CARDS: 409,
+      TRADE_AUCTION_QUANTITY_MISMATCH: 409,
       TRADE_CARD_ALREADY_LISTED: 409,
       TRADE_OFFER_LIMIT: 409,
     });
@@ -123,7 +124,7 @@ describe("POST /api/trades/auctions (create)", () => {
     });
     expect(mocks.createTradeAuction).toHaveBeenCalledWith({
       twitchUserId: "viewer-1",
-      offeredUserCardId: COPY_ID,
+      offered: { kind: "copy", userCardId: COPY_ID },
       durationHours: 72,
       requestId: REQUEST_ID,
     });
@@ -131,10 +132,37 @@ describe("POST /api/trades/auctions (create)", () => {
   });
 
   it.each([
+    [undefined, 1],
+    [200, 200],
+  ])("card form: passes offeredQuantity %s to the service as %d", async (sent, expected) => {
+    mocks.createTradeAuction.mockResolvedValue({
+      kind: "ok",
+      auction: { id: AUCTION_ID, endsAt: "e", selectionDeadline: "s", status: "open", offeredQuantity: expected },
+      idempotentReplay: false,
+    });
+    const { POST } = await import("@/app/api/trades/auctions/route");
+    const response = await POST(
+      post("/api/trades/auctions", { offeredCardId: CARD_ID, offeredQuantity: sent, durationHours: 24, requestId: REQUEST_ID }),
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.createTradeAuction).toHaveBeenCalledWith({
+      twitchUserId: "viewer-1",
+      offered: { kind: "card", cardId: CARD_ID, quantity: expected },
+      durationHours: 24,
+      requestId: REQUEST_ID,
+    });
+    await expect(response.json()).resolves.toMatchObject({ auction: { offeredQuantity: expected } });
+  });
+
+  it.each([
     ["duration not in 24/72/168", { ...body, durationHours: 48 }],
     ["duration as a string", { ...body, durationHours: "72" }],
     ["missing requestId", { offeredUserCardId: COPY_ID, durationHours: 24 }],
     ["malformed copy id", { ...body, offeredUserCardId: "x" }],
+    ["both offeredCardId and offeredUserCardId", { ...body, offeredCardId: CARD_ID }],
+    ["neither offeredCardId nor offeredUserCardId", { durationHours: 24, requestId: REQUEST_ID }],
+    ["offeredQuantity above range", { offeredCardId: CARD_ID, offeredQuantity: 201, durationHours: 24, requestId: REQUEST_ID }],
+    ["offeredUserCardId with offeredQuantity 2", { ...body, offeredQuantity: 2 }],
   ])("rejects %s with 400 INVALID_REQUEST", async (_label, invalid) => {
     const { POST } = await import("@/app/api/trades/auctions/route");
     const response = await POST(post("/api/trades/auctions", invalid));
@@ -242,8 +270,28 @@ describe("POST /api/trades/auctions/[id]/bids", () => {
       bidCardId: CARD_ID,
       quantity: 3,
       requestId: REQUEST_ID,
+      // A body without offeredQuantity (older bundle) means a 1-copy auction.
+      expectedOfferedQuantity: 1,
     });
     expect(mocks.loggerInfo).toHaveBeenCalledWith("Trade auction bid placed", expect.objectContaining({ bidId: BID_ID }));
+  });
+
+  it("passes the listed quantity the bidder saw and rejects an invalid one", async () => {
+    mocks.placeTradeAuctionBid.mockResolvedValue({ kind: "error", code: "TRADE_AUCTION_QUANTITY_MISMATCH" });
+    const { POST } = await import("@/app/api/trades/auctions/[id]/bids/route");
+    const send = (offeredQuantity: unknown) =>
+      POST(post(`/api/trades/auctions/${AUCTION_ID}/bids`, { ...body, offeredQuantity }), params({ id: AUCTION_ID }));
+
+    const mismatch = await send(5);
+    expect(mismatch.status).toBe(409);
+    await expect(mismatch.json()).resolves.toMatchObject({ code: "TRADE_AUCTION_QUANTITY_MISMATCH" });
+    expect(mocks.placeTradeAuctionBid).toHaveBeenCalledWith(expect.objectContaining({ expectedOfferedQuantity: 5 }));
+
+    mocks.placeTradeAuctionBid.mockClear();
+    for (const invalid of [0, 201, 1.5, "2", null]) {
+      expect((await send(invalid)).status, String(invalid)).toBe(400);
+    }
+    expect(mocks.placeTradeAuctionBid).not.toHaveBeenCalled();
   });
 
   it.each([0, 11, 1.5, "2", null])("rejects quantity %s", async (quantity) => {
@@ -318,6 +366,8 @@ describe("POST withdraw / cancel / settle", () => {
       auctionId: AUCTION_ID,
       bidId: BID_ID,
       givenUserCardId: COPY_ID,
+      givenUserCardIds: [COPY_ID, STREAMER_ID],
+      offeredQuantity: 2,
       receivedUserCardIds: [CARD_ID],
       quantity: 1,
       completedAt: "2026-10-17T00:00:00Z",
@@ -331,15 +381,21 @@ describe("POST withdraw / cancel / settle", () => {
       auctionId: AUCTION_ID,
       bidId: BID_ID,
       givenUserCardId: COPY_ID,
+      givenUserCardIds: [COPY_ID, STREAMER_ID],
+      offeredQuantity: 2,
       receivedUserCardIds: [CARD_ID],
       quantity: 1,
       completedAt: "2026-10-17T00:00:00Z",
       idempotentReplay: false,
     });
+    expect(mocks.settleTradeAuction).toHaveBeenCalledWith(expect.objectContaining({ expectedOfferedQuantity: 1 }));
     expect(mocks.loggerInfo).toHaveBeenCalledWith(
       "Trade auction settled",
-      expect.objectContaining({ givenUserCardId: COPY_ID, receivedUserCardIds: [CARD_ID] }),
+      expect.objectContaining({ givenUserCardId: COPY_ID, offeredQuantity: 2, receivedUserCardIds: [CARD_ID] }),
     );
+    // The listed side can be 200 copies: its id list stays out of the log line.
+    const settledLog = mocks.loggerInfo.mock.calls.find(([message]) => message === "Trade auction settled");
+    expect(settledLog?.[1]).not.toHaveProperty("givenUserCardIds");
 
     for (const [code, status] of [
       ["TRADE_AUCTION_STILL_BIDDING", 409],

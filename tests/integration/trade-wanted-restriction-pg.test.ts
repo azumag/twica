@@ -132,7 +132,7 @@ const auctions = () => import("@/lib/trade-auction");
 
 async function createOffer(twitch: string, userCardId: string, wantedCardId: string) {
   const { createTradeOffer } = await trade();
-  return createTradeOffer({ twitchUserId: twitch, offeredUserCardId: userCardId, wantedCardId, requestId: randomUUID() });
+  return createTradeOffer({ twitchUserId: twitch, offered: { kind: "copy", userCardId: userCardId }, wantedCardId, requestId: randomUUID() });
 }
 
 async function createOfferOk(twitch: string, userCardId: string, wantedCardId: string) {
@@ -616,7 +616,7 @@ describe.skipIf(!url)("trade exchange-target restriction per streamer (real Post
         const [copy] = await giveCopies(seller.id, C.A, 1);
         await giveCopies(bidder.id, C.OTHER, 1);
         const created = await createTradeAuction({
-          twitchUserId: seller.twitch, offeredUserCardId: copy, durationHours: 24, requestId: randomUUID(),
+          twitchUserId: seller.twitch, offered: { kind: "copy", userCardId: copy }, durationHours: 24, requestId: randomUUID(),
         });
         if (created.kind !== "ok") throw new Error(`auction create failed: ${created.code}`);
 
@@ -644,7 +644,7 @@ describe.skipIf(!url)("trade exchange-target restriction per streamer (real Post
       const { createTradeAuction } = await auctions();
       const created = await createTradeAuction({
         twitchUserId: seller.twitch,
-        offeredUserCardId: copy,
+        offered: { kind: "copy", userCardId: copy },
         durationHours: 24,
         requestId: randomUUID(),
       });
