@@ -791,8 +791,8 @@ COMMENT ON FUNCTION public.accept_trade_offer(text, uuid, uuid, smallint) IS
 -- ============================================================
 -- 4引数版(出品コピーを1枚指定)は1枚のオークションとしてそのまま正しいので変更しない。
 -- 引数の数が違うのでオーバーロードは一意に解決される(曖昧になるので DEFAULT は使わない)。
--- 手順: 冪等リプレイ → 期限 → 枚数 → 候補のロック → リプレイの再確認 → カード有効性 →
--- 設定ゲート → 出品上限 → 選定 → 再ロックと数え直し → 親子の INSERT。
+-- 手順: 冪等リプレイ → 期限 → 枚数 → 候補のロック → リプレイの再確認 → 所有 →
+-- カード有効性 → 設定ゲート → 出品上限 → 選定 → 再ロックと数え直し → 親子の INSERT。
 CREATE FUNCTION public.create_trade_auction(
   p_twitch_user_id text,
   p_offered_card_id uuid,
@@ -859,6 +859,18 @@ BEGIN
       'offeredUserCardIds', to_jsonb(public.trade_auction_copy_ids(v_auction.id)),
       'idempotentReplay', true
     );
+  END IF;
+
+  -- 所有の確認は、カード定義や配信者の設定に応じて返し分けるより前に置く。1枚も
+  -- 持たない利用者が OFFERED_CARD_INACTIVE / TRADE_DISABLED などの違いから、未公開
+  -- カードの id の存在・引退・配信者のトレード設定を探れないようにするため(4引数版と
+  -- createTradeOffer の事前確認と同じ順序。この関数は TS の事前確認を通らず直接呼ばれる)。
+  -- 拘束中のコピーしか無い利用者は所有者なので、後段の NOT_ENOUGH_CARDS になる。
+  IF NOT EXISTS (
+    SELECT 1 FROM public.user_cards
+    WHERE user_id = v_user_id AND card_id = p_offered_card_id
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'CARD_NOT_OWNED');
   END IF;
 
   SELECT * INTO v_card FROM public.cards WHERE id = p_offered_card_id;

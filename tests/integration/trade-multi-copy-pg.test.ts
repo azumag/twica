@@ -370,6 +370,21 @@ describe.skipIf(!sql)("multi-copy trade listings on actual PostgreSQL", () => {
       expect(await lockedCount(copies)).toBe(0);
     });
 
+    // The auction RPC is called without a TypeScript precheck, so it alone must
+    // keep a non-owner from telling a retired card id from an unknown one.
+    it("answers CARD_NOT_OWNED to an auction by a non-owner, whatever the state of the card id", async () => {
+      const stranger = await newUser("stranger");
+      const retired = id(14);
+      await sql!`INSERT INTO cards (id, streamer_id, name, rarity, drop_rate, is_active)
+        VALUES (${retired}, ${STREAMER}, 'Retired', 'common', 0.1, false)`;
+      const notOwned = { success: false, error: "CARD_NOT_OWNED" };
+
+      for (const cardId of [MAIN, retired, randomUUID()]) {
+        expect(await createAuction(stranger, cardId, 1)).toEqual(notOwned);
+      }
+      expect(await listingCount(stranger.id)).toBe(0);
+    });
+
     it("counts listings, not copies, against the open-listing limit", async () => {
       const seller = await newUser("seller");
       await giveCopies(seller.id, MAIN, 15);
