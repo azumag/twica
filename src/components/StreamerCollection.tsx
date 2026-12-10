@@ -10,7 +10,7 @@ import CollectionPackFilter from "./CollectionPackFilter";
 import type { CollectionPackDisplay } from "./CollectionPackFilter";
 import type { Streamer, Card } from "@/types/database";
 import type { AlbumDefaultView, AlbumGridSizeMap } from "@/lib/collection-album";
-import { CARD_TRADE_UI_VISIBLE } from "@/lib/constants";
+import { CARD_EXCHANGE_UI_VISIBLE, CARD_TRADE_UI_VISIBLE } from "@/lib/constants";
 import {
   HIDDEN_UNOWNED_CARD_ITEM_VISIBILITY,
   type UnownedCardItemVisibility,
@@ -62,6 +62,9 @@ interface StreamerCollectionProps {
   // #726: the channel allows card trading (streamers.trade_enabled). Only then
   // is the "Trade" entry point shown; the board itself re-checks the gate.
   tradeEnabled?: boolean;
+  // 公式交換所に有効なルールがある(tasks/plans/card-exchange-shop.md §6.2)。
+  // CARD_EXCHANGE_UI_VISIBLE と両方が true のときだけ「交換所」の入口を出す。
+  exchangeAvailable?: boolean;
   // #1765 フォローアップ: 配信者がコレクション(パック)ごとに指定した
   // アルバムの並び N（スコープキー → N）と、ページの初期表示モード。
   // Streamer-configured per-pack album grid sizes + the collection page's
@@ -87,6 +90,7 @@ export default async function StreamerCollection({
   packs = [],
   completionRewards = [],
   tradeEnabled = false,
+  exchangeAvailable = false,
   albumGridSizes,
   albumDefaultView,
 }: StreamerCollectionProps) {
@@ -105,6 +109,10 @@ export default async function StreamerCollection({
   // （将来 messages から trade を外してもコレクション画面が落ちないようにする）
   const tTrade = CARD_TRADE_UI_VISIBLE
     ? await getTranslations("trade")
+    : null;
+  // 交換所の入口も同じく、非表示の間は翻訳を要求しない。
+  const tExchange = CARD_EXCHANGE_UI_VISIBLE
+    ? await getTranslations("cardExchange.shop")
     : null;
   const gridTranslations = {
     completionRewardStatus: tReward("rewardBadge"),
@@ -142,7 +150,9 @@ export default async function StreamerCollection({
         {completionRewards.length > 0 && <PackCompletionRewards rewards={completionRewards} defaultPackName={streamer.default_card_pack_name ?? tReward("defaultPack")} />}
         {/* Header with streamer info */}
         {/* 配信者情報付きヘッダー */}
-        <div className="mb-6 flex items-center gap-4">
+        {/* 入口ボタンが2つ並ぶことがあるので、狭い幅ではボタンを次の行へ折り返す
+            (見出しは basis-40 より狭くしない)。 */}
+        <div className="mb-6 flex flex-wrap items-center gap-4">
           {streamer.twitch_profile_image_url && (
             // unoptimized: Twitch CDNから取得済みの画像のため、Vercel Image Transformationsをスキップしてコスト削減
             <Image
@@ -154,7 +164,7 @@ export default async function StreamerCollection({
               unoptimized
             />
           )}
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-40">
             <h1 className="text-2xl font-bold text-white">
               {tStreamer("title", { streamerName: streamer.twitch_display_name })}
             </h1>
@@ -173,6 +183,15 @@ export default async function StreamerCollection({
               className="shrink-0 rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-purple-700"
             >
               {tTrade?.("collectionTradeButton")}
+            </Link>
+          )}
+          {/* 公式交換所の入口。公開前(CARD_EXCHANGE_UI_VISIBLE=false)は描画しない。 */}
+          {CARD_EXCHANGE_UI_VISIBLE && exchangeAvailable && (
+            <Link
+              href={`/collection/${streamer.id}/exchange`}
+              className="shrink-0 rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-purple-700"
+            >
+              {tExchange?.("entryButton")}
             </Link>
           )}
         </div>

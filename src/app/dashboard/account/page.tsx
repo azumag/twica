@@ -5,6 +5,7 @@ import { getUserPlan } from "@/lib/plan";
 import { getTwitchSubRow } from "@/lib/user-data";
 import { getStreamerCollectionSettings } from "@/lib/dashboard-data";
 import { getTradeWantedRestrictionSettings } from "@/lib/trade-wanted-restrictions";
+import { getCardExchangeRuleSettings } from "@/lib/card-exchange/streamer-rules";
 import { LanguageSwitcherSettings } from "@/components/LanguageSwitcher";
 import SupportPlanSection from "@/components/SupportPlanSection";
 import TwitchSubCheckSection from "@/components/TwitchSubCheckSection";
@@ -13,7 +14,9 @@ import CardVisibilitySettings from "@/components/CardVisibilitySettings";
 import AlbumDisplaySettings from "@/components/AlbumDisplaySettings";
 import DuplicateDisplayTierSettings from "@/components/DuplicateDisplayTierSettings";
 import TradeSettings from "@/components/TradeSettings";
+import CardExchangeSettings from "@/components/CardExchangeSettings";
 import {
+  CARD_EXCHANGE_UI_VISIBLE,
   CARD_TRADE_UI_VISIBLE,
   DUPLICATE_DISPLAY_TIER_SETTINGS_UI_VISIBLE,
 } from "@/lib/constants";
@@ -66,6 +69,13 @@ export default async function AccountSettingsPage() {
   const tradeRestrictionSettings =
     CARD_TRADE_UI_VISIBLE && collectionSettings
       ? await getTradeWantedRestrictionSettings(collectionSettings.streamerId)
+      : null;
+
+  // 公式交換所のルール設定の初期値。公開前(CARD_EXCHANGE_UI_VISIBLE=false)は読まない。
+  // 取得に失敗した場合は null で、設定欄は「準備中」になる。
+  const cardExchangeSettings =
+    CARD_EXCHANGE_UI_VISIBLE && collectionSettings
+      ? await getCardExchangeRuleSettings(collectionSettings.streamerId)
       : null;
 
   return (
@@ -163,6 +173,11 @@ export default async function AccountSettingsPage() {
                 currentCrossChannelTradeEnabled={collectionSettings.crossChannelTradeEnabled}
                 restrictionSettings={tradeRestrictionSettings}
               />
+            )}
+            {/* 公式交換所の交換ルール(tasks/plans/card-exchange-shop.md §6.1)。
+                preview で確認が終わるまで CARD_EXCHANGE_UI_VISIBLE=false で隠す(§6.3)。 */}
+            {CARD_EXCHANGE_UI_VISIBLE && (
+              <CardExchangeSettings settings={cardExchangeSettings} />
             )}
           </section>
         )}

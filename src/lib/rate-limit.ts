@@ -601,6 +601,11 @@ export const rateLimits = {
   // Issue #723: card trading. Writes are intentionally tighter than reads.
   tradeWrite: createRatelimit("tradeWrite", 10, 60 * 1000),
   tradeRead: createRatelimit("tradeRead", 100, 60 * 1000),
+  // 公式交換所(視聴者側。tasks/plans/card-exchange-shop.md §5.2 / §5.3)。値はトレードと
+  // 同じだが、バケット名を分けて枠を共有しない(交換所で使った分でトレードが止まらない
+  // ように、その逆も同じ)。
+  cardExchangeRead: createRatelimit("cardExchangeRead", 100, 60 * 1000),
+  cardExchangeWrite: createRatelimit("cardExchangeWrite", 10, 60 * 1000),
   gacha: createRatelimit("gacha", 30, 60 * 1000),
   // Issue #783 fable review: /api/gacha/demo の broadcast&&streamerId 経路
   // （#783で認可チェックのみ追加済み）は、認証済みユーザーであればグローバル

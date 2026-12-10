@@ -1045,6 +1045,56 @@ export const tradeWantedAllowlistItems = pgTable('trade_wanted_allowlist_items',
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
 })
 
+// -----------------------------------------------------------------------------
+// card_exchange_rules / card_exchange_transactions（公式交換所）
+// 根拠: 20261210000000_add_card_exchange_shop.sql（設計 tasks/plans/card-exchange-shop.md §4）
+//
+// rules は配信者の保存 API が直接書く。不変条件（id ごとの入力・受け取りの不変、
+// 他配信者カードの拒否、総数 100、カード個別ルールの非循環）は DB のトリガーが強制し、
+// 総数と循環は COMMIT 時に P0752 / P0753 として投げられる。
+// transactions は RPC execute_card_exchange だけが書く（アプリは読み取り専用）。
+// CHECK・partial UNIQUE・FK はこのファイルの方針どおり定義しない（実 DB 側が正）。
+// -----------------------------------------------------------------------------
+export const cardExchangeRules = pgTable('card_exchange_rules', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  streamer_id: uuid('streamer_id').notNull(),
+  // 'rarity' | 'card'（CHECK 制約は DB 側で担保）
+  rule_type: text('rule_type').$type<'rarity' | 'card'>().notNull(),
+  // rule_type='rarity' のときだけ非 NULL
+  input_rarity: text('input_rarity'),
+  // rule_type='card' のときだけ非 NULL
+  input_card_id: uuid('input_card_id'),
+  // 1〜100（CHECK は DB 側で担保）
+  input_quantity: smallint('input_quantity').notNull(),
+  output_card_id: uuid('output_card_id').notNull(),
+  // 1〜100（CHECK は DB 側で担保）
+  output_quantity: smallint('output_quantity').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  // 自動更新トリガーは無い。UPDATE する側が設定する
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
+export const cardExchangeTransactions = pgTable('card_exchange_transactions', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  user_id: uuid('user_id').notNull(),
+  streamer_id: uuid('streamer_id').notNull(),
+  // ON DELETE SET NULL のため NULL 許容（表示はスナップショット）
+  rule_id: uuid('rule_id'),
+  output_card_id: uuid('output_card_id'),
+  // {ruleType, inputRarity | inputCard, inputQuantity, outputQuantity, outputCard}
+  rule_snapshot: jsonb('rule_snapshot').$type<Json>().notNull(),
+  // [{cardId, name, rarity, quantity}]
+  consumed_items: jsonb('consumed_items').$type<Json>().notNull(),
+  sets: smallint('sets').notNull(),
+  // 消した / 作った user_cards.id（FK なし）
+  consumed_user_card_ids: uuid('consumed_user_card_ids').array().notNull(),
+  granted_user_card_ids: uuid('granted_user_card_ids').array().notNull(),
+  // 冪等性キー（UNIQUE (user_id, request_id)）
+  request_id: uuid('request_id').notNull(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
 // =============================================================================
 // database.ts（src/types/database.ts）と migrations（DDL）の食い違い一覧
 // いずれも migration の DDL を正としてこのファイルへ反映済み。

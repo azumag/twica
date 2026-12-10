@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getUserPlan: vi.fn(),
   getTwitchSubRow: vi.fn(),
   getStreamerCollectionSettings: vi.fn(),
+  getCardExchangeRuleSettings: vi.fn(),
   redirect: vi.fn(),
 }))
 
@@ -28,7 +29,11 @@ vi.mock('next/navigation', () => ({ redirect: mocks.redirect }))
 // #715: カードトレード設定は CARD_TRADE_UI_VISIBLE で入口ごと隠す（main #1803 の取り込み）。
 // 既存の受け渡し検証は「表示中」の前提で行い、非表示時は別テストで固定するため、
 // モジュール定数を hoisted な可変オブジェクト経由の getter に差し替える。
-const flags = vi.hoisted(() => ({ tradeUiVisible: true, duplicateTierUiVisible: true }))
+const flags = vi.hoisted(() => ({
+  tradeUiVisible: true,
+  duplicateTierUiVisible: true,
+  cardExchangeUiVisible: false,
+}))
 vi.mock('@/lib/constants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/constants')>()
   return {
@@ -39,8 +44,19 @@ vi.mock('@/lib/constants', async (importOriginal) => {
     get DUPLICATE_DISPLAY_TIER_SETTINGS_UI_VISIBLE() {
       return flags.duplicateTierUiVisible
     },
+    get CARD_EXCHANGE_UI_VISIBLE() {
+      return flags.cardExchangeUiVisible
+    },
   }
 })
+vi.mock('@/lib/card-exchange/streamer-rules', () => ({
+  getCardExchangeRuleSettings: mocks.getCardExchangeRuleSettings,
+}))
+vi.mock('@/components/CardExchangeSettings', () => ({
+  default: (props: { settings: unknown }) => (
+    <div data-testid="card-exchange-probe" data-settings={JSON.stringify(props.settings)} />
+  ),
+}))
 // キー文字列をそのまま返し、i18nメッセージ内容ではなく構造だけを検証する。
 vi.mock('next-intl/server', () => ({
   getTranslations: async () => (key: string) => key,
@@ -142,6 +158,8 @@ describe('AccountSettingsPage collection sharing section', () => {
     vi.clearAllMocks()
     flags.tradeUiVisible = true
     flags.duplicateTierUiVisible = true
+    flags.cardExchangeUiVisible = false
+    mocks.getCardExchangeRuleSettings.mockResolvedValue({ cards: [], rules: [], rarities: [] })
     mocks.getSession.mockResolvedValue({ twitchUserId: 'twitch-user-1' })
     mocks.canUseStreamerFeatures.mockReturnValue(true)
     mocks.getUserPlan.mockResolvedValue('basic')
@@ -272,6 +290,30 @@ describe('AccountSettingsPage collection sharing section', () => {
     expect(screen.getByTestId('visibility-probe')).toBeInTheDocument()
     expect(screen.getByTestId('album-probe')).toBeInTheDocument()
     expect(screen.getByTestId('trade-probe')).toBeInTheDocument()
+  })
+
+  it('CARD_EXCHANGE_UI_VISIBLE=false なら交換所の設定を出さず、ルールも読まない', async () => {
+    render(await AccountSettingsPage())
+
+    expect(screen.queryByTestId('card-exchange-probe')).toBeNull()
+    expect(mocks.getCardExchangeRuleSettings).not.toHaveBeenCalled()
+  })
+
+  it('CARD_EXCHANGE_UI_VISIBLE=true ならトレード設定の下に交換所の設定を出し、読んだ初期値を渡す', async () => {
+    flags.cardExchangeUiVisible = true
+
+    render(await AccountSettingsPage())
+
+    expect(mocks.getCardExchangeRuleSettings).toHaveBeenCalledWith('streamer-1')
+    const exchange = screen.getByTestId('card-exchange-probe')
+    expect(exchange).toHaveAttribute(
+      'data-settings',
+      JSON.stringify({ cards: [], rules: [], rarities: [] })
+    )
+    expect(
+      screen.getByTestId('trade-probe').compareDocumentPosition(exchange) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
   })
 
   it('本番の既定値は重複カードのバッジ設定を隠す（復帰は定数を true に戻すだけ）', async () => {

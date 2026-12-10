@@ -1,0 +1,115 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+// 公式交換所(20261210000000_add_card_exchange_shop.sql、設計 tasks/plans/card-exchange-shop.md)。
+// RPC・トリガー・制約の挙動は実 PostgreSQL の tests/integration/card-exchange-pg.test.ts と
+// tests/fixtures/card-exchange-concurrency.sh で検証する。ここでは、レビューで目視に
+// 頼りがちな宣言・権限・ロックの取り方を文字列で固定する。
+
+const migration = readFileSync(
+  join(process.cwd(), 'db/planetscale/migrations/20261210000000_add_card_exchange_shop.sql'),
+  'utf8',
+)
+
+/** 実行コード(行コメント・ブロックコメントを除去) */
+function code(sql: string): string {
+  return sql
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .map((line) => line.replace(/--.*$/, ''))
+    .join('\n')
+}
+
+/** `CREATE FUNCTION public.<name>(` から本体の終わりの `$$;` まで */
+function functionDefinition(name: string): string {
+  const sql = code(migration)
+  const start = sql.indexOf(`CREATE FUNCTION public.${name}(`)
+  expect(start).toBeGreaterThanOrEqual(0)
+  const end = sql.indexOf('$$;', start)
+  expect(end).toBeGreaterThan(start)
+  return sql.slice(start, end)
+}
+
+const FUNCTIONS = ['card_exchange_rules_guard', 'card_exchange_rules_assert_graph', 'execute_card_exchange']
+const TABLES = ['card_exchange_rules', 'card_exchange_transactions']
+
+describe('card exchange shop migration', () => {
+  it('PlanetScale transaction migrationとして宣言し、app-first は付けない(加法的な変更)', () => {
+    expect(migration).toMatch(/^-- migration-transaction: required\n-- migration-providers: planetscale\n/)
+    // ヘッダーの書式は docs/QA.md「migrationとアプリの適用順序」の `-- app-first: <PR>(理由)`。
+    expect(migration).not.toMatch(/^-- app-first:/m)
+  })
+
+  it('最初の文で SET LOCAL lock_timeout を設定する(トランザクション内だけに効く)', () => {
+    const statements = code(migration).split(';').map((s) => s.trim()).filter(Boolean)
+    expect(statements[0]).toBe("SET LOCAL lock_timeout = '5s'")
+  })
+
+  it('既存のテーブル・関数を変えない(新しい2テーブルと3関数を足すだけ)', () => {
+    const sql = code(migration)
+    expect(sql.match(/CREATE TABLE public\.(\w+)/g)).toEqual(TABLES.map((t) => `CREATE TABLE public.${t}`))
+    expect(sql.match(/CREATE FUNCTION public\.(\w+)/g)).toEqual(
+      FUNCTIONS.map((f) => `CREATE FUNCTION public.${f}`),
+    )
+    expect(sql).not.toMatch(/ALTER TABLE|CREATE OR REPLACE|DROP /)
+  })
+
+  it.each(FUNCTIONS)('%s は SECURITY INVOKER で search_path を固定する', (name) => {
+    const definition = functionDefinition(name)
+    expect(definition).toContain('SECURITY INVOKER')
+    expect(definition).toContain('SET search_path = public, pg_temp')
+    expect(definition).not.toContain('SECURITY DEFINER')
+  })
+
+  it('テーブルは PUBLIC / anon / authenticated から権限を外し、service_role にだけ付ける', () => {
+    const sql = code(migration)
+    const tables = TABLES.map((table) => `public\\.${table}`).join(', ')
+    expect(sql).toMatch(new RegExp(`REVOKE ALL ON TABLE ${tables}\\s+FROM PUBLIC, anon, authenticated;`))
+    expect(sql).toMatch(
+      new RegExp(`GRANT SELECT, INSERT, UPDATE, DELETE\\s+ON TABLE ${tables} TO service_role;`),
+    )
+    // service_role 以外への GRANT が1つも無い
+    for (const grant of sql.match(/GRANT [^;]+;/g) ?? []) {
+      expect(grant).toMatch(/TO service_role;$/)
+    }
+  })
+
+  it.each(FUNCTIONS)('%s の実行権限は service_role だけ', (name) => {
+    const sql = code(migration)
+    expect(sql).toMatch(
+      new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\)\\s+FROM PUBLIC, anon, authenticated;`),
+    )
+    expect(sql).toMatch(new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${name}\\([^)]*\\)\\s+TO service_role;`))
+  })
+
+  it('グラフの検査は COMMIT 時に実行する(同一トランザクション内の一時的な循環を許す)', () => {
+    expect(code(migration)).toMatch(
+      /CREATE CONSTRAINT TRIGGER card_exchange_rules_assert_graph\s+AFTER INSERT ON public\.card_exchange_rules\s+DEFERRABLE INITIALLY DEFERRED/,
+    )
+    expect(code(migration)).toMatch(
+      /CREATE TRIGGER card_exchange_rules_guard\s+BEFORE INSERT OR UPDATE ON public\.card_exchange_rules/,
+    )
+  })
+
+  it('保存は排他、交換は共有で、同じキーの advisory lock を取る', () => {
+    expect(functionDefinition('card_exchange_rules_guard')).toMatch(
+      /pg_advisory_xact_lock\(\s*hashtext\('twica\.card_exchange_rules:' \|\| /,
+    )
+    expect(functionDefinition('execute_card_exchange')).toMatch(
+      /pg_advisory_xact_lock_shared\(\s*hashtext\('twica\.card_exchange_rules:' \|\| /,
+    )
+  })
+
+  it('交換 RPC は 利用者ロック → ルール共有ロック → カード行 → user_cards の順にロックする', () => {
+    const body = functionDefinition('execute_card_exchange')
+    const positions = [
+      body.search(/hashtext\('twica\.card_exchange:' \|\| /),
+      body.search(/pg_advisory_xact_lock_shared\(/),
+      body.search(/FOR KEY SHARE/),
+      body.search(/FROM public\.user_cards[^;]*?ORDER BY id\s+FOR UPDATE/),
+    ]
+    expect(positions.every((p) => p >= 0)).toBe(true)
+    expect(positions).toEqual([...positions].sort((a, b) => a - b))
+  })
+})
