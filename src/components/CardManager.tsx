@@ -133,10 +133,6 @@ interface CardManagerProps {
   // 丸ごと置き換わる(それらはこの列を含まない)ため。行に載せると置き換えの
   // たびに値が消え、編集フォームが既定値(指定可)を表示して誤って戻しうる。
   initialNonWantableCardIds?: string[];
-  // 公式交換所のカード個別ルールで「交換に出すカード」に使われているカードの id。
-  // 編集フォームの発行上限欄で、上限を付けるとそのルールが使えなくなることを注記する
-  // (tasks/plans/card-exchange-shop.md §3.1)。未指定・空は注記なし。
-  exchangeInputCardIds?: string[];
 }
 
 // Sorting field options
@@ -195,14 +191,12 @@ export default function CardManager({
   initialPackRarityWeights = null,
   isPremium = false,
   initialNonWantableCardIds = [],
-  exchangeInputCardIds = [],
 }: CardManagerProps) {
   // i18n translations
   // i18n翻訳
   const t = useTranslations("cardManager");
   const tCommon = useTranslations("common");
   const tRarity = useTranslations("rarity");
-  const tCardExchange = useTranslations("cardExchange");
   const tMaintenance = useTranslations("maintenance");
   // #694 Stage 6b: ダッシュボード共有Context経由のmaintenance状態。
   // カード追加・編集フォームの送信のたびに個別fetchしない設計
@@ -2063,13 +2057,6 @@ export default function CardManager({
                         <p className="mt-1 text-xs text-gray-300">
                           {t("form.maxIssuanceCountHelp")}
                         </p>
-                        {/* 公式交換所の入力に使っているカードは、上限を付けると交換に
-                            出せなくなる。付ける前に分かるように、常に注記する。 */}
-                        {editingCard && exchangeInputCardIds.includes(editingCard.id) && (
-                          <p className="mt-1 text-xs text-yellow-300">
-                            {tCardExchange("cardEditNotice")}
-                          </p>
-                        )}
                       </div>
                     </div>
                     {/* Issue #393再設計: カードパックは自由入力ではなく、事前に

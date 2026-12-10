@@ -113,3 +113,44 @@ describe('card exchange shop migration', () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b))
   })
 })
+
+// 入力カードの発行上限の制限を撤廃した置き換え(20261210120000)。挙動は実 PostgreSQL の
+// 統合テストで検証し、ここでは宣言・権限と「受け取り側の在庫判定を残したこと」を固定する。
+describe('allow capped card exchange input migration', () => {
+  const replacement = readFileSync(
+    join(process.cwd(), 'db/planetscale/migrations/20261210120000_allow_capped_card_exchange_input.sql'),
+    'utf8',
+  )
+  const sql = code(replacement)
+
+  it('PlanetScale transaction migrationとして宣言し、app-first は付けない', () => {
+    expect(replacement).toMatch(/^-- migration-transaction: required\n-- migration-providers: planetscale\n/)
+    expect(replacement).not.toMatch(/^-- app-first:/m)
+  })
+
+  it('execute_card_exchange だけを、SECURITY INVOKER と固定 search_path のまま置き換える', () => {
+    expect(sql.match(/CREATE (OR REPLACE )?FUNCTION public\.\w+/g)).toEqual([
+      'CREATE OR REPLACE FUNCTION public.execute_card_exchange',
+    ])
+    expect(sql).toContain('LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp')
+    expect(sql).not.toContain('SECURITY DEFINER')
+    expect(sql).toMatch(/COMMENT ON FUNCTION public\.execute_card_exchange\(/)
+  })
+
+  it('実行権限は service_role だけ', () => {
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION public\.execute_card_exchange\([^)]*\)\s+FROM PUBLIC, anon, authenticated;/,
+    )
+    expect(sql.match(/GRANT [^;]+;/g)).toEqual([
+      expect.stringMatching(/^GRANT EXECUTE ON FUNCTION public\.execute_card_exchange\([^)]*\)\s+TO service_role;$/),
+    ])
+  })
+
+  it('入力カードの発行上限では拒否せず、受け取りカードの在庫判定(D2)は残す', () => {
+    expect(sql).not.toContain('INPUT_UNAVAILABLE')
+    expect(sql).not.toContain('c.max_issuance_count')
+    expect(sql).not.toContain('v_input_card.max_issuance_count')
+    expect(sql).toContain('IF v_output_card.max_issuance_count IS NOT NULL THEN')
+    expect(sql).toContain("'error', 'OUTPUT_SOLD_OUT'")
+  })
+})

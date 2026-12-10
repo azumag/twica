@@ -30,7 +30,6 @@ import {
 } from "@/lib/card-exchange/history";
 import {
   getCardExchangeRuleSettings,
-  listCardExchangeInputCardIds,
   saveCardExchangeRules,
 } from "@/lib/card-exchange/streamer-rules";
 import type {
@@ -451,7 +450,7 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
     expect(await countCopies(viewer.id, common)).toBe(2);
   });
 
-  it("D1: a card with an issuance limit is never consumed", async () => {
+  it("consumes cards with an issuance limit as input, by rarity and by card", async () => {
     const channel = await newChannel();
     const limited = await newCard(channel, { max: 100 });
     const a = await newCard(channel);
@@ -462,13 +461,29 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
     await giveCopies(viewer.id, limited, 1);
     await giveCopies(viewer.id, a, 1);
 
-    await expect(exchange(viewer.twitch, byRarity, [[limited, 1]]))
-      .resolves.toEqual(failure("INVALID_SELECTION"));
     // The limit is added after the rule was saved.
-    await sql!`UPDATE cards SET max_issuance_count = 100 WHERE id = ${a}`;
-    await expect(exchange(viewer.twitch, byCard, [[a, 1]])).resolves.toEqual(failure("INPUT_UNAVAILABLE"));
-    expect(await countCopies(viewer.id, limited)).toBe(1);
-    expect(await countCopies(viewer.id, a)).toBe(1);
+    await sql!`UPDATE cards SET max_issuance_count = 1 WHERE id = ${a}`;
+
+    // The shop offers what the RPC accepts.
+    const shop = await getCardExchangeShop(channel, viewer.twitch);
+    expect(shop.rules).toMatchObject([
+      { id: byRarity.id, available: true },
+      { id: byCard.id, available: true },
+    ]);
+    expect(shop.eligibleByRarity.common.map((card) => card.cardId).sort()).toEqual([limited, a].sort());
+    expect(shop.eligibleByCard[a]).toEqual({ cardId: a, ownedCount: 1, availableCount: 1 });
+
+    await expect(exchange(viewer.twitch, byRarity, [[limited, 1]])).resolves.toMatchObject({ success: true });
+    const result = await exchange(viewer.twitch, byCard, [[a, 1]]);
+    expect(result).toMatchObject({ success: true });
+    expect(await countCopies(viewer.id, limited)).toBe(0);
+    expect(await countCopies(viewer.id, a)).toBe(0);
+    expect(await countCopies(viewer.id, x)).toBe(2);
+    // The history snapshot still records the input card of a card rule.
+    const [row] = await sql!`
+      SELECT rule_snapshot -> 'inputCard' ->> 'id' AS input_card_id
+      FROM card_exchange_transactions WHERE id = ${result.transactionId as string}`;
+    expect(row.input_card_id).toBe(a);
   });
 
   // ---------------------------------------------------------------------------
@@ -854,8 +869,15 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
     expect(second.rules[0].inputQuantity).toBe(3);
     expect(second.rules.map((rule) => rule.id)).not.toContain(toB.id);
     expect(await ruleCount(channel)).toBe(3);
+  });
 
-    expect(await listCardExchangeInputCardIds(channel)).toEqual([a]);
+  it("save: accepts a card with an issuance limit as the input card", async () => {
+    const channel = await newChannel();
+    const limited = await newCard(channel, { max: 1 });
+    const x = await newCard(channel, { rarity: "rare" });
+
+    const saved = await saveCardExchangeRules({ streamerId: channel, rules: [cardDraft(limited, x)] });
+    expect(saved).toMatchObject({ kind: "ok", rules: [{ inputCardId: limited, outputCardId: x }] });
   });
 
   it("save: rejects a cycle and another channel's card without writing anything", async () => {
@@ -946,9 +968,10 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
       { id: toZ.id, ruleType: "card", available: true, inputCard: { id: coin }, outputCard: { id: z, remainingStock: 3 } },
     ]);
     expect(shop.rules).toHaveLength(2);
+    // Ordered by card name. The card with an issuance limit is offered like any other.
     expect(
       shop.eligibleByRarity.common.map((card) => [card.cardId, card.ownedCount, card.availableCount]),
-    ).toEqual([[p, 3, 2], [q, 1, 1]]);
+    ).toEqual([[capped, 1, 1], [p, 3, 2], [q, 1, 1]]);
     expect(Object.keys(shop.eligibleByRarity)).toEqual(["common"]);
     expect(shop.eligibleByCard).toEqual({
       [coin]: { cardId: coin, ownedCount: 4, availableCount: 4 },

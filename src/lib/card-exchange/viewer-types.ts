@@ -32,8 +32,8 @@ type RuleViewBase = {
   outputQuantity: number;
   outputCard: CardExchangeOutputCardView;
   /**
-   * 保存後の変化で今は成立しないルール(受け取りカードがコンプ報酬になった、
-   * カード個別の入力に発行上限が付いた)なら false。RPC も同じ条件で拒否する。
+   * 保存後の変化で今は成立しないルール(受け取りカードがコンプ報酬になった)なら
+   * false。RPC も同じ条件で拒否する。
    * 画面は押せないボタンにして、必ず失敗する操作をさせない。
    */
   available: boolean;
