@@ -1043,6 +1043,65 @@
     "collectionSortEndingSoon": "Closing soon",
     "collectionSortHelp": "Closing soon applies to auctions only."
   },
+  "cardExchange": {
+    "cardEditNotice": "This card is used as an input in your exchange shop. If you set an issuance limit, the exchange rules that consume it will stop working.",
+    "settings": {
+      "title": "Exchange shop",
+      "description": "Let viewers trade cards they own for other cards at rates you decide.",
+      "notice": "Cards used in the exchange shop are visible to everyone. Cards with an issuance limit cannot be exchanged. Viewers can exchange cards down to their very last copy.",
+      "unavailable": "Exchange shop settings are not ready yet. Please reload in a moment.",
+      "rarityHeading": "Exchange by rarity",
+      "rarityHelp": "Viewers can offer any mix of cards of that rarity. Cards that can be received from the exchange shop are not included.",
+      "cardHeading": "Exchange by card (currency cards)",
+      "cardHelp": "Viewers offer one specific card. Only these rules accept cards that can be received from the exchange shop.",
+      "empty": "No rules yet.",
+      "noCards": "Create a card first.",
+      "enabled": "Enabled",
+      "inputRarity": "Rarity to give",
+      "inputCard": "Card to give",
+      "inputQuantity": "Number of cards to give",
+      "outputCard": "Card to receive",
+      "outputQuantity": "Number of cards to receive",
+      "selectRarity": "Select a rarity",
+      "selectCard": "Select a card",
+      "cardOption": "{name} ({rarity})",
+      "cardOptionInactive": "{name} ({rarity}, inactive)",
+      "deletedCard": "Deleted card",
+      "remove": "Remove",
+      "addRarityRule": "Add rarity rule",
+      "addCardRule": "Add card rule",
+      "limitReached": "You can have up to {max} rules in total",
+      "replacedNotice": "This change will create a new rule",
+      "invalidRow": "Please check this rule",
+      "incomplete": "Fill in every field before saving. Quantities must be whole numbers from 1 to {max}.",
+      "save": "Save exchange rules",
+      "saving": "Saving...",
+      "warnings": {
+        "unknownRarity": "This rarity is not in your list",
+        "inactiveOutput": "The received card is inactive. It does not appear in gacha and cannot be traded",
+        "limitedOutput": "{count} of the received card left. Exchanges stop when it runs out",
+        "rarityExcludedOutput": "This card cannot be given in rarity exchanges. It can only be used by card rules",
+        "usableInRule": "This card can be used in \"{input} ×{count} → {output}\"",
+        "cappedInput": "Cards with an issuance limit cannot be exchanged. This rule does not work",
+        "rewardOutput": "The received card is a pack completion reward. This rule does not work"
+      },
+      "messages": {
+        "saved": "Exchange rules saved"
+      },
+      "errors": {
+        "saveFailed": "Failed to save exchange rules",
+        "unavailable": "The exchange shop database update is not finished yet. Please try again in a moment.",
+        "cycle": "Rules that form a loop, such as A → B → A, cannot be saved",
+        "duplicate": "Another rule has the same input and received card",
+        "selfLoop": "The card to give and the card to receive must be different",
+        "unknownRarity": "You cannot select a rarity that is not in your list",
+        "inputCapped": "Cards with an issuance limit cannot be exchanged",
+        "rewardOutput": "A pack completion reward card cannot be received through an exchange",
+        "stale": "A rule or card was changed elsewhere. Please reload the page",
+        "conflict": "Saving collided with another change. Please save again"
+      }
+    }
+  },
   "channelPointSettings": {
     "title": "Card Redemption Settings",
     "status": {

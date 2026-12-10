@@ -1043,6 +1043,65 @@
     "collectionSortEndingSoon": "締切が近い順",
     "collectionSortHelp": "締切が近い順はオークションにだけ適用されます"
   },
+  "cardExchange": {
+    "cardEditNotice": "このカードは交換所の入力に使われています。発行上限を付けると、そのカードを使う交換ルールでは交換できなくなります。",
+    "settings": {
+      "title": "交換所",
+      "description": "視聴者が手持ちのカードを、あなたが決めたレートで別のカードに交換できるようにします。",
+      "notice": "交換所に使うカードは誰にでも表示されます。発行上限のあるカードは交換に出せません。視聴者は手持ちの最後の1枚まで交換に出せます。",
+      "unavailable": "交換所の設定は準備中です。少し待ってから再読み込みしてください。",
+      "rarityHeading": "レアリティで交換",
+      "rarityHelp": "そのレアリティのカードなら、どれを混ぜても交換に出せます。交換所で受け取れるカードは含まれません。",
+      "cardHeading": "カードで交換（通貨カード）",
+      "cardHelp": "指定した1種類のカードを交換に出します。交換所で受け取れるカードを交換に出せるのは、このルールだけです。",
+      "empty": "ルールはまだありません。",
+      "noCards": "先にカードを作成してください。",
+      "enabled": "有効",
+      "inputRarity": "交換に出すレアリティ",
+      "inputCard": "交換に出すカード",
+      "inputQuantity": "交換に出す枚数",
+      "outputCard": "受け取るカード",
+      "outputQuantity": "受け取る枚数",
+      "selectRarity": "レアリティを選択",
+      "selectCard": "カードを選択",
+      "cardOption": "{name}（{rarity}）",
+      "cardOptionInactive": "{name}（{rarity}・無効）",
+      "deletedCard": "削除されたカード",
+      "remove": "削除",
+      "addRarityRule": "レアリティのルールを追加",
+      "addCardRule": "カードのルールを追加",
+      "limitReached": "ルールは合わせて {max} 本までです",
+      "replacedNotice": "変更後は新しいルールになります",
+      "invalidRow": "このルールを確認してください",
+      "incomplete": "未入力の項目があると保存できません。枚数は 1〜{max} の整数で指定してください。",
+      "save": "交換ルールを保存",
+      "saving": "保存中...",
+      "warnings": {
+        "unknownRarity": "一覧に無いレアリティです",
+        "inactiveOutput": "受け取るカードは無効です。ガチャには出ません。トレードには使えません",
+        "limitedOutput": "受け取るカードの残り {count} 枚。在庫が無くなると交換できません",
+        "rarityExcludedOutput": "このカードはレアリティでの交換には出せません。カードで交換のルールでのみ使えます",
+        "usableInRule": "このカードは「{input} ×{count} → {output}」で使えます",
+        "cappedInput": "発行上限のあるカードは交換に出せません。このルールは使えません",
+        "rewardOutput": "受け取るカードはパックコンプ報酬に設定されています。このルールは使えません"
+      },
+      "messages": {
+        "saved": "交換ルールを保存しました"
+      },
+      "errors": {
+        "saveFailed": "交換ルールの保存に失敗しました",
+        "unavailable": "交換所のDB反映がまだ完了していません。少し待ってから再度お試しください。",
+        "cycle": "A → B → A のように、交換が一周するルールは保存できません",
+        "duplicate": "交換に出すものと受け取るカードの組み合わせが同じルールがあります",
+        "selfLoop": "交換に出すカードと受け取るカードに、同じカードは指定できません",
+        "unknownRarity": "一覧に無いレアリティは指定できません",
+        "inputCapped": "発行上限のあるカードは交換に出せません",
+        "rewardOutput": "パックコンプ報酬のカードは受け取るカードにできません",
+        "stale": "ルールかカードが他の操作で変更されています。ページを再読み込みしてください",
+        "conflict": "他の操作と重なって保存できませんでした。もう一度保存してください"
+      }
+    }
+  },
   "channelPointSettings": {
     "title": "カード引き換え設定",
     "status": {

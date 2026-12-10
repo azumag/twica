@@ -127,6 +127,7 @@ jobs:
               # 公式交換所の migration・RPC・トリガーの実DB検証。この suite は
               # schema.ts と実DBの突き合わせに verify-db-schema.js の解析も使う。
               - 'tests/integration/card-exchange-pg.test.ts'
+              - 'src/lib/card-exchange/**'
               - 'scripts/verify-db-schema.js'
               # chat-outbox-watch.yml（Issue #1837 の滞留watchdog）の観測 SQL と
               # アラート判定を同じく実PG17で検証する。判定 block の変更でも実行する。

@@ -3,9 +3,11 @@
 // Drives the RPC execute_card_exchange and the two triggers on
 // card_exchange_rules (20261210000000_add_card_exchange_shop.sql) against a
 // database with the PlanetScale baseline + every migration applied.
-// Design: tasks/plans/card-exchange-shop.md §8. The app layer does not exist
-// yet, so everything is called with SQL directly. Scenarios that need two
-// connections interleaving are in tests/fixtures/card-exchange-concurrency.sh.
+// Design: tasks/plans/card-exchange-shop.md §8. The RPC and triggers are called
+// with SQL directly; the last describe block drives the streamer-side data layer
+// (src/lib/card-exchange/streamer-rules.ts) against the same database.
+// Scenarios that need two connections interleaving are in
+// tests/fixtures/card-exchange-concurrency.sh.
 //
 // Every test creates its own channel, cards and viewers (twitch ids prefixed
 // with "cx-it-"), so the per-channel rule set of one test never affects another.
@@ -16,11 +18,35 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
+import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  getCardExchangeRuleSettings,
+  listCardExchangeInputCardIds,
+  saveCardExchangeRules,
+} from "@/lib/card-exchange/streamer-rules";
+import type { CardExchangeRuleDraft } from "@/lib/card-exchange/validation";
+import * as schema from "@/lib/db/schema";
 
 const url = process.env.CARD_EXCHANGE_TEST_DATABASE_URL;
 const sql = url ? postgres(url, { max: 4, onnotice: () => {} }) : null;
+// The data layer gets its own client with the production setting
+// (src/lib/db/client.ts: fetch_types false).
+const appSql = url ? postgres(url, { max: 2, onnotice: () => {}, fetch_types: false }) : null;
+
+const appHandle = vi.hoisted(() => ({ current: null as null | { db: unknown } }));
+vi.mock("@/lib/db/client", () => ({
+  getDb: async () => {
+    if (!appHandle.current) throw new Error("CARD_EXCHANGE_TEST_DATABASE_URL handle not initialised");
+    return appHandle.current;
+  },
+}));
+vi.mock("@/lib/db/retry", () => ({
+  withDbRetry: async (fn: () => Promise<unknown>) => fn(),
+}));
+if (appSql) appHandle.current = { db: drizzle(appSql, { schema }) };
 
 const PREFIX = "cx-it-";
 
@@ -181,6 +207,7 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
   afterAll(async () => {
     await cleanup();
     await sql?.end();
+    await appSql?.end();
   });
 
   // ---------------------------------------------------------------------------
@@ -771,5 +798,87 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
       });
     }
     expect(diffSchemas(new Map(names.map((name) => [name, parsed.get(name)])), actual)).toEqual([]);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Streamer-side data layer (settings page and PUT /api/streamer/card-exchange-rules)
+  // ---------------------------------------------------------------------------
+  const rarityDraft = (
+    outputCardId: string,
+    overrides: Partial<{ id: string | null; inputQuantity: number }> = {},
+  ): CardExchangeRuleDraft => ({
+    id: null, ruleType: "rarity", inputRarity: "common", inputCardId: null,
+    inputQuantity: 1, outputCardId, outputQuantity: 1, enabled: true, ...overrides,
+  });
+  const cardDraft = (
+    inputCardId: string,
+    outputCardId: string,
+    id: string | null = null,
+  ): CardExchangeRuleDraft => ({
+    id, ruleType: "card", inputRarity: null, inputCardId,
+    inputQuantity: 10, outputCardId, outputQuantity: 1, enabled: true,
+  });
+
+  it("save: inserts in order, then applies delete / update / insert while keeping unchanged ids", async () => {
+    const channel = await newChannel();
+    const a = await newCard(channel, { name: "A" });
+    const b = await newCard(channel, { name: "B" });
+    const c = await newCard(channel, { name: "C" });
+
+    const first = await saveCardExchangeRules({
+      streamerId: channel,
+      rules: [rarityDraft(a), rarityDraft(b), cardDraft(a, c)],
+    });
+    if (first.kind !== "ok") throw new Error(`unexpected result: ${first.kind}`);
+    expect(first.rules.map((rule) => rule.outputCardId)).toEqual([a, b, c]);
+    const [toA, toB, aToC] = first.rules;
+
+    const second = await saveCardExchangeRules({
+      streamerId: channel,
+      // toA is changed, toB is removed, aToC is unchanged, one rule is added.
+      rules: [rarityDraft(a, { id: toA.id, inputQuantity: 3 }), cardDraft(a, c, aToC.id), rarityDraft(c)],
+    });
+    if (second.kind !== "ok") throw new Error(`unexpected result: ${second.kind}`);
+    expect(second.rules.map((rule) => rule.id)).toEqual([toA.id, aToC.id, expect.any(String)]);
+    expect(second.rules[0].inputQuantity).toBe(3);
+    expect(second.rules.map((rule) => rule.id)).not.toContain(toB.id);
+    expect(await ruleCount(channel)).toBe(3);
+
+    expect(await listCardExchangeInputCardIds(channel)).toEqual([a]);
+  });
+
+  it("save: rejects a cycle and another channel's card without writing anything", async () => {
+    const channel = await newChannel();
+    const a = await newCard(channel);
+    const b = await newCard(channel);
+    const foreign = await newCard(await newChannel());
+
+    const cycle = await saveCardExchangeRules({
+      streamerId: channel,
+      rules: [cardDraft(a, b), cardDraft(b, a)],
+    });
+    expect(cycle).toMatchObject({ kind: "invalid", failure: { code: "EXCHANGE_RULE_CYCLE" } });
+    const other = await saveCardExchangeRules({ streamerId: channel, rules: [rarityDraft(foreign)] });
+    expect(other).toMatchObject({ kind: "invalid", failure: { code: "EXCHANGE_RULE_FOREIGN_CARD" } });
+    expect(await ruleCount(channel)).toBe(0);
+  });
+
+  it("settings: returns rules, rarities and per-card flags including remaining stock", async () => {
+    const channel = await newChannel();
+    const limited = await newCard(channel, { name: "L", max: 3, active: false });
+    const plain = await newCard(channel, { name: "N" });
+    await giveCopies((await newViewer()).id, limited, 2);
+    await rarityRule(channel, "common", 5, limited, 1);
+
+    const settings = await getCardExchangeRuleSettings(channel);
+    expect(settings?.rarities).toEqual(expect.arrayContaining(["common", "rare", "epic", "legendary"]));
+    expect(settings?.rules).toMatchObject([{ ruleType: "rarity", inputRarity: "common", outputCardId: limited }]);
+    const byId = new Map(settings?.cards.map((card) => [card.id, card]));
+    expect(byId.get(limited)).toMatchObject({
+      isActive: false, maxIssuanceCount: 3, remainingStock: 1, isCompletionReward: false,
+    });
+    expect(byId.get(plain)).toMatchObject({
+      isActive: true, maxIssuanceCount: null, remainingStock: null,
+    });
   });
 });
