@@ -60,6 +60,7 @@ export const DASHBOARD_CLIENT_NAMESPACES = [
   "albumDisplaySettings",
   "announcementBanner",
   "auth",
+  "cardExchange",
   "cardManager",
   "cardView",
   "cardVisibilitySettings",
