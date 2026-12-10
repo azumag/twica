@@ -500,6 +500,7 @@ export const CARD_TRADE_UI_VISIBLE = true
  * preview での確認が終わるまで false にする。false の間は次を描画しない:
  *   - /dashboard/account の交換所の設定セクション
  *   - /collection/[streamerId] の「交換所」ボタン
+ *   - /trade の「トレード」「交換所」タブ（?tab=exchange も無視して従来の表示にする）
  *
  * CARD_TRADE_UI_VISIBLE と同じく入口を隠すだけで、API はこの値に関係なく動く。
  */

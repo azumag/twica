@@ -746,6 +746,11 @@
   },
   "trade": {
     "hubTitle": "Trade",
+    "hubTabsLabel": "Switch between trade and exchange shop",
+    "hubTabTrade": "Trade",
+    "hubTabExchange": "Exchange shop",
+    "hubExchangeTitle": "Streamers with an exchange shop",
+    "hubExchangeEmpty": "No exchange shops are available yet. When a streamer whose cards you own sets one up, it will appear here.",
     "hubCreateButton": "Create offer",
     "collectionTradeButton": "Trade",
     "backToCollection": "Back to collection",
@@ -1047,7 +1052,7 @@
     "settings": {
       "title": "Exchange shop",
       "description": "Let viewers trade cards they own for other cards at rates you decide.",
-      "notice": "Cards used in the exchange shop are visible to everyone.",
+      "notice": "Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards.",
       "unavailable": "Exchange shop settings are not ready yet. Please reload in a moment.",
       "rarityHeading": "Exchange by rarity",
       "rarityHelp": "Viewers can offer any mix of cards of that rarity. Cards that can be received from the exchange shop are not included.",
@@ -1842,7 +1847,7 @@
             "title": "Setting exchange rules",
             "description": "A streamer sets exchange rules: how many of which cards to give, and which card comes back in what quantity. “Exchange by rarity” accepts any mix of cards of one rarity, and “Exchange by card (currency cards)” asks for one specific card. Combined, they make a two-step exchange: cards become a currency card first, and the currency card is then exchanged for a limited card.",
             "where": "User Settings → “Streamer settings” → “Exchange shop”",
-            "notes": "You can have <b>up to {maxExchangeRules} rules in total</b>, and each side of a rule can be up to {maxExchangeQuantity} cards. One exchange can give up to {maxExchangeItems} cards and receive up to {maxExchangeOutputs} cards. Rules that form a loop cannot be saved. An inactive card can be set as the card to receive (it does not appear in gacha and cannot be traded). <b>Cards used in the exchange shop are visible to everyone</b>."
+            "notes": "You can have <b>up to {maxExchangeRules} rules in total</b>, and each side of a rule can be up to {maxExchangeQuantity} cards. One exchange can give up to {maxExchangeItems} cards and receive up to {maxExchangeOutputs} cards. Rules that form a loop cannot be saved. An inactive card can be set as the card to receive (it does not appear in gacha and cannot be traded). <b>Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards</b>."
           },
           "restrictions": {
             "title": "Exchange restrictions and stock",
