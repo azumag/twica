@@ -1,8 +1,10 @@
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { getSession } from "@/lib/session";
-import { CARD_TRADE_UI_VISIBLE } from "@/lib/constants";
+import { CARD_EXCHANGE_UI_VISIBLE, CARD_TRADE_UI_VISIBLE } from "@/lib/constants";
+import { listViewerExchangeShopStreamers } from "@/lib/card-exchange/entry";
 import { parseTradeCollectionSort } from "@/lib/trade";
 import { tradeLoginHref } from "@/lib/trade-client";
 import {
@@ -60,6 +62,13 @@ function parseTradeListed(
  * adds to its redirect (#2080). It is shown below the heading, above "my
  * trades", and stripped from the URL by <TradeListedNotice> after paint, the
  * same contract the old boards used for `?listed=1`.
+ *
+ * `?tab=exchange` switches the hub to the exchange shop tab: the streamers the
+ * viewer owns a card of that have an enabled exchange rule, each linking to
+ * /collection/[streamerId]/exchange. The tabs are server-rendered links (the
+ * same pattern as `?tab=auction` on /trade/[streamerId]), so each tab only runs
+ * its own queries. With CARD_EXCHANGE_UI_VISIBLE=false there are no tabs and
+ * the parameter is ignored.
  */
 export default async function TradeHubPage({
   searchParams,
@@ -72,15 +81,18 @@ export default async function TradeHubPage({
   }
   const sort = parseTradeCollectionSort(query.sort);
   const listed = parseTradeListed(query.listed);
+  // Exact match only: an unknown or repeated ?tab falls back to the trade tab.
+  const isExchangeTab = CARD_EXCHANGE_UI_VISIBLE && query.tab === "exchange";
 
-  // The heading, the "my trades" first page and the collection summaries are
-  // independent, so start all three after the auth decision and before
-  // rendering.
-  const [t, tGuide, initialOpen, initialCollections] = await Promise.all([
+  // The translations and the active tab's data are independent, so start them
+  // together after the auth decision and before rendering. The inactive tab's
+  // queries are skipped entirely.
+  const [t, tGuide, initialOpen, initialCollections, exchangeStreamers] = await Promise.all([
     getTranslations("trade"),
     getTranslations("tradeGuidePage"),
-    loadInitialOpenTradePage(session.twitchUserId),
-    loadInitialTradeCollections(session.twitchUserId, sort),
+    isExchangeTab ? null : loadInitialOpenTradePage(session.twitchUserId),
+    isExchangeTab ? null : loadInitialTradeCollections(session.twitchUserId, sort),
+    isExchangeTab ? listViewerExchangeShopStreamers(session.twitchUserId) : [],
   ]);
 
   /*
@@ -105,6 +117,12 @@ export default async function TradeHubPage({
    * render (it is never persisted or sent to the browser as data).
    */
   const myTradesKey = crypto.randomUUID();
+
+  // Same look as the tabs of the per-channel board (/trade/[streamerId]).
+  const tabClass = (active: boolean) =>
+    `shrink-0 rounded-lg px-4 py-2 text-sm ${
+      active ? "bg-purple-600 text-white" : "bg-gray-800 text-gray-300 hover:bg-gray-700"
+    }`;
 
   return (
     <>
@@ -133,46 +151,106 @@ export default async function TradeHubPage({
         </div>
       </div>
 
-      {/*
-       * #2080: the create form's post-success destination. Rendered above "my
-       * trades", where the viewer looks for the listing they just created.
-       *
-       * The component is intentionally not keyed: a router.refresh() (e.g.
-       * after a mutation in MyTrades) re-renders this server page, but by then
-       * the component's replaceState has already removed `listed` from the
-       * URL, so the next render omits the notice. A one-shot confirmation
-       * disappearing on refresh is acceptable; showing it again is not.
-       */}
-      {listed && <TradeListedNotice kind={listed} />}
+      {CARD_EXCHANGE_UI_VISIBLE && (
+        <nav aria-label={t("hubTabsLabel")} className="mb-4 flex gap-2 overflow-x-auto">
+          <Link
+            href="/trade"
+            aria-current={!isExchangeTab ? "page" : undefined}
+            className={tabClass(!isExchangeTab)}
+          >
+            {t("hubTabTrade")}
+          </Link>
+          <Link
+            href="/trade?tab=exchange"
+            aria-current={isExchangeTab ? "page" : undefined}
+            className={tabClass(isExchangeTab)}
+          >
+            {t("hubTabExchange")}
+          </Link>
+        </nav>
+      )}
 
-      <section aria-labelledby="trade-my-trades-heading">
-        <h2
-          id="trade-my-trades-heading"
-          className="mb-4 text-xl font-semibold text-white"
-        >
-          {t("myTradesTitle")}
-        </h2>
-        {/* Server-rendered first page; other tabs/pages are fetched by the
-            client component, exactly as on the former /trade/mine page. */}
-        <MyTrades key={myTradesKey} initialOpen={initialOpen} />
-      </section>
+      {isExchangeTab ? (
+        <section aria-labelledby="trade-exchange-heading">
+          <h2 id="trade-exchange-heading" className="mb-4 text-xl font-semibold text-white">
+            {t("hubExchangeTitle")}
+          </h2>
+          {exchangeStreamers.length === 0 ? (
+            <p className="rounded-xl bg-gray-800 p-6 text-center text-gray-300">
+              {t("hubExchangeEmpty")}
+            </p>
+          ) : (
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {exchangeStreamers.map((streamer) => (
+                <li key={streamer.id}>
+                  <Link
+                    href={`/collection/${streamer.id}/exchange`}
+                    className="flex items-center gap-3 rounded-xl bg-gray-800 p-4 transition-colors hover:bg-gray-700"
+                  >
+                    {streamer.twitchProfileImageUrl && (
+                      // unoptimized: Twitch CDN image (same as the board header).
+                      <Image
+                        src={streamer.twitchProfileImageUrl}
+                        alt=""
+                        width={40}
+                        height={40}
+                        className="h-10 w-10 shrink-0 rounded-full"
+                        unoptimized
+                      />
+                    )}
+                    <span className="min-w-0 break-words font-semibold text-white">
+                      {streamer.twitchDisplayName}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : (
+        <>
+          {/*
+           * #2080: the create form's post-success destination. Rendered above "my
+           * trades", where the viewer looks for the listing they just created.
+           *
+           * The component is intentionally not keyed: a router.refresh() (e.g.
+           * after a mutation in MyTrades) re-renders this server page, but by then
+           * the component's replaceState has already removed `listed` from the
+           * URL, so the next render omits the notice. A one-shot confirmation
+           * disappearing on refresh is acceptable; showing it again is not.
+           */}
+          {listed && <TradeListedNotice kind={listed} />}
 
-      {/* #2079: below "my trades", one section per owned collection that has
-          at least one open offer/auction. The server already applied the
-          sort and the first-five ranking. */}
-      <section aria-labelledby="trade-collections-heading" className="mt-10">
-        <h2
-          id="trade-collections-heading"
-          className="mb-4 text-xl font-semibold text-white"
-        >
-          {t("collectionsTitle")}
-        </h2>
-        <TradeCollections
-          key={sort}
-          initialCollections={initialCollections}
-          sort={sort}
-        />
-      </section>
+          <section aria-labelledby="trade-my-trades-heading">
+            <h2
+              id="trade-my-trades-heading"
+              className="mb-4 text-xl font-semibold text-white"
+            >
+              {t("myTradesTitle")}
+            </h2>
+            {/* Server-rendered first page; other tabs/pages are fetched by the
+                client component, exactly as on the former /trade/mine page. */}
+            <MyTrades key={myTradesKey} initialOpen={initialOpen} />
+          </section>
+
+          {/* #2079: below "my trades", one section per owned collection that has
+              at least one open offer/auction. The server already applied the
+              sort and the first-five ranking. */}
+          <section aria-labelledby="trade-collections-heading" className="mt-10">
+            <h2
+              id="trade-collections-heading"
+              className="mb-4 text-xl font-semibold text-white"
+            >
+              {t("collectionsTitle")}
+            </h2>
+            <TradeCollections
+              key={sort}
+              initialCollections={initialCollections}
+              sort={sort}
+            />
+          </section>
+        </>
+      )}
     </>
   );
 }

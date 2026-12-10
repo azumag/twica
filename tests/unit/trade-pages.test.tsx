@@ -8,6 +8,8 @@ import { cleanup, render, screen, within } from "@testing-library/react";
  */
 const mocks = vi.hoisted(() => ({
   tradeUiVisible: true,
+  exchangeUiVisible: true,
+  listViewerExchangeShopStreamers: vi.fn(),
   getSession: vi.fn(),
   getTradeBoardStreamer: vi.fn(),
   listWantableCards: vi.fn(),
@@ -29,6 +31,15 @@ vi.mock("@/lib/constants", async (importOriginal) => ({
   get CARD_TRADE_UI_VISIBLE() {
     return mocks.tradeUiVisible;
   },
+  get CARD_EXCHANGE_UI_VISIBLE() {
+    return mocks.exchangeUiVisible;
+  },
+}));
+// The exchange tab's query has its own suite
+// (card-exchange-hub-streamers.test.ts); the hub only needs to prove when it
+// runs and how its rows are rendered.
+vi.mock("@/lib/card-exchange/entry", () => ({
+  listViewerExchangeShopStreamers: mocks.listViewerExchangeShopStreamers,
 }));
 vi.mock("@/lib/session", () => ({
   getSession: mocks.getSession,
@@ -190,7 +201,9 @@ const params = Promise.resolve({ streamerId: STREAMER_ID });
 
 beforeEach(() => {
   mocks.tradeUiVisible = true;
+  mocks.exchangeUiVisible = true;
   vi.clearAllMocks();
+  mocks.listViewerExchangeShopStreamers.mockResolvedValue([]);
   mocks.getTradeBoardStreamer.mockResolvedValue(boardStreamer());
   mocks.listWantableCards.mockResolvedValue([
     {
@@ -737,6 +750,84 @@ describe("/trade hub page (#2078)", () => {
     render(await TradeHubPage({ searchParams: Promise.resolve({}) }));
     expect(props("my-trades")).toEqual({ initialOpen: null });
     expect(mocks.loggerWarn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("/trade hub exchange shop tab", () => {
+  const exchangeQuery = () => ({ searchParams: Promise.resolve({ tab: "exchange" }) });
+
+  it("shows both tabs with the trade tab current, without running the exchange query", async () => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    render(await TradeHubPage({ searchParams: Promise.resolve({}) }));
+
+    const trade = screen.getByRole("link", { name: "hubTabTrade" });
+    const exchange = screen.getByRole("link", { name: "hubTabExchange" });
+    expect(trade).toHaveAttribute("href", "/trade");
+    expect(trade).toHaveAttribute("aria-current", "page");
+    expect(exchange).toHaveAttribute("href", "/trade?tab=exchange");
+    expect(exchange).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("my-trades")).toBeInTheDocument();
+    expect(screen.getByTestId("trade-collections")).toBeInTheDocument();
+    expect(mocks.listViewerExchangeShopStreamers).not.toHaveBeenCalled();
+  });
+
+  it("?tab=exchange links each streamer to its exchange shop instead of the trade lists", async () => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    mocks.listViewerExchangeShopStreamers.mockResolvedValue([
+      { id: STREAMER_ID, twitchDisplayName: "Chan", twitchProfileImageUrl: null },
+      { id: "s-2", twitchDisplayName: "Other", twitchProfileImageUrl: null },
+    ]);
+    render(await TradeHubPage(exchangeQuery()));
+
+    expect(mocks.listViewerExchangeShopStreamers).toHaveBeenCalledWith("viewer-1");
+    expect(screen.getByRole("link", { name: "Chan" })).toHaveAttribute(
+      "href",
+      `/collection/${STREAMER_ID}/exchange`,
+    );
+    expect(screen.getByRole("link", { name: "Other" })).toHaveAttribute(
+      "href",
+      "/collection/s-2/exchange",
+    );
+    expect(screen.getByRole("link", { name: "hubTabExchange" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "hubTabTrade" })).not.toHaveAttribute("aria-current");
+    expect(screen.queryByText("hubExchangeEmpty")).toBeNull();
+    // The trade tab's panels are neither rendered nor loaded.
+    expect(screen.queryByTestId("my-trades")).toBeNull();
+    expect(screen.queryByTestId("trade-collections")).toBeNull();
+    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+  });
+
+  it("explains the empty state when no owned collection has an exchange shop", async () => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    render(await TradeHubPage(exchangeQuery()));
+    expect(screen.getByText("hubExchangeEmpty")).toBeInTheDocument();
+  });
+
+  it("redirects anonymous visitors before querying", async () => {
+    mocks.getSession.mockResolvedValue(null);
+    await expect(TradeHubPage(exchangeQuery())).rejects.toThrow("REDIRECT:");
+    expect(mocks.listViewerExchangeShopStreamers).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["unknown", { tab: "auction" }],
+    ["repeated", { tab: ["exchange", "exchange"] }],
+  ])("falls back to the trade tab for a %s ?tab value", async (_name, query) => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    render(await TradeHubPage({ searchParams: Promise.resolve(query) }));
+    expect(screen.getByTestId("my-trades")).toBeInTheDocument();
+    expect(mocks.listViewerExchangeShopStreamers).not.toHaveBeenCalled();
+  });
+
+  it("has no tabs and ignores ?tab=exchange while the exchange UI is hidden", async () => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    mocks.exchangeUiVisible = false;
+    render(await TradeHubPage(exchangeQuery()));
+
+    expect(screen.queryByRole("link", { name: "hubTabExchange" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "hubTabTrade" })).toBeNull();
+    expect(screen.getByTestId("my-trades")).toBeInTheDocument();
+    expect(mocks.listViewerExchangeShopStreamers).not.toHaveBeenCalled();
   });
 });
 
