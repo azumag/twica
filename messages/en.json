@@ -36,6 +36,7 @@
     "stats": "Stats",
     "collection": "My Collection",
     "trade": "Trade",
+    "features": "Features",
     "announcements": "Announcements",
     "inquiries": "Inquiries",
     "menu": "Menu",
@@ -746,6 +747,11 @@
   },
   "trade": {
     "hubTitle": "Trade",
+    "hubTabsLabel": "Switch between trade and exchange shop",
+    "hubTabTrade": "Trade",
+    "hubTabExchange": "Exchange shop",
+    "hubExchangeTitle": "Streamers with an exchange shop",
+    "hubExchangeEmpty": "No exchange shops are available yet. When a streamer whose cards you own sets one up, it will appear here.",
     "hubCreateButton": "Create offer",
     "collectionTradeButton": "Trade",
     "backToCollection": "Back to collection",
@@ -807,7 +813,7 @@
     "confirmModalTitle": "Complete this trade?",
     "confirmModalGiveLabel": "You give",
     "confirmModalReceiveLabel": "You get",
-    "confirmModalWarning": "{count, plural, one {Your oldest copy of the card will be given.} other {Your # oldest copies of the card will be given.}} Trades cannot be undone.",
+    "confirmModalWarning": "{count, plural, one {Your oldest copy of the card will be given.} other {Your # oldest copies of the card will be given.}} {receiveCount, plural, =1 {} other {You will receive # copies. }}Trades cannot be undone.",
     "confirmModalCancelButton": "Cancel",
     "confirmModalSubmitButton": "Trade",
     "confirmModalSubmitting": "Trading...",
@@ -843,7 +849,8 @@
     "errorTradeBidCardUnavailable": "This card cannot be used for a bid.",
     "errorTradeBidCardNotWantable": "The streamer does not allow using this card as payment in trades.",
     "errorTradeBidCardNotAllowedForOffered": "The streamer does not allow bidding this card on the listed card.",
-    "errorTradeNotEnoughCards": "You do not have enough free copies for this bid (listed or bid copies cannot be used).",
+    "errorTradeNotEnoughCards": "You do not have enough free copies (listed or bid copies cannot be used).",
+    "errorTradeAuctionQuantityMismatch": "This auction changed since it was displayed. Please reload.",
     "errorUnauthorized": "Login required. Please reload the page and log in again.",
     "errorRateLimited": "Too many requests. Please try again shortly.",
     "errorTradeQuantityMismatch": "The offer was listed for {stored, plural, one {# copy} other {# copies}} instead of the {requested, plural, one {# copy} other {# copies}} you chose. Please cancel it in My Trades.",
@@ -858,6 +865,11 @@
     "createStep1ListedBadge": "Listed",
     "quantityBadge": "×{count}",
     "createStep1ListedCount": "{count} listed",
+    "createStep1QuantityLabel": "Number of copies you give",
+    "createStep1QuantityDecrease": "Give one copy fewer",
+    "createStep1QuantityIncrease": "Give one copy more",
+    "createStep1QuantityMax": "Max",
+    "createStep1QuantityHint": "Up to {max, plural, one {# copy} other {# copies}}",
     "createStep1Empty": "You have no cards from this channel that can be traded.",
     "createStep2Title": "2. Choose the card you want",
     "createStep2QuantityLabel": "Number of copies you want",
@@ -870,8 +882,7 @@
     "createStep2UnrevealedNotice": "This streamer doesn't reveal cards you don't own, so you can only request cards you own.",
     "createStep2NumberOnlyNotice": "This collection doesn't reveal the names of cards you don't own, so you choose them by display number (#N).",
     "createConfirmTitle": "3. Confirm",
-    "createConfirmSummary": "Give {offeredCard} ⇄ want {wantedCard}",
-    "createConfirmSummaryMultiple": "Give {offeredCard} ⇄ want {wantedCard} ×{count}",
+    "createConfirmSummary": "Give {offeredCard}{offeredCount, plural, =1 {} other { ×#}} ⇄ want {wantedCard}{wantedCount, plural, =1 {} other { ×#}}",
     "createConfirmPending": "Choose the card to give and the card you want.",
     "createSubmitButton": "Create offer",
     "createSubmitting": "Creating...",
@@ -963,13 +974,13 @@
     "auctionSettleButton": "Trade with this bid",
     "auctionSettleSubmitting": "Completing...",
     "auctionSettleConfirmTitle": "Complete the auction with this bid?",
-    "auctionSettleConfirmWarning": "Your auctioned card is exchanged for the cards of this bid. All other bids are released. This trade cannot be undone.",
+    "auctionSettleConfirmWarning": "{count, plural, =1 {Your auctioned card is} other {Your # auctioned copies are}} exchanged for the cards of this bid. All other bids are released. This trade cannot be undone.",
     "auctionSettleConfirmButton": "Complete",
     "auctionSettleSuccess": "The auction has been completed",
     "auctionCancelButton": "Cancel auction",
     "auctionCancelSubmitting": "Cancelling...",
     "auctionCancelConfirmTitle": "Cancel this auction?",
-    "auctionCancelConfirmWarning": "Your card is returned to you and the auction is removed from the list.",
+    "auctionCancelConfirmWarning": "{count, plural, =1 {Your card is} other {Your # copies are}} returned to you and the auction is removed from the list.",
     "auctionCancelConfirmButton": "Cancel auction",
     "auctionCancelSuccess": "The auction has been cancelled",
     "auctionCancelHasBidsHelp": "An auction with bids cannot be cancelled. Pick a bid after the deadline.",
@@ -1012,7 +1023,7 @@
     "createAuctionDuration3d": "3 days",
     "createAuctionDuration7d": "7 days",
     "createAuctionRulesNotice": "Pick one bid within 72 hours after the deadline. An auction with bids cannot be cancelled. If nobody bids by the deadline, the auction ends and your card is returned.",
-    "createAuctionConfirmSummary": "Auction {offeredCard} with a {duration} deadline",
+    "createAuctionConfirmSummary": "Auction {offeredCard}{count, plural, =1 {} other { ×#}} with a {duration} deadline",
     "createAuctionConfirmPending": "Choose the card and the deadline",
     "createAuctionSubmitButton": "Start auction",
     "myTradesTabAuction": "Auctions",
@@ -1042,6 +1053,145 @@
     "collectionSortNewest": "Newest",
     "collectionSortEndingSoon": "Closing soon",
     "collectionSortHelp": "Closing soon applies to auctions only."
+  },
+  "cardExchange": {
+    "settings": {
+      "title": "Exchange shop",
+      "description": "Let viewers trade cards they own for other cards at rates you decide.",
+      "notice": "Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards.",
+      "unavailable": "Exchange shop settings are not ready yet. Please reload in a moment.",
+      "rarityHeading": "Exchange by rarity",
+      "rarityHelp": "Viewers can offer any mix of cards of that rarity. Cards that can be received from the exchange shop are not included.",
+      "cardHeading": "Exchange by card (currency cards)",
+      "cardHelp": "Viewers offer one specific card. Only these rules accept cards that can be received from the exchange shop.",
+      "empty": "No rules yet.",
+      "noCards": "Create a card first.",
+      "enabled": "Enabled",
+      "inputRarity": "Rarity to give",
+      "inputCard": "Card to give",
+      "inputQuantity": "Number of cards to give",
+      "outputCard": "Card to receive",
+      "outputQuantity": "Number of cards to receive",
+      "selectRarity": "Select a rarity",
+      "selectCard": "Select a card",
+      "cardOption": "{name} ({rarity})",
+      "cardOptionInactive": "{name} ({rarity}, inactive)",
+      "deletedCard": "Deleted card",
+      "remove": "Remove",
+      "addRarityRule": "Add rarity rule",
+      "addCardRule": "Add card rule",
+      "limitReached": "You can have up to {max} rules in total",
+      "replacedNotice": "This change will create a new rule",
+      "invalidRow": "Please check this rule",
+      "incomplete": "Fill in every field before saving. Quantities must be whole numbers from 1 to {max}.",
+      "save": "Save exchange rules",
+      "saving": "Saving...",
+      "warnings": {
+        "unknownRarity": "This rarity is not in your list",
+        "inactiveOutput": "The received card is inactive. It does not appear in gacha and cannot be traded",
+        "limitedOutput": "{count} of the received card left. Exchanges stop when it runs out",
+        "rarityExcludedOutput": "This card cannot be given in rarity exchanges. It can only be used by card rules",
+        "usableInRule": "This card can be used in \"{input} ×{count} → {output}\"",
+        "rewardOutput": "The received card is a pack completion reward. This rule does not work"
+      },
+      "messages": {
+        "saved": "Exchange rules saved"
+      },
+      "errors": {
+        "saveFailed": "Failed to save exchange rules",
+        "unavailable": "The exchange shop database update is not finished yet. Please try again in a moment.",
+        "cycle": "Rules that form a loop, such as A → B → A, cannot be saved",
+        "duplicate": "Another rule has the same input and received card",
+        "selfLoop": "The card to give and the card to receive must be different",
+        "unknownRarity": "You cannot select a rarity that is not in your list",
+        "rewardOutput": "A pack completion reward card cannot be received through an exchange",
+        "stale": "A rule or card was changed elsewhere. Please reload the page",
+        "conflict": "Saving collided with another change. Please save again"
+      }
+    },
+    "shop": {
+      "entryButton": "Exchange shop",
+      "title": "{streamerName}'s exchange shop",
+      "description": "Trade in your cards for other cards at the rates set by the streamer. Exchanges cannot be undone.",
+      "backToCollection": "← Back to collection",
+      "tabs": {
+        "label": "Exchange shop views",
+        "exchange": "Exchange",
+        "history": "History"
+      },
+      "loading": "Loading...",
+      "loadFailed": "Could not load the exchange shop",
+      "retry": "Reload",
+      "preparing": "This streamer's exchange shop is not ready yet",
+      "rarityHeading": "Exchange by rarity",
+      "cardHeading": "Exchange a specific card",
+      "rarityAvailable": "{rarity}: {count} available to exchange",
+      "cardOwned": "Owned: {owned} ({available} available to exchange)",
+      "cardCounts": "Owned {owned}, {available} available",
+      "quantity": "×{count}",
+      "stockRemaining": "{count} left",
+      "soldOut": "Out of stock",
+      "notAccepting": "This exchange is not being accepted right now",
+      "choose": "Choose this exchange",
+      "close": "Close",
+      "noEligible": "You have no cards you can exchange",
+      "selectDuplicates": "Select all duplicates",
+      "selectAll": "Select all",
+      "clear": "Clear selection",
+      "increase": "Add one {name}",
+      "decrease": "Remove one {name}",
+      "selectedCount": "Selected copies of {name}",
+      "summary": "Selected {total} = sets: {sets} → You receive: {name} ×{received}",
+      "needMore": "Select {count} more for the next set",
+      "limit": "One exchange can give up to {items} cards and receive up to {outputs} cards",
+      "stockShort": "Not enough stock of the card you would receive ({count} left)",
+      "sets": "Sets",
+      "increaseSets": "Increase sets",
+      "decreaseSets": "Decrease sets",
+      "max": "Max",
+      "cardSummary": "{input} ×{inputCount} → {output} ×{outputCount}",
+      "exchange": "Exchange",
+      "result": "You received {name} ×{count}",
+      "viewNext": "See exchanges that use {name}"
+    },
+    "confirm": {
+      "title": "Confirm exchange",
+      "vanishingHeading": "Cards you will no longer have",
+      "vanishingNote": "They will no longer count toward your collection or pack completion",
+      "lockedOnlyHeading": "Cards where only listed or bid copies remain",
+      "lockedOnlyNote": "Only the copies used in listings or bids remain (you lose them if those trades complete)",
+      "giveHeading": "You give",
+      "receiveHeading": "You receive",
+      "item": "{name} ×{count}",
+      "irreversible": "This exchange cannot be undone",
+      "cancel": "Cancel",
+      "submit": "Exchange",
+      "submitting": "Exchanging..."
+    },
+    "history": {
+      "loading": "Loading...",
+      "empty": "You have not made any exchanges yet",
+      "loadFailed": "Could not load your exchange history",
+      "retry": "Reload",
+      "more": "Load more",
+      "received": "Received",
+      "gave": "Given",
+      "item": "{name} ×{count}"
+    },
+    "errors": {
+      "notAccepting": "This exchange is not being accepted right now",
+      "ruleChanged": "The exchange rate has changed. Please check the details",
+      "invalidQuantity": "Please check the quantities",
+      "invalidSelection": "Your selection includes a card that cannot be exchanged",
+      "inputUnavailable": "This card cannot be exchanged right now",
+      "notEnoughCopies": "You do not have enough copies available to exchange",
+      "soldOut": "Not enough stock of the card you would receive ({count} left)",
+      "busy": "The server is busy. Please try again",
+      "rateLimited": "Too many requests. Please wait a moment and try again",
+      "unauthorized": "Your login has expired. Please log in again",
+      "unavailable": "The exchange shop is not ready yet. Please try again later",
+      "unknown": "We could not confirm the result. Sending it again will not exchange twice"
+    }
   },
   "channelPointSettings": {
     "title": "Card Redemption Settings",
@@ -1147,7 +1297,38 @@
       "raidStatusEnabled": "Raid gacha window enabled for 30 minutes",
       "raidStatusDisabled": "Raid gacha window disabled",
       "raidStatusFailed": "Failed to update raid gacha settings",
-      "addSuccessPackPending": "Additional redemption added (part of the pack assignment is pending deployment)"
+      "addSuccessPackPending": "Additional redemption added (part of the pack assignment is pending deployment)",
+      "guarantee": {
+        "title": "Guaranteed rarity slots (optional)",
+        "description": "The last few draws of a multi-draw always come from the rarities you choose.",
+        "countLabel": "Guaranteed cards",
+        "countAria": "Guaranteed cards ({variant}; 0 = none)",
+        "countHint": "0 = no guarantee (up to the draw count)",
+        "raritiesLabel": "Target rarities",
+        "raritiesAria": "Target rarities for the guaranteed slots ({variant})",
+        "presetsLabel": "Quick select",
+        "preset": {
+          "rareUp": "Rare or higher",
+          "epicUp": "Epic or higher",
+          "legendaryOnly": "Legendary"
+        },
+        "rarity": {
+          "common": "Common",
+          "rare": "Rare",
+          "epic": "Epic",
+          "legendary": "Legendary"
+        },
+        "removedRarity": "{name} (deleted)",
+        "needRarity": "Choose at least one target rarity when setting a guaranteed count.",
+        "noCardsWarning": "The selected pack has no active cards of the target rarities. The guaranteed slots will fall back to a normal draw.",
+        "zeroWeightWarning": "With automatic rarity weights, the target rarities have a 0% chance. The guaranteed slots will fall back to a normal draw.",
+        "badge": "{rarities} x{count} guaranteed",
+        "badgeRemoved": "Deleted guaranteed rarities: {names}",
+        "variant": {
+          "add": "add form",
+          "edit": "editing"
+        }
+      }
     },
     "collections": {
       "mainLabel": "Card pack for redemption",
@@ -1434,6 +1615,317 @@
       "tip4": "Make sure EventSub status shows \"Connected\" before starting your stream.",
       "tip5": "If you see \"Channel Points are not currently available on Twitch for this channel\", confirm that monetization onboarding and Channel Points are set up in your Twitch Creator Dashboard, then try \"Recheck\".",
       "tip6": "If streamer menu items do not appear after you enable streamer features, log out and log back in to refresh your session."
+    },
+    "exchange": {
+      "title": "Exchange shop",
+      "intro": "In the exchange shop you can trade in your cards for other cards at the rates set by the streamer. If a streamer has set one up, you can open it from that streamer's page in your collection.",
+      "point1": "Unlike trading, you do not need a partner. The exchange completes immediately when you meet the requirements.",
+      "point2": "The streamer decides the rate: how many of which cards you give, and what you get.",
+      "point3": "Exchanges cannot be undone. The cards you give are removed from your collection.",
+      "point4": "You can even give your last copy of a card. Copies used in listings or bids cannot be exchanged. Check the confirmation screen for cards you will no longer have.",
+      "point6": "If the card you receive has an issuance limit, you can no longer exchange for it once it runs out.",
+      "point7": "Cards that can be received from the exchange shop cannot be given in rarity exchanges. If a rule asks for that specific card, you can give it there.",
+      "point8": "Streamers set up exchange rules in User Settings → \"Streamer settings\" → \"Exchange shop\".",
+      "exampleTitle": "Example: a two-step exchange with a currency card",
+      "example1": "Exchange one duplicate common card for one \"Coin\" card.",
+      "example2": "Exchange 10 \"Coin\" cards for one limited card.",
+      "exampleNote": "Each step is a separate exchange. What you can exchange depends on the streamer's settings."
+    },
+    "featuresLink": {
+      "title": "TwiCa Features",
+      "description": "Look up how card packs, guaranteed rarity slots, custom rarities, issue limits, album view, trading and more work, and where to set them.",
+      "cta": "Open the feature list"
+    }
+  },
+  "featuresPage": {
+    "title": "TwiCa Features",
+    "usagesLink": "Use Cases",
+    "lead": "A reference of TwiCa features. Each one is summarized with an overview, where to set it, and its rules and caveats. Step-by-step instructions are in the usage guide.",
+    "guideLink": "New to TwiCa? Start with the usage guide",
+    "tocAria": "Table of contents by category",
+    "overviewLink": "All categories",
+    "pagerAria": "Previous and next category",
+    "prevSection": "← {title}",
+    "nextSection": "{title} →",
+    "plan": {
+      "support": "Supporter feature"
+    },
+    "cssPreview": {
+      "before": "Before",
+      "after": "After",
+      "note": "This is only an illustration. To see the real result, check it in OBS with “OBS DEMO”."
+    },
+    "labels": {
+      "where": "Where to set it",
+      "notes": "Rules and notes"
+    },
+    "sections": {
+      "cards": {
+        "title": "Card Management and Rarities",
+        "summary": "Use Card Management in the dashboard to manage the cards that appear in the gacha, their rarities, drop rates and issue limits.",
+        "items": {
+          "register": {
+            "title": "Registering cards",
+            "description": "Create a card from an image (file or URL), a name, a description and a rarity. You can also create cards in bulk from your Twitch emotes.",
+            "where": "Card Management → “Add New Card” and “Import from Emotes”",
+            "notes": "Supported formats are JPEG, PNG, GIF and WebP. Emote import works <b>when you are a Twitch Affiliate or Partner with emotes set up</b>. Each card can be switched between Active and Paused; paused cards <b>are not drawn and are left out of probability calculations</b>."
+          },
+          "display": {
+            "title": "Image display and card numbers",
+            "description": "Crop an image to a square or a portrait, or keep the whole image with a margin around it. Margin colors are black, white, gray and transparent (PNG). Animated GIFs <b>are not cropped and are stored as the original file</b>. A card number is assigned automatically when left blank, and “Edit Numbers” changes many at once.",
+            "where": "Card Management → “Add New Card” or editing a card, and “Edit Numbers”",
+            "notes": "For square cards the overlay can show the name and description on the card frame (you choose whether to show them in the overlay settings); portrait images are shown as they are. <b>The maximum image width and file size depend on your support benefits</b>. GIFs are not recompressed, so the per-file limit applies to them directly. An image set by URL is not cropped and is used as it is."
+          },
+          "dropRate": {
+            "title": "Drop rates",
+            "description": "Drop rates can be set in two ways. Automatic (the default) sets a total drop rate for each rarity and shares it among that rarity’s cards by their “Drop Rate within Rarity” weights. Manual sets a weight for each card directly.",
+            "where": "Card Management → “Drop Rate Settings” (“By Rarity” and “Per Card”) and “Batch Drop Rate”",
+            "notes": "<b>Paused cards and sold-out cards leave the draw pool</b>, and their share is redistributed proportionally among the remaining cards. In automatic mode the final rates are recalculated whenever cards are added or removed, while each card keeps its own weight. In manual mode the per-rarity calculation is not applied."
+          },
+          "customRarity": {
+            "title": "Custom rarities",
+            "description": "Add your own rarities on top of Common, Rare, Epic and Legendary. You can set a text color, a gradient and a glow (color and opacity), and check the look in a preview.",
+            "where": "Card Management → “Custom Rarities”",
+            "notes": "You can add <b>up to {maxCustomRarities} custom rarities</b>, with names of up to {maxRarityNameLength} characters. The four default rarities are always available and <b>cannot be deleted</b>. Deleting a custom rarity does not change the rarity of existing cards; it only removes it from the choices when creating cards. Custom rarities can also be used as targets of guaranteed rarity slots."
+          },
+          "issuanceLimit": {
+            "title": "Issue limits (first-come cards)",
+            "description": "Set an “Issue Limit” on a card to make it available first-come, first-served. Leave it blank for unlimited, or set 1 to make the card completely unique.",
+            "where": "Card Management → “Issue Limit” when creating or editing a card",
+            "notes": "The limit can be <b>up to {maxIssuance, number}</b> and is judged against the current number of holders (a slot opens up when a card is deleted or traded away). The list shows issued / limit together with “Low stock” and “Sold out”. A sold-out card leaves the draw pool and its share is redistributed to the other cards. If no card is left to draw, <b>the draw does not go through</b>."
+          }
+        }
+      },
+      "packs": {
+        "title": "Card Packs",
+        "summary": "Group cards into packs and narrow down what each redemption draws from.",
+        "items": {
+          "overview": {
+            "title": "How packs work",
+            "description": "Choose a “Card Pack” for each card, and only cards with the same pack name become the draw pool of a given redemption. Cards without a pack belong to the “Default” pack (unclassified), and the Default pack can be renamed.",
+            "where": "Card Management → “Pack Management” (register and rename), and “Card Pack” when creating or editing a card",
+            "notes": "You can pre-register up to {maxCardPacks} pack names, each up to {maxPackNameLength} characters. <b>Only names registered in Pack Management appear as choices</b>. Names starting with two underscores <b>are reserved and cannot be used</b>. Deleting a pack does not change existing links from cards and redemptions; it only removes the name from new choices."
+          },
+          "assignment": {
+            "title": "Assigning packs to redemptions",
+            "description": "For each redemption, choose to draw from all cards, a single pack, or several packs. With several packs, the draw uses the union of the chosen packs. This can be set for the main redemption and for each additional redemption.",
+            "where": "Stream Settings → “Redemption”: the card pack choice under “Main Redemption” and “Additional Redemption Settings”",
+            "notes": "The Default pack (unclassified cards only) can be chosen too. <b>Linking a pack that has no drawable card causes an error when you save</b>. If a pack is removed from Pack Management, its existing link is kept."
+          },
+          "weights": {
+            "title": "Per-pack drop distribution",
+            "description": "In automatic mode, choose whether the rarity distribution is shared by every pack or set per pack. With per-pack distribution you set a rarity distribution for each pack, and packs without one inherit the shared distribution (use “Revert to inherited” to undo).",
+            "where": "Card Management → “Drop Rate Settings” → “By Rarity” → “Distribution scope” (“One shared distribution” or “Per-pack distribution”)",
+            "notes": "A redemption limited to one pack recalculates probabilities among the cards in that pack only. <b>A redemption with several packs ignores the per-pack settings</b> and applies the shared distribution to the union pool. Per-pack distribution is a feature for when you use several packs."
+          },
+          "completion": {
+            "title": "Pack completion rewards",
+            "description": "Automatically grant a reward card when a viewer collects every card in a pack. Only a card that is not drawn from the gacha (a paused card) can be the reward.",
+            "where": "Card Management → “Pack Management” → “Choose a reward card” for the pack → “Set reward” (use “Remove” to undo)",
+            "notes": "The reward card does not count toward completion, and <b>it cannot be resumed while it is set as a reward</b>. Viewers who have already completed the pack receive it the next time they open their collection, and <b>a grant cannot be revoked</b>. Changing or removing the reward leaves already-received cards in place and does not grant again for the same pack. The notice shown on receipt is fixed text, and there is no message setting."
+          },
+          "planBoundary": {
+            "title": "When a support benefit ends",
+            "description": "Using any pack other than the Default pack requires registering a new pack name, so card packs as a whole are treated as a supporter feature. A benefit is needed <b>only to register new pack names</b>.",
+            "where": "Card Management → “Pack Management”, and User Settings → “Support Benefits”",
+            "notes": "Assigning existing packs to cards or redemptions, deleting packs and renaming existing packs work without any benefit. Even if a support code or Twitch subscription lapses, you can keep using registered packs and existing links."
+          }
+        }
+      },
+      "gacha": {
+        "title": "Gacha and Redemption Settings",
+        "summary": "Use “Redemption” in Stream Settings to set up channel point redemptions and how the gacha behaves.",
+        "items": {
+          "rewards": {
+            "title": "Main and additional redemptions",
+            "description": "Besides the main redemption, you can register additional redemptions so that several channel point redemptions run the same gacha. Choose an existing redemption or create one with “Create TwiCa Redemption”. Each additional redemption has its own card pack and its own number of cards per redemption.",
+            "where": "Stream Settings → “Redemption”: “Main Redemption” and “Additional Redemption Settings”",
+            "notes": "Before you go live, <b>check that the connection status (EventSub) says “Connected”</b>. Even if you are not a Twitch Affiliate or Partner, you can enable streamer features from “Channel Points / Streamer Features” in User Settings as long as channel points are available on Twitch. <b>The same redemption cannot be registered as both main and additional</b>."
+          },
+          "multi": {
+            "title": "Multi-draw gacha",
+            "description": "Set “Cards per redemption” on an additional redemption to draw several cards in a row from one redemption.",
+            "where": "Stream Settings → “Redemption” → “Additional Redemption Settings” (change it later with “Edit pack/draws”)",
+            "notes": "You can choose from <b>1 to {maxDrawCount} draws</b>. <b>The main redemption always draws a single card</b>."
+          },
+          "guarantee": {
+            "title": "Guaranteed rarity slots",
+            "description": "Guarantee that the last few draws of a multi-draw come from the rarities you choose (for example, the final draw from Epic or higher). Set “Guaranteed cards” and “Target rarities”, or use the quick select buttons “Rare or higher”, “Epic or higher” and “Legendary”. Custom rarities can be targets as well.",
+            "where": "Stream Settings → “Redemption” → “Additional Redemption Settings” → “Guaranteed rarity slots (optional)”",
+            "notes": "The number of guaranteed cards ranges from 0 (no guarantee) up to the number of draws, with a maximum of {maxGuaranteed}. When you set a number, <b>choose at least one target rarity</b>. <b>Guaranteed slots exist only for multi-draws of additional redemptions</b> (not for single draws, the main redemption or raid gacha). If the pack has no card of the target rarity, its drop rate is 0%, or the cards are sold out, only that slot falls back to the normal draw (the settings screen also shows a warning when there is no card or the rate is 0%)."
+          },
+          "raid": {
+            "title": "Raid gacha",
+            "description": "When you receive a raid, automatically gift gacha draws to the raiding streamer. You choose how many cards to gift; <b>0 turns it off</b>.",
+            "where": "Stream Settings → “Redemption” → “Additional Redemption Settings” → “Raid gacha”",
+            "notes": "The number ranges from 0 to {maxDrawCount} cards. <b>Raid notifications (EventSub) must be registered</b>, which you can check in the “Raid auto-enable” status; if it is not registered, register again with “Save & Register EventSub”. <b>Raid gacha does not narrow down by pack and draws from all cards</b>."
+          }
+        }
+      },
+      "stream": {
+        "title": "Stream Effects and Chat Alerts",
+        "summary": "Set up the OBS overlay, sound effects and Twitch chat alerts in Stream Settings.",
+        "items": {
+          "overlay": {
+            "title": "OBS overlay",
+            "description": "Add the URL as a browser source in OBS and gacha results appear on the overlay in real time. You can adjust image-only display, effects per rarity (sparkles, confetti, fireworks and more), how long a card stays on screen and the extra information for portrait images (name, rarity, description, user name), and check it in a preview.",
+            "where": "Stream Settings → “Overlay”",
+            "notes": "“Preview DEMO” <b>appears only inside the frame of the admin screen</b>. “OBS DEMO” <b>also appears on the overlay set up in OBS</b>, so use it as a connection test. Display settings are saved automatically in this browser and are reflected in the generated URL."
+          },
+          "customCss": {
+            "title": "Customize the card display with OBS custom CSS (a power-user trick)",
+            "description": "Write CSS in the custom CSS field of the OBS browser source to add looks that TwiCa has no setting for (your own outer frame, a glowing shadow, color tweaks and so on) to the cards on the overlay. There is no item for this in TwiCa’s settings screens, and <b>it does not affect what viewers see</b>.",
+            "where": "OBS → the properties of the overlay browser source → the custom CSS field (nothing to set on the TwiCa side)",
+            "notes": "The whole card display carries a data-overlay-card attribute, so start your selectors from it. Tailwind class names and the inner structure of the card can change in future updates. TwiCa itself uses transform for the show and hide animation, so <b>setting transform overrides the standard animation</b>; use filter or pseudo-elements if you want to keep it. Image-only display and portrait images have a different inner structure from the normal card, so after changing the CSS, check the normal card, the image-only display and the display for when an image fails to load with “OBS DEMO”. <b>Keep what OBS puts there by default</b> (such as the rule that makes the background transparent) and add your CSS below it.",
+            "samples": {
+              "border": "Add your own frame outside the card (it uses a pseudo-element, so the card’s inner frame is left alone)",
+              "filter": "Give the whole card a glowing shadow (it is a filter, so the standard animation stays)",
+              "fallback": "Change the border of the placeholder shown when an image fails to load",
+              "transparent": "Make the background transparent again when other CSS has made it opaque"
+            }
+          },
+          "sound": {
+            "title": "Sound effects (basic)",
+            "description": "Play a sound effect during the gacha animation. The basic setup registers one sound effect that plays for every gacha.",
+            "where": "Stream Settings → “Sound”",
+            "notes": "Supported formats are {soundFormats}, with <b>a maximum of {soundMaxMb}MB per file</b>. A sound effect can be switched on and off. Playing different sounds by rarity or by redemption is the advanced setting, a supporter feature (next item)."
+          },
+          "soundAdvanced": {
+            "title": "Advanced sound settings",
+            "description": "Register several sound rules and choose when each plays: all gacha draws, by rarity or by channel point redemption. You upload a sound for each rule.",
+            "where": "Stream Settings → “Sound” → “Playback condition”",
+            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. You can register up to {maxSoundRules} rules. Without a benefit you can register one sound for “All gacha draws”."
+          },
+          "chat": {
+            "title": "Twitch chat alerts",
+            "description": "Post gacha results to Twitch chat automatically. You can set one template for single draws and another for multi-draws, and insert values such as the user name, card name, rarity, owned count and progress in the pack. Multi-draw templates can also use the number of draws, counts per rarity, the list of card names and newly obtained cards.",
+            "where": "Stream Settings → “Chat alert”",
+            "notes": "You need to <b>re-authorize additional permissions on your Twitch account</b> to use it. Twitch chat has no line breaks, so a message with line breaks is sent on one line, and anything over the character limit is cut off. “Chat Demo” previews what will be sent (<b>nothing is actually sent in the demo</b>). Connecting another Twitch account under “Sender Account” sends alerts from that account; otherwise they are sent from the streamer account."
+          }
+        }
+      },
+      "collection": {
+        "title": "Collections, Visibility, History and Stats",
+        "summary": "Features for how viewers’ collections look, and for gacha history and statistics.",
+        "items": {
+          "album": {
+            "title": "Grid view and album view",
+            "description": "A viewer’s collection page can switch between a grid view and an album view. The album view lays out N×N cards per page, as images only, for each card pack.",
+            "where": "User Settings → “Streamer settings” → “Album view”",
+            "notes": "N ranges from {albumMin} to {albumMax}. The setting for “All packs” is the default ({albumDefault}×{albumDefault} if it is not set), and each pack can override it. You can also choose the initial view when the page opens (grid or album). Viewers can change the layout while viewing."
+          },
+          "unowned": {
+            "title": "Visibility of unowned cards",
+            "description": "Choose whether viewers see unowned cards laid out in their collection. When they are shown, you can make the name, image and description public or hidden one by one.",
+            "where": "User Settings → “Streamer settings” → “Collection visibility”",
+            "notes": "<b>This is off by default</b>, so viewers see only the cards they own. Hiding the name replaces it with a display number (#N), and hiding the image or description replaces it with a placeholder. Turning off the display of unowned cards also hides their name, image and description. The description is shown only on the collection screen, not in trades. In trades, cards can be chosen by display number even when name, image and description are all hidden, but <b>unowned cards cannot be traded when unowned cards are not shown</b>."
+          },
+          "live": {
+            "title": "Live directory and ranking listing",
+            "description": "Choose whether your channel is listed on the live page (/live) when you start streaming, and whether the ranking shows your channel name, image and link. <b>Both are off by default</b>.",
+            "where": "Stream Settings → “Live directory”",
+            "notes": "Even with the ranking display off, your figures are <b>listed as an anonymous channel</b> when they rank high enough."
+          },
+          "history": {
+            "title": "Gacha history",
+            "description": "Viewers can check their own gacha history. Streamers can check the history of the whole channel and of each user, and filter it by user name, rarity, card name and period.",
+            "where": "Dashboard → “Gacha History” (“Channel History”, “My History”, “User History”)",
+            "notes": "In User History you can see which cards that user owns and which unique cards are missing."
+          },
+          "stats": {
+            "title": "Drop statistics (streamers)",
+            "description": "See the configured and actual drop rate of each card, draw counts, the users who drew and who own each card, and a channel point usage ranking.",
+            "where": "Dashboard → “Stats” (the period tabs, plus “Channel Points”, “By Card” and “Compare Channels”)",
+            "notes": "“Compare Channels” is updated hourly and does not show channel names. While there are too few channels to compare, no rank is shown. The channel point usage ranking <b>counts only redemptions made after recording of point amounts began</b>."
+          }
+        }
+      },
+      "exchange": {
+        "title": "Exchange Shop",
+        "summary": "A feature that lets viewers exchange their cards for other cards at rates the streamer sets.",
+        "items": {
+          "overview": {
+            "title": "Exchange shop overview",
+            "description": "Viewers can exchange cards they own for other cards at rates the streamer decides. Unlike trading, no partner is needed: the exchange completes immediately when the requirements are met.",
+            "where": "Dashboard → “My Collection” → the “Exchange shop” button on each channel’s collection page",
+            "notes": "<b>Exchanges cannot be undone</b>. You can even give your last copy of a card, so check “Cards you will no longer have” on the confirmation screen. Copies used in listings or bids cannot be exchanged. The “Exchange shop” button appears when the streamer has an enabled exchange rule. Past exchanges are listed under “History”."
+          },
+          "settings": {
+            "title": "Setting exchange rules",
+            "description": "A streamer sets exchange rules: how many of which cards to give, and which card comes back in what quantity. “Exchange by rarity” accepts any mix of cards of one rarity, and “Exchange by card (currency cards)” asks for one specific card. Combined, they make a two-step exchange: cards become a currency card first, and the currency card is then exchanged for a limited card.",
+            "where": "User Settings → “Streamer settings” → “Exchange shop”",
+            "notes": "You can have <b>up to {maxExchangeRules} rules in total</b>, and each side of a rule can be up to {maxExchangeQuantity} cards. One exchange can give up to {maxExchangeItems} cards and receive up to {maxExchangeOutputs} cards. Rules that form a loop cannot be saved. An inactive card can be set as the card to receive (it does not appear in gacha and cannot be traded). <b>Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards</b>."
+          },
+          "restrictions": {
+            "title": "Exchange restrictions and stock",
+            "description": "Cards that can be received from the exchange shop are restricted as cards to give. When the card to receive has an issue limit, the copies that can still be issued are the shop’s stock.",
+            "where": "Card Management → “Issue Limit” when creating or editing a card / User Settings → “Streamer settings” → “Exchange shop”",
+            "notes": "When the card to receive has an issue limit, <b>the exchange stops once the stock runs out</b>. Cards that can be received from the exchange shop cannot be given under “Exchange by rarity”; only “Exchange by card (currency cards)” rules accept them. A pack completion reward card cannot be set as the card to receive."
+          }
+        }
+      },
+      "trade": {
+        "title": "Card Trading",
+        "summary": "A feature that lets viewers exchange cards with each other. The illustrated guide has the detailed steps and rules.",
+        "link": "Open the illustrated guide to card trading",
+        "items": {
+          "overview": {
+            "title": "Trading overview",
+            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card and another viewer accepts, and auctions, where the seller picks from the bids. Trades can happen within one channel, or across channels with cards from another channel.",
+            "where": "Dashboard → “Trade”, and the “Trade” button on each channel’s collection page",
+            "notes": "Steps, limits such as the number of listings, and what to do when something does not work are explained in the illustrated guide."
+          },
+          "settings": {
+            "title": "Streamer trade settings",
+            "description": "A streamer can switch on or off trading in their channel and trading across channels.",
+            "where": "User Settings → “Streamer settings” → “Card Trading Settings”",
+            "notes": "Cross-channel trading <b>also requires the other channel to allow it</b>, and it can be changed once in-channel trading is allowed. Turning trading off <b>hides ongoing listings and stops them from being accepted</b> (they are not deleted). Auction deadlines and selection periods keep running, and <b>an auction whose selection period has passed stays unsold even if you turn trading back on</b>."
+          },
+          "wanted": {
+            "title": "Requestable cards and exchange target limits",
+            "description": "Turn off “Can be requested in trades” for a card. With “Exchange target limits” you can also restrict which cards may be requested in exchange for your cards to an allowed list.",
+            "where": "Card Management → editing a card / User Settings → “Streamer settings” → “Exchange target limits”",
+            "notes": "Existing listings that ask for a card you turned off are hidden from the trade board and cannot be accepted (they return when you turn it back on). You can still offer that card on the giving side. Exchange target limits are one per streamer and apply to every regular listing and auction bid. With a limit set, <b>your cards cannot be traded for cards of other channels</b>."
+          }
+        }
+      },
+      "plans": {
+        "title": "Support Benefits and Limits at a Glance",
+        "summary": "The limits and features that change with support benefits. The support benefits page explains the benefits and how to get a support code.",
+        "link": "Open the support benefits page",
+        "items": {
+          "storage": {
+            "title": "Storage capacity",
+            "description": "Support benefits increase how much card image storage you have.",
+            "where": "User Settings → “Support Benefits” to activate a support code. Usage is shown in Card Management",
+            "notes": "Basic is {basicStorageMb}MB, Josuke adds {supportStorageMb}MB and Gohiiki adds {patronStorageMb}MB. The Twitch subscription benefit is the same as Gohiiki. <b>Once you exceed the capacity, creating new cards and uploading images are restricted</b>."
+          },
+          "image": {
+            "title": "Maximum image width and per-file limit",
+            "description": "Support benefits raise the maximum card image width and the size limit per file.",
+            "where": "Card Management → resolution choice in “Add New Card”",
+            "notes": "Basic allows a width of {basicWidth}px and {basicSizeMb}MB, Josuke {supportWidth}px (Full HD) and {supportSizeMb}MB, and Gohiiki {patronWidth}px (4K) and {patronSizeMb}MB. Animated GIFs are stored as the original file, so the per-file limit applies to them directly."
+          },
+          "inquiries": {
+            "title": "Inquiry form for supporters",
+            "description": "Send bug reports and feature requests, and read the replies.",
+            "where": "Dashboard → “Inquiries”",
+            "notes": "This is a feature of Josuke, Gohiiki and the Twitch subscription benefit, and <b>is not available without a benefit</b>."
+          },
+          "extras": {
+            "title": "Card packs and advanced sound settings",
+            "description": "Use the card pack features, including registering new pack names, and the advanced sound settings (several rules by rarity or by redemption).",
+            "where": "Card Management → “Pack Management” / Stream Settings → “Sound”",
+            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. Even after a benefit ends, you can keep using registered packs and existing links."
+          },
+          "twitchSub": {
+            "title": "Twitch subscription benefit",
+            "description": "If you subscribe to the author’s Twitch channel, you get the same benefits as Gohiiki (a bonus benefit).",
+            "where": "User Settings → “Twitch Subscription Check”: grant permission to activate",
+            "notes": "<b>Activation needs additional Twitch permissions</b>. “Check Subscription” checks your status, and “Disable Subscription” turns it off."
+          }
+        }
+      }
     }
   },
   "aboutPage": {
@@ -1583,12 +2075,13 @@
   },
   "footer": {
     "guide": "Guide",
+    "features": "Features",
     "faq": "FAQ",
     "tos": "Terms of Service",
     "about": "About",
     "privacy": "Privacy Policy",
     "releaseNotes": "Release Notes",
-    "usages": "Usage Ideas"
+    "usages": "Use Cases"
   },
   "header": {
     "dashboard": "Dashboard",
@@ -1959,7 +2452,7 @@
     "dismiss": "Don't show again"
   },
   "usagesPage": {
-    "title": "Fun ways to use TwiCa!",
+    "title": "TwiCa Use Cases",
     "metaDescription": "Looking for card ideas? From topic decks to fan art, here are fun ways to use TwiCa cards.",
     "lead": "Cards are not just for gacha and collections. Try these ideas to make your streams even more fun!",
     "topicDeck": {
@@ -1976,8 +2469,8 @@
     },
     "acquaintanceStreamers": {
       "title": "Fellow streamers",
-      "description": "Turn streamers you know into cards. Use collections to spark collaboration and community.",
-      "example": "Examples: streamer friends, collab partners, streamers you follow",
+      "description": "Turn streamers you know into cards and spark friendships and collabs between streamers. Since this uses their name and image, we recommend getting their permission first.",
+      "example": "Examples: streaming buddies, collab partners, streamers you often play with",
       "feature": "Collection × Completion"
     },
     "quoteCards": {
@@ -1997,6 +2490,12 @@
       "description": "Turn your favorite places and travel destinations into cards. Collect the places you want to visit.",
       "example": "Examples: great places you've been, dream destinations, local landmarks",
       "feature": "Gacha × Collection"
+    },
+    "coinExchange": {
+      "title": "Turn duplicates into coins for limited cards",
+      "description": "Use the exchange shop to turn duplicate cards into a \"Coin\" card, then trade the coins you saved up for a limited card. Every duplicate becomes a step toward the next goal.",
+      "example": "Examples: 1 common → 1 Coin, then 10 Coins → 1 limited card",
+      "feature": "Exchange shop × Collection"
     },
     "getStarted": {
       "title": "Getting started",
@@ -2095,8 +2594,8 @@
           "description": "In \"2. Choose the collection to offer\", pick the collection of the card you give; in \"3. Choose the collection to request\", pick the collection of the card you want. Picking the same collection makes it an \"In-channel\" listing; picking a different one makes it \"Cross-channel\"."
         },
         "cards": {
-          "title": "Pick the cards and the quantity",
-          "description": "Pick the card to give in \"1. Choose the card to give\" and the card you want in \"2. Choose the card you want\", then set \"Number of copies you want\" (1 to {max})."
+          "title": "Pick the cards and quantities",
+          "description": "Pick the card to give in \"1. Choose the card to give\" and set \"Number of copies you give\" (1 to {maxOffered}). Then pick the card you want in \"2. Choose the card you want\" and set \"Number of copies you want\" (1 to {max})."
         },
         "confirm": {
           "title": "Check and list it",
@@ -2106,7 +2605,7 @@
       "cancel": "Before it is accepted, you can cancel it with \"Cancel\" under \"Open\" in \"My trades\". The card stays with you.",
       "rules": {
         "summary": "Details",
-        "limit": "You can have up to {max} listings at a time, regular listings and auctions combined. A slot frees up when one is completed or cancelled, and also when an auction ends without a trade.",
+        "limit": "You can have up to {max} listings at a time, regular listings and auctions combined. A slot frees up when one is completed or cancelled, and also when an auction ends without a trade. The limit counts listings, so a listing of several copies counts as one.",
         "locked": "A card in a listing cannot be used for another listing or a bid. It is free to use again when the listing ends or is cancelled. A listing that can no longer be accepted also keeps its card until you cancel it.",
         "crossTitle": "To trade with cards of other channels",
         "inChannelCaption": "Same collection picked (cards of that channel)",
@@ -2129,7 +2628,7 @@
           "pixie": "Pixie"
         },
         "bidding": {
-          "title": "List Dragon ×1 for \"{duration}\"",
+          "title": "List Dragon ×{offered} for \"{duration}\"",
           "bidsLabel": "Bids that came in"
         },
         "deadline": "Deadline",
@@ -2137,7 +2636,7 @@
           "title": "The seller picks \"{bid}\""
         },
         "maxHours": "Within {hours} hours of the deadline",
-        "completed": "Dragon ×1 is traded for \"{bid}\". The cards of the bids not picked are free to use again.",
+        "completed": "Dragon ×{offered} is traded for \"{bid}\". The cards of the bids not picked are free to use again.",
         "expired": "If the seller picks nothing within {hours} hours, or there are no bids, it ends with no trade.",
         "caption": "Bids come in until the deadline. After it, the seller picks one bid and the trade happens."
       },
@@ -2145,7 +2644,7 @@
         "title": "If you are the seller",
         "create": {
           "title": "List the card",
-          "description": "Press \"Create offer\", pick \"Auction\" in \"1. Listing type\" and the collection in \"2. Choose the collection to offer\", then choose one card in \"1. Choose the card to auction\" and a duration ({durations}) in \"2. Choose the deadline\"."
+          "description": "Press \"Create offer\", pick \"Auction\" in \"1. Listing type\" and the collection in \"2. Choose the collection to offer\", then choose the card and the number of copies (1 to {maxOffered}) in \"1. Choose the card to auction\" and a duration ({durations}) in \"2. Choose the deadline\"."
         },
         "wait": {
           "title": "Wait for the deadline",
@@ -2225,7 +2724,7 @@
       },
       "alreadyListed": {
         "question": "\"This card is already listed or used in a bid\" is shown",
-        "reason": "One copy of a card cannot be used in a listing, an auction and a bid at the same time.",
+        "reason": "One copy of a card cannot be used in a listing, an auction and a bid at the same time. When you list several copies at once, all of them are unavailable.",
         "action": "The listing form automatically uses a free copy if you own several, and a card with no free copy cannot be selected. If another listing or bid took the copy first, check \"My trades\" and wait for the result. If the listing shows \"No longer acceptable\", cancel it."
       },
       "wantNotSelectable": {

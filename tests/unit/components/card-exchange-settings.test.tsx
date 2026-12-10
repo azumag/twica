@@ -1,0 +1,213 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import CardExchangeSettings from "@/components/CardExchangeSettings";
+import { MaintenanceStatusContext } from "@/components/MaintenanceStatusProvider";
+import type { CardExchangeRuleSettings } from "@/lib/card-exchange/streamer-rules";
+import type { MaintenanceStatusResponse } from "@/lib/maintenance/client";
+import jaMessages from "../../../messages/ja.json";
+
+const ja = jaMessages.cardExchange.settings;
+
+const card = (
+  id: string,
+  name: string,
+  overrides: Partial<CardExchangeRuleSettings["cards"][number]> = {},
+): CardExchangeRuleSettings["cards"][number] => ({
+  id,
+  name,
+  rarity: "rare",
+  isActive: true,
+  maxIssuanceCount: null,
+  remainingStock: null,
+  isCompletionReward: false,
+  ...overrides,
+});
+
+const CARDS = [
+  card("card-coin", "Coin", { isActive: false }),
+  card("card-prize", "Prize", { maxIssuanceCount: 5, remainingStock: 2 }),
+  card("card-reward", "Reward", { isCompletionReward: true }),
+  card("card-plain", "Plain", { rarity: "common" }),
+];
+
+const SAVED_RULE = {
+  id: "rule-1",
+  ruleType: "rarity" as const,
+  inputRarity: "common",
+  inputCardId: null,
+  inputQuantity: 1,
+  outputCardId: "card-coin",
+  outputQuantity: 1,
+  enabled: true,
+};
+
+function renderSettings(
+  settings: CardExchangeRuleSettings | null = {
+    cards: CARDS,
+    rules: [SAVED_RULE],
+    rarities: ["common", "rare"],
+  },
+  maintenance: "off" | "read-only" = "off",
+) {
+  return render(
+    <NextIntlClientProvider locale="ja" messages={jaMessages}>
+      <MaintenanceStatusContext.Provider
+        value={{ mode: maintenance } as unknown as MaintenanceStatusResponse}
+      >
+        <CardExchangeSettings settings={settings} />
+      </MaintenanceStatusContext.Provider>
+    </NextIntlClientProvider>,
+  );
+}
+
+const rows = () => screen.queryAllByTestId("card-exchange-rule-row");
+const select = (row: HTMLElement, label: string) => within(row).getByLabelText(label);
+const optionValues = (element: HTMLElement) =>
+  within(element).getAllByRole("option").map((option) => (option as HTMLOptionElement).value);
+const saveButton = () => screen.getByRole("button", { name: ja.save });
+
+function jsonResponse(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+describe("CardExchangeSettings", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn(async () => jsonResponse(200, { success: true, rules: [SAVED_RULE] }));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const sentRules = (call = 0) => JSON.parse(fetchMock.mock.calls[call][1].body as string).rules;
+
+  it("shows a preparing message when the settings could not be loaded", () => {
+    renderSettings(null);
+    expect(screen.getByText(ja.unavailable)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ja.save })).toBeNull();
+  });
+
+  it("keeps the id of an unchanged rule, and treats a changed input or output as a new rule", async () => {
+    renderSettings();
+    const [row] = rows();
+    expect(within(row).queryByText(ja.replacedNotice)).toBeNull();
+
+    fireEvent.change(select(row, ja.outputCard), { target: { value: "card-prize" } });
+    expect(within(row).getByText(ja.replacedNotice)).toBeInTheDocument();
+    // 元の値に戻せば、同じルール(同じ id)に戻る。
+    fireEvent.change(select(row, ja.outputCard), { target: { value: "card-coin" } });
+    expect(within(row).queryByText(ja.replacedNotice)).toBeNull();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByText(ja.messages.saved)).toBeInTheDocument());
+    expect(sentRules()[0].id).toBe("rule-1");
+
+    fireEvent.change(select(rows()[0], ja.inputRarity), { target: { value: "rare" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(sentRules(1)[0]).not.toHaveProperty("id");
+  });
+
+  it("offers capped cards as input and excludes same-as-output and completion reward cards", () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: ja.addCardRule }));
+    const row = rows()[1];
+    fireEvent.change(select(row, ja.outputCard), { target: { value: "card-coin" } });
+
+    // card-prize has an issuance limit and is still offered as an input.
+    expect(optionValues(select(row, ja.inputCard))).toEqual(["", "card-prize", "card-reward", "card-plain"]);
+    expect(optionValues(select(row, ja.outputCard))).toEqual(["", "card-coin", "card-prize", "card-plain"]);
+  });
+
+  it("shows the notes for an inactive, limited or two-step output card", () => {
+    renderSettings();
+    expect(screen.getByText(ja.warnings.inactiveOutput)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: ja.addCardRule }));
+    const row = rows()[1];
+    fireEvent.change(select(row, ja.inputCard), { target: { value: "card-coin" } });
+    fireEvent.change(select(row, ja.outputCard), { target: { value: "card-prize" } });
+    fireEvent.change(select(row, ja.inputQuantity), { target: { value: "10" } });
+
+    expect(screen.getByText(/残り 2 枚/)).toBeInTheDocument();
+    expect(screen.getByText("このカードは「Coin ×10 → Prize」で使えます")).toBeInTheDocument();
+  });
+
+  it("warns about saved values that are no longer valid and keeps them selected", () => {
+    renderSettings({
+      cards: CARDS,
+      rarities: ["common"],
+      rules: [
+        { ...SAVED_RULE, inputRarity: "gone" },
+        {
+          ...SAVED_RULE,
+          id: "rule-2",
+          ruleType: "card",
+          inputRarity: null,
+          inputCardId: "card-prize",
+          outputCardId: "card-reward",
+        },
+      ],
+    });
+    const [rarityRow, cardRow] = rows();
+
+    expect(within(rarityRow).getByText(ja.warnings.unknownRarity)).toBeInTheDocument();
+    expect(select(rarityRow, ja.inputRarity)).toHaveValue("gone");
+    expect(within(cardRow).getByText(ja.warnings.rewardOutput)).toBeInTheDocument();
+    expect(select(cardRow, ja.inputCard)).toHaveValue("card-prize");
+    expect(select(cardRow, ja.outputCard)).toHaveValue("card-reward");
+  });
+
+  it("marks the rows of a cycle and keeps the input after a failed save", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(400, { code: "EXCHANGE_RULE_CYCLE", cycle: [{ ruleIndex: 1, id: null }] }),
+    );
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: ja.addCardRule }));
+    fireEvent.change(select(rows()[1], ja.inputCard), { target: { value: "card-plain" } });
+    fireEvent.change(select(rows()[1], ja.outputCard), { target: { value: "card-coin" } });
+
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ja.errors.cycle));
+    expect(rows()[0]).not.toHaveAttribute("data-invalid");
+    expect(rows()[1]).toHaveAttribute("data-invalid", "true");
+    expect(select(rows()[1], ja.inputCard)).toHaveValue("card-plain");
+  });
+
+  it("does not send twice while a save is in flight", async () => {
+    let resolve!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise<Response>((done) => { resolve = done; }));
+    renderSettings();
+
+    fireEvent.click(saveButton());
+    fireEvent.click(screen.getByRole("button", { name: ja.saving }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resolve(jsonResponse(200, { success: true, rules: [SAVED_RULE] }));
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+  });
+
+  it("cannot save while a row is incomplete", () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: ja.addRarityRule }));
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("stops adding rules at 100", () => {
+    renderSettings({
+      cards: CARDS,
+      rarities: ["common"],
+      rules: Array.from({ length: 100 }, (_, index) => ({ ...SAVED_RULE, id: `rule-${index}` })),
+    });
+    expect(screen.getByRole("button", { name: ja.addRarityRule })).toBeDisabled();
+    expect(screen.getByRole("button", { name: ja.addCardRule })).toBeDisabled();
+    expect(screen.getByText("ルールは合わせて 100 本までです")).toBeInTheDocument();
+  });
+
+  it("disables editing during maintenance", () => {
+    renderSettings(undefined, "read-only");
+    expect(saveButton()).toBeDisabled();
+    expect(select(rows()[0], ja.outputCard)).toBeDisabled();
+  });
+});

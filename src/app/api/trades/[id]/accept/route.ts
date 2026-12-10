@@ -10,6 +10,7 @@ import {
 } from "@/lib/trade";
 import {
   authorizeTradeWrite,
+  parseTradeOfferedQuantity,
   readTradeJsonBody,
   tradeErrorResponse,
   tradeInternalErrorResponse,
@@ -42,7 +43,7 @@ const ACCEPT_ERRORS: Record<AcceptError, { code: TradeAcceptApiErrorCode; status
   TRADE_DISABLED: { code: "TRADE_DISABLED", status: 403 },
   CARD_NOT_OWNED: { code: "TRADE_CARD_NOT_OWNED", status: 409 },
   // #1789: the viewer agreed to a different quantity than the offer asks for
-  // (stale row / old bundle). Same "this row is outdated" code as the
+  // or gives (stale row / old bundle). Same "this row is outdated" code as the
   // precheck, so the board drops the dialog's offer and refetches.
   QUANTITY_MISMATCH: { code: "TRADE_OFFER_UNAVAILABLE", status: 409 },
   // #1790: the wanted card was switched to "cannot be requested" between the
@@ -88,8 +89,11 @@ export async function POST(
     // default 1 makes the RPC refuse a ×N offer instead of transferring N.
     const wantedQuantity =
       parsed.body.wantedQuantity === undefined ? 1 : parsed.body.wantedQuantity;
+    // The same for the quantity the viewer was shown as receiving.
+    const offeredQuantity = parseTradeOfferedQuantity(parsed.body.offeredQuantity);
     if (
       !requestId
+      || offeredQuantity === null
       || typeof wantedQuantity !== "number"
       || !Number.isInteger(wantedQuantity)
       || wantedQuantity < 1
@@ -103,6 +107,7 @@ export async function POST(
       tradeOfferId: id,
       requestId,
       expectedQuantity: wantedQuantity,
+      expectedOfferedQuantity: offeredQuantity,
     });
 
     if (!result.success) {
@@ -129,20 +134,23 @@ export async function POST(
       });
     }
 
-    // #1792 item 2: every copy the acceptor gave, not just the oldest one the
-    // RPC returns. The lookup is a post-commit reconstruction (see
-    // getTradeOfferAuditParticipants), so it is only used when it is
-    // consistent with what the RPC reported (contains givenUserCardId and has
-    // exactly the agreed quantity). Otherwise fall back to the one id that is
-    // known for certain and say so in the log. An idempotent replay may
+    // #1792 item 2: every copy the acceptor gave, not just the oldest one. A
+    // first acceptance returns the list itself (20261211000000). A replay does
+    // not (the set is not stored), so it falls back to the post-commit
+    // reconstruction of getTradeOfferAuditParticipants. Either list is only
+    // used when it is consistent with the RPC's result (contains
+    // givenUserCardId and has exactly the agreed quantity); otherwise only the
+    // one id that is known for certain is reported. An idempotent replay may
     // legitimately see fewer ids if the offerer already traded the copies on,
     // so it only warns for a first acceptance.
     const givenUserCardId = result.givenUserCardId as string;
-    const lookupConsistent =
-      lookedUpUserCardIds.length === wantedQuantity
-      && lookedUpUserCardIds.includes(givenUserCardId);
-    const givenUserCardIds = lookupConsistent ? lookedUpUserCardIds : [givenUserCardId];
-    if (!lookupConsistent && result.idempotentReplay !== true) {
+    const isConsistent = (ids: unknown): ids is string[] =>
+      Array.isArray(ids)
+      && ids.length === wantedQuantity
+      && ids.includes(givenUserCardId);
+    const fullList = [result.givenUserCardIds, lookedUpUserCardIds].find(isConsistent);
+    const givenUserCardIds = fullList ?? [givenUserCardId];
+    if (!fullList && result.idempotentReplay !== true) {
       logger.warn("Trade given user card ids could not be fully reconstructed", {
         tradeOfferId: id,
         wantedQuantity,
@@ -161,6 +169,12 @@ export async function POST(
       wantedQuantity,
       // Copy ids that moved (user_cards.id of the acceptor's former copies).
       givenUserCardIds,
+      // The received side can be up to 200 copies, so the log carries the
+      // count and the representative id instead of the whole array (one log
+      // line must stay small). The full set stays queryable from
+      // trade_offers.offered_user_card_id + trade_offer_extra_copies.
+      offeredQuantity: result.offeredQuantity,
+      receivedUserCardId: result.receivedUserCardId,
       // Reuse the identifier that actually keyed this authenticated request's
       // rate-limit bucket. Avoid separately retaining the raw client IP.
       rateLimitIdentifier: identifier,

@@ -34,6 +34,17 @@ set -euo pipefail
 #   (S7/S8 は PR #1850 の独立レビュー必須指摘 M1 の回帰テスト。修正前の migration で
 #    失敗することを確認済み。)
 #
+#   出品側の複数枚指定(20261211000000、設計 tasks/plans/trade-multi-copy-listing.md §5.3):
+#   S-M1 同じ利用者・同じカードの2枚出品を2本並行して作る。空きが3枚なら片方だけが成功する。
+#   S-M2 応諾の支払い × 同じコピーでの入札。応諾が先なら入札は NOT_ENOUGH_CARDS。
+#        さらに同期なしで10回競走させ、どの回も同じコピーを二重に使わないことを確かめる。
+#   S-M3 オークションの成立 × そのオークションの追加コピーでの通常出品(旧アプリの直接
+#        INSERT)。成立前は TRADE_CARD_LOCKED、成立を待った後は TRADE_CARD_NOT_OWNED。
+#   S-M4 同じ「200枚 対 10枚」の出品への応諾2本。1本だけが成立する。所要時間を出力する。
+#   各シナリオの後に、同じコピーが2つ以上の有効な拘束に属していないことを確かめる。
+#   S-M2〜S-M4 で起きた 40P01(deadlock detected)の回数は出力して記録する
+#   (accept_trade_offer のロック順の見立てを実測で確かめるため。§1.7)。
+#
 # すべての psql に statement_timeout / lock_timeout を付け、想定外のロック待ちで
 # CI が止まらないようにする。一時ファイルは trap で削除する。
 
@@ -422,5 +433,253 @@ S8_STATE="$("${PSQL[@]}" -c "
     || '|' || (SELECT user_id::text FROM public.user_cards WHERE id = '$M6')")"
 [[ "$S8_SETTLE" == "AUCTION_EXPIRED" && "$S8_STATE" == "$BIDDER5_ID|$SELLER_ID" ]] \
   || fail "S8 settle moved a copy taken by another bid after the deadline (settle: $S8_SETTLE, owners K8|M6: $S8_STATE)"
+
+# ---------------------------------------------------------------------------
+# 複数枚出品(S-M1〜S-M4)の準備
+#   上のシナリオと干渉しないよう、専用のカード2種と利用者を使う。
+# ---------------------------------------------------------------------------
+readonly MULTI_CARD_ID="${P}0000000000c4"
+readonly PAY_CARD_ID="${P}0000000000c5"
+readonly M_CREATOR_ID="${P}0000000000b1"
+readonly M_OFFERER_ID="${P}0000000000b2"
+readonly M_AUCTIONEER_ID="${P}0000000000b3"
+readonly M_PAYER_ID="${P}0000000000b4"
+readonly M_SELLER_ID="${P}0000000000b5"
+readonly M_BIDDER_ID="${P}0000000000b6"
+readonly M_BIG_OFFERER_ID="${P}0000000000b7"
+readonly M_ACCEPTOR1_ID="${P}0000000000b8"
+readonly M_ACCEPTOR2_ID="${P}0000000000b9"
+readonly M_RACER_ID="${P}0000000000ba"
+
+"${PSQL[@]}" -1 <<SQL
+INSERT INTO public.users (id, twitch_user_id, twitch_username, twitch_display_name) VALUES
+  ('$M_CREATOR_ID', 'ta-conc-m-creator', 'ta-conc-m-creator', 'Creator'),
+  ('$M_OFFERER_ID', 'ta-conc-m-offerer', 'ta-conc-m-offerer', 'MultiOfferer'),
+  ('$M_AUCTIONEER_ID', 'ta-conc-m-auctioneer', 'ta-conc-m-auctioneer', 'Auctioneer'),
+  ('$M_PAYER_ID', 'ta-conc-m-payer', 'ta-conc-m-payer', 'Payer'),
+  ('$M_SELLER_ID', 'ta-conc-m-seller', 'ta-conc-m-seller', 'MultiSeller'),
+  ('$M_BIDDER_ID', 'ta-conc-m-bidder', 'ta-conc-m-bidder', 'MultiBidder'),
+  ('$M_BIG_OFFERER_ID', 'ta-conc-m-big', 'ta-conc-m-big', 'BigOfferer'),
+  ('$M_ACCEPTOR1_ID', 'ta-conc-m-acceptor1', 'ta-conc-m-acceptor1', 'Acceptor1'),
+  ('$M_ACCEPTOR2_ID', 'ta-conc-m-acceptor2', 'ta-conc-m-acceptor2', 'Acceptor2'),
+  ('$M_RACER_ID', 'ta-conc-m-racer', 'ta-conc-m-racer', 'Racer');
+
+INSERT INTO public.cards (id, streamer_id, name, rarity, drop_rate, is_active) VALUES
+  ('$MULTI_CARD_ID', '$STREAMER_ID', 'Conc Multi', 'rare', 0.1, true),
+  ('$PAY_CARD_ID', '$STREAMER_ID', 'Conc Pay', 'common', 0.1, true);
+SQL
+
+# give_copies <users.id> <cards.id> <枚数>
+give_copies() {
+  "${PSQL[@]}" -c "
+    INSERT INTO public.user_cards (user_id, card_id, obtained_at)
+    SELECT '$1'::uuid, '$2'::uuid, now() - make_interval(secs => 1000 - g)
+    FROM generate_series(1, $3) AS g" >/dev/null
+}
+
+# create_offer <twitch_user_id> <渡す枚数> <欲しい枚数>: 出品して offer の id を出力する。
+create_offer() {
+  "${PSQL[@]}" -c "SELECT public.create_trade_offer('$1', '$MULTI_CARD_ID'::uuid, $2::smallint, '$PAY_CARD_ID'::uuid, $3::smallint, '$(rid)'::uuid)->'offer'->>'id'"
+}
+
+# create_auction <twitch_user_id> <渡す枚数>: 出品して auction の id を出力する。
+create_auction() {
+  "${PSQL[@]}" -c "SELECT public.create_trade_auction('$1', '$MULTI_CARD_ID'::uuid, $2::smallint, 24, '$(rid)'::uuid)->'auction'->>'id'"
+}
+
+# 同じコピーが2つ以上の有効な拘束(通常出品の代表・追加、オークションの代表・追加、
+# 有効な入札)に属していないこと。trade_copy_locked は真偽値しか返さないので、
+# 拘束の経路を数え上げて確かめる。
+assert_no_double_hold() {
+  local duplicated
+  duplicated="$("${PSQL[@]}" -c "
+    WITH holds AS (
+      SELECT o.offered_user_card_id AS user_card_id
+      FROM public.trade_offers o WHERE o.status = 'open'
+      UNION ALL
+      SELECT e.user_card_id
+      FROM public.trade_offer_extra_copies e
+      JOIN public.trade_offers o ON o.id = e.offer_id WHERE o.status = 'open'
+      UNION ALL
+      SELECT a.offered_user_card_id
+      FROM public.trade_auctions a
+      WHERE a.status = 'open' AND public.trade_auction_holds_cards(a.id)
+      UNION ALL
+      SELECT e.user_card_id
+      FROM public.trade_auction_extra_copies e
+      JOIN public.trade_auctions a ON a.id = e.auction_id
+      WHERE a.status = 'open' AND public.trade_auction_holds_cards(a.id)
+      UNION ALL
+      SELECT i.user_card_id
+      FROM public.trade_auction_bid_items i
+      JOIN public.trade_auction_bids b ON b.id = i.bid_id
+      WHERE b.status = 'active' AND public.trade_auction_holds_cards(b.auction_id)
+    )
+    SELECT count(*) FROM (
+      SELECT h.user_card_id
+      FROM holds h
+      JOIN public.user_cards uc ON uc.id = h.user_card_id
+      JOIN public.users u ON u.id = uc.user_id
+      WHERE u.twitch_user_id LIKE 'ta-conc-%'
+      GROUP BY h.user_card_id
+      HAVING count(*) > 1
+    ) AS duplicated")"
+  [[ "$duplicated" == "0" ]] || fail "$1: $duplicated copies are held by two or more listings/bids"
+}
+
+# ---------------------------------------------------------------------------
+# S-M1 2枚出品 × 2枚出品(空きは3枚)
+# ---------------------------------------------------------------------------
+give_copies "$M_CREATOR_ID" "$MULTI_CARD_ID" 3
+RM1="$(rid)"
+PGAPPNAME=sm1-first "${PSQL[@]}" >"$TMP_DIR/sm1-first" <<SQL &
+BEGIN;
+SELECT public.create_trade_offer('ta-conc-m-creator', '$MULTI_CARD_ID'::uuid, 2::smallint, '$PAY_CARD_ID'::uuid, 1::smallint, '$RM1'::uuid)->>'success';
+SELECT pg_sleep(1.5);
+COMMIT;
+SQL
+FIRST_PID=$!
+wait_until "$(sleeping sm1-first)"
+SM1_RESULT="$("${PSQL[@]}" -c "SELECT public.create_trade_offer('ta-conc-m-creator', '$MULTI_CARD_ID'::uuid, 2::smallint, '$PAY_CARD_ID'::uuid, 1::smallint, '$(rid)'::uuid)->>'error'")"
+wait "$FIRST_PID"
+[[ "$(head -1 "$TMP_DIR/sm1-first")" == "true" ]] || fail "S-M1 first create failed: $(cat "$TMP_DIR/sm1-first")"
+[[ "$SM1_RESULT" == "NOT_ENOUGH_CARDS" ]] || fail "S-M1 expected NOT_ENOUGH_CARDS, got $SM1_RESULT"
+SM1_STATE="$("${PSQL[@]}" -c "
+  SELECT (SELECT count(*) FROM public.trade_offers WHERE offerer_user_id = '$M_CREATOR_ID' AND status = 'open')
+    || '|' || (SELECT count(*) FROM public.trade_offer_extra_copies e
+               JOIN public.trade_offers o ON o.id = e.offer_id WHERE o.offerer_user_id = '$M_CREATOR_ID')")"
+[[ "$SM1_STATE" == "1|1" ]] || fail "S-M1 unexpected state: $SM1_STATE"
+assert_no_double_hold S-M1
+
+# ---------------------------------------------------------------------------
+# S-M2 応諾の支払い × 同じコピーでの入札(payer の pay カードは1枚だけ)
+# ---------------------------------------------------------------------------
+give_copies "$M_OFFERER_ID" "$MULTI_CARD_ID" 2
+give_copies "$M_AUCTIONEER_ID" "$MULTI_CARD_ID" 1
+give_copies "$M_PAYER_ID" "$PAY_CARD_ID" 1
+SM2_OFFER="$(create_offer ta-conc-m-offerer 2 1)"
+SM2_AUCTION="$(create_auction ta-conc-m-auctioneer 1)"
+[[ -n "$SM2_OFFER" && -n "$SM2_AUCTION" ]] || fail "S-M2 setup failed"
+RM2="$(rid)"
+PGAPPNAME=sm2-first "${PSQL[@]}" >"$TMP_DIR/sm2-first" 2>"$TMP_DIR/sm2-first.err" <<SQL &
+BEGIN;
+SELECT public.accept_trade_offer('ta-conc-m-payer', '$SM2_OFFER'::uuid, '$RM2'::uuid, 1::smallint, 2::smallint)->>'success';
+SELECT pg_sleep(1.5);
+COMMIT;
+SQL
+FIRST_PID=$!
+wait_until "$(sleeping sm2-first)"
+SM2_RESULT="$("${PSQL[@]}" -c "SELECT public.place_trade_auction_bid('ta-conc-m-payer', '$SM2_AUCTION'::uuid, '$PAY_CARD_ID'::uuid, 1::smallint, '$(rid)'::uuid, 1::smallint)->>'error'")"
+wait "$FIRST_PID"
+[[ "$(head -1 "$TMP_DIR/sm2-first")" == "true" ]] || fail "S-M2 accept failed: $(cat "$TMP_DIR/sm2-first" "$TMP_DIR/sm2-first.err")"
+[[ "$SM2_RESULT" == "NOT_ENOUGH_CARDS" ]] || fail "S-M2 expected NOT_ENOUGH_CARDS, got $SM2_RESULT"
+assert_no_double_hold S-M2
+
+# 同期なしの競走(回数固定)。どちらが勝ってもよいが、成功は必ず1つだけ。
+# 40P01 で片方が落ちた場合は失敗にせず、回数を後でまとめて出力する。
+for round in $(seq 1 10); do
+  give_copies "$M_OFFERER_ID" "$MULTI_CARD_ID" 2
+  give_copies "$M_AUCTIONEER_ID" "$MULTI_CARD_ID" 1
+  give_copies "$M_RACER_ID" "$PAY_CARD_ID" 1
+  RACE_OFFER="$(create_offer ta-conc-m-offerer 2 1)"
+  RACE_AUCTION="$(create_auction ta-conc-m-auctioneer 1)"
+  [[ -n "$RACE_OFFER" && -n "$RACE_AUCTION" ]] || fail "S-M2 round $round setup failed"
+  "${PSQL[@]}" -c "SELECT coalesce(public.accept_trade_offer('ta-conc-m-racer', '$RACE_OFFER'::uuid, '$(rid)'::uuid, 1::smallint, 2::smallint)->>'error', 'SUCCESS')" \
+    >"$TMP_DIR/sm2-race-accept" 2>"$TMP_DIR/sm2-race-accept-$round.err" &
+  ACCEPT_PID=$!
+  "${PSQL[@]}" -c "SELECT coalesce(public.place_trade_auction_bid('ta-conc-m-racer', '$RACE_AUCTION'::uuid, '$PAY_CARD_ID'::uuid, 1::smallint, '$(rid)'::uuid, 1::smallint)->>'error', 'SUCCESS')" \
+    >"$TMP_DIR/sm2-race-bid" 2>"$TMP_DIR/sm2-race-bid-$round.err" &
+  BID_PID=$!
+  wait "$ACCEPT_PID" || grep -q "deadlock detected" "$TMP_DIR/sm2-race-accept-$round.err" \
+    || fail "S-M2 round $round accept errored: $(cat "$TMP_DIR/sm2-race-accept-$round.err")"
+  wait "$BID_PID" || grep -q "deadlock detected" "$TMP_DIR/sm2-race-bid-$round.err" \
+    || fail "S-M2 round $round bid errored: $(cat "$TMP_DIR/sm2-race-bid-$round.err")"
+  RACE_RESULT="$(cat "$TMP_DIR/sm2-race-accept")|$(cat "$TMP_DIR/sm2-race-bid")"
+  case "$RACE_RESULT" in
+    "SUCCESS|NOT_ENOUGH_CARDS" | "CARD_NOT_OWNED|SUCCESS" | "SUCCESS|" | "|SUCCESS") ;;
+    *) fail "S-M2 round $round unexpected results (accept|bid): $RACE_RESULT" ;;
+  esac
+  assert_no_double_hold "S-M2 round $round"
+  # 次の回に持ち越さないように、残った出品・入札を片付ける(出品上限は10件)。
+  "${PSQL[@]}" -c "
+    UPDATE public.trade_offers SET status = 'cancelled' WHERE id = '$RACE_OFFER' AND status = 'open';
+    UPDATE public.trade_auction_bids SET status = 'withdrawn' WHERE auction_id = '$RACE_AUCTION' AND status = 'active';
+    UPDATE public.trade_auctions SET status = 'cancelled' WHERE id = '$RACE_AUCTION';
+    DELETE FROM public.user_cards WHERE user_id = '$M_RACER_ID' AND card_id = '$PAY_CARD_ID';" >/dev/null
+done
+
+# ---------------------------------------------------------------------------
+# S-M3 成立 × 追加コピーの通常出品(旧アプリの直接 INSERT)
+# ---------------------------------------------------------------------------
+give_copies "$M_SELLER_ID" "$MULTI_CARD_ID" 3
+give_copies "$M_BIDDER_ID" "$PAY_CARD_ID" 1
+SM3_AUCTION="$(create_auction ta-conc-m-seller 3)"
+[[ -n "$SM3_AUCTION" ]] || fail "S-M3 setup auction failed"
+SM3_BID="$("${PSQL[@]}" -c "SELECT public.place_trade_auction_bid('ta-conc-m-bidder', '$SM3_AUCTION'::uuid, '$PAY_CARD_ID'::uuid, 1::smallint, '$(rid)'::uuid, 3::smallint)->'bid'->>'id'")"
+[[ -n "$SM3_BID" ]] || fail "S-M3 setup bid failed"
+SM3_EXTRA="$("${PSQL[@]}" -c "SELECT user_card_id FROM public.trade_auction_extra_copies WHERE auction_id = '$SM3_AUCTION' ORDER BY user_card_id LIMIT 1")"
+SM3_INSERT="INSERT INTO public.trade_offers (
+  offerer_user_id, offered_user_card_id, offered_card_id, offered_streamer_id,
+  wanted_card_id, wanted_streamer_id, offered_card_snapshot, wanted_card_snapshot
+) VALUES (
+  '$M_SELLER_ID', '$SM3_EXTRA', '$MULTI_CARD_ID', '$STREAMER_ID', '$PAY_CARD_ID', '$STREAMER_ID',
+  '{\"name\": \"Conc Multi\", \"rarity\": \"rare\", \"imageUrl\": null}'::jsonb,
+  '{\"name\": \"Conc Pay\", \"rarity\": \"common\", \"imageUrl\": null}'::jsonb
+)"
+SM3_BEFORE="$("${PSQL[@]}" -c "$SM3_INSERT" 2>&1 || true)"
+[[ "$SM3_BEFORE" == *TRADE_CARD_LOCKED* ]] || fail "S-M3 listing an extra copy before settlement was not rejected: ${SM3_BEFORE:-accepted}"
+"${PSQL[@]}" -c "UPDATE public.trade_auctions SET ends_at = clock_timestamp() - interval '1 minute', selection_deadline = clock_timestamp() + interval '1 hour' WHERE id = '$SM3_AUCTION'" >/dev/null
+RM3="$(rid)"
+PGAPPNAME=sm3-first "${PSQL[@]}" >"$TMP_DIR/sm3-first" 2>"$TMP_DIR/sm3-first.err" <<SQL &
+BEGIN;
+SELECT public.settle_trade_auction('ta-conc-m-seller', '$SM3_AUCTION'::uuid, '$SM3_BID'::uuid, '$RM3'::uuid, 3::smallint)->>'success';
+SELECT pg_sleep(1.5);
+COMMIT;
+SQL
+FIRST_PID=$!
+wait_until "$(sleeping sm3-first)"
+SM3_AFTER="$("${PSQL[@]}" -c "$SM3_INSERT" 2>&1 || true)"
+wait "$FIRST_PID"
+[[ "$(head -1 "$TMP_DIR/sm3-first")" == "true" ]] || fail "S-M3 settle failed: $(cat "$TMP_DIR/sm3-first" "$TMP_DIR/sm3-first.err")"
+[[ "$SM3_AFTER" == *TRADE_CARD_NOT_OWNED* ]] || fail "S-M3 expected TRADE_CARD_NOT_OWNED after settlement, got: ${SM3_AFTER:-accepted}"
+SM3_STATE="$("${PSQL[@]}" -c "
+  SELECT (SELECT count(*) FROM public.user_cards WHERE user_id = '$M_BIDDER_ID' AND card_id = '$MULTI_CARD_ID')
+    || '|' || (SELECT count(*) FROM public.trade_offers WHERE offered_user_card_id = '$SM3_EXTRA' AND status = 'open')")"
+[[ "$SM3_STATE" == "3|0" ]] || fail "S-M3 unexpected state: $SM3_STATE"
+assert_no_double_hold S-M3
+
+# ---------------------------------------------------------------------------
+# S-M4 200枚 対 10枚の応諾 × 同じ出品への別の応諾
+# ---------------------------------------------------------------------------
+give_copies "$M_BIG_OFFERER_ID" "$MULTI_CARD_ID" 200
+give_copies "$M_ACCEPTOR1_ID" "$PAY_CARD_ID" 10
+give_copies "$M_ACCEPTOR2_ID" "$PAY_CARD_ID" 10
+SM4_OFFER="$(create_offer ta-conc-m-big 200 10)"
+[[ -n "$SM4_OFFER" ]] || fail "S-M4 setup offer failed"
+RM4="$(rid)"
+PGAPPNAME=sm4-first "${PSQL[@]}" >"$TMP_DIR/sm4-first" 2>"$TMP_DIR/sm4-first.err" <<SQL &
+BEGIN;
+SELECT clock_timestamp() AS started \gset
+SELECT public.accept_trade_offer('ta-conc-m-acceptor1', '$SM4_OFFER'::uuid, '$RM4'::uuid, 10::smallint, 200::smallint)->>'success';
+SELECT round(extract(epoch FROM clock_timestamp() - :'started'::timestamptz) * 1000);
+SELECT pg_sleep(1.5);
+COMMIT;
+SQL
+FIRST_PID=$!
+wait_until "$(sleeping sm4-first)"
+SM4_RESULT="$("${PSQL[@]}" -c "SELECT public.accept_trade_offer('ta-conc-m-acceptor2', '$SM4_OFFER'::uuid, '$(rid)'::uuid, 10::smallint, 200::smallint)->>'error'")"
+wait "$FIRST_PID"
+[[ "$(head -1 "$TMP_DIR/sm4-first")" == "true" ]] || fail "S-M4 first accept failed: $(cat "$TMP_DIR/sm4-first" "$TMP_DIR/sm4-first.err")"
+[[ "$SM4_RESULT" == "OFFER_NOT_OPEN" ]] || fail "S-M4 expected OFFER_NOT_OPEN, got $SM4_RESULT"
+SM4_STATE="$("${PSQL[@]}" -c "
+  SELECT (SELECT count(*) FROM public.user_cards WHERE user_id = '$M_ACCEPTOR1_ID' AND card_id = '$MULTI_CARD_ID')
+    || '|' || (SELECT count(*) FROM public.user_cards WHERE user_id = '$M_BIG_OFFERER_ID' AND card_id = '$PAY_CARD_ID')
+    || '|' || (SELECT count(*) FROM public.user_cards WHERE user_id = '$M_ACCEPTOR2_ID' AND card_id = '$PAY_CARD_ID')")"
+[[ "$SM4_STATE" == "200|10|10" ]] || fail "S-M4 unexpected state: $SM4_STATE"
+assert_no_double_hold S-M4
+
+echo "multi-copy concurrency: 200:10 accept took $(sed -n 2p "$TMP_DIR/sm4-first") ms"
+DEADLOCKS="$(cat "$TMP_DIR"/sm[234]*.err | grep -c "deadlock detected" || true)"
+echo "multi-copy concurrency: 40P01 (deadlock detected) count in S-M2..S-M4 = $DEADLOCKS"
 
 echo "trade-auction concurrency checks passed"

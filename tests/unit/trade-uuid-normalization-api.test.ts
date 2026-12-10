@@ -40,6 +40,7 @@ vi.mock("@/lib/session", () => ({ getSession: mocks.getSession }));
 vi.mock("@/lib/trade", () => ({
   // Mirror the real constants (the real module pulls in the DB layer).
   TRADE_MAX_WANTED_QUANTITY: 10,
+  TRADE_MAX_OFFERED_QUANTITY: 200,
   acceptTradeOffer: mocks.acceptTradeOffer,
   getTradeOfferAuditParticipants: mocks.getTradeOfferAuditParticipants,
   listTradeOffers: mocks.listTradeOffers,
@@ -196,6 +197,8 @@ describe("POST /api/trades/[id]/accept (#2061)", () => {
       tradeOfferId: OFFER_ID,
       requestId: REQUEST_ID,
       expectedQuantity: 1,
+      // Omitted by the request body, so the route sends the default of 1.
+      expectedOfferedQuantity: 1,
     });
     // The post-commit audit lookup and the log use the same normalized id.
     expect(mocks.getTradeOfferAuditParticipants).toHaveBeenCalledWith(OFFER_ID);
@@ -272,11 +275,30 @@ describe("POST /api/trades (#2061)", () => {
     expect(response.status).toBe(200);
     expect(mocks.createTradeOffer).toHaveBeenCalledWith({
       twitchUserId: "viewer-1",
-      offeredUserCardId: USER_CARD_ID,
+      offered: { kind: "copy", userCardId: USER_CARD_ID },
       wantedCardId: WANTED_CARD_ID,
       wantedQuantity: 2,
       requestId: REQUEST_ID,
     });
+  });
+});
+
+describe("POST /api/trades card form (#2061)", () => {
+  it("normalizes an uppercase offeredCardId before the service call", async () => {
+    const { POST } = await import("@/app/api/trades/route");
+    const response = await POST(
+      postJson("/api/trades", {
+        offeredCardId: upper(USER_CARD_ID),
+        offeredQuantity: 2,
+        wantedCardId: upper(WANTED_CARD_ID),
+        requestId: upper(REQUEST_ID),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.createTradeOffer).toHaveBeenCalledWith(
+      expect.objectContaining({ offered: { kind: "card", cardId: USER_CARD_ID, quantity: 2 } }),
+    );
   });
 });
 
@@ -311,7 +333,7 @@ describe("POST /api/trades/auctions (#2061)", () => {
     expect(response.status).toBe(200);
     expect(mocks.createTradeAuction).toHaveBeenCalledWith({
       twitchUserId: "viewer-1",
-      offeredUserCardId: USER_CARD_ID,
+      offered: { kind: "copy", userCardId: USER_CARD_ID },
       durationHours: 72,
       requestId: REQUEST_ID,
     });
@@ -352,6 +374,7 @@ describe("POST /api/trades/auctions/[id]/bids (#2061)", () => {
       bidCardId: CARD_ID,
       quantity: 1,
       requestId: REQUEST_ID,
+      expectedOfferedQuantity: 1,
     });
   });
 });
@@ -408,6 +431,7 @@ describe("POST /api/trades/auctions/[id]/settle (#2061)", () => {
       auctionId: AUCTION_ID,
       bidId: BID_ID,
       requestId: REQUEST_ID,
+      expectedOfferedQuantity: 1,
     });
   });
 });

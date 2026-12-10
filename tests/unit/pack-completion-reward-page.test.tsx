@@ -3,6 +3,7 @@ const fixtures = vi.hoisted(() => ({
   normal: { id: 'normal', is_active: true, collection_name: 'A', count: 1, rarity: 'common', created_at: '2026-01-01' },
   bonus: { id: 'bonus', is_active: false, collection_name: 'A', count: 1, rarity: 'rare', created_at: '2026-01-02' },
 }));
+vi.mock('@/lib/card-exchange/entry', () => ({ hasEnabledCardExchangeRules: async () => false }));
 vi.mock('@/lib/session', () => ({ getSession: async () => ({ twitchUserId: 'viewer' }) }));
 vi.mock('@/lib/dashboard-data', () => ({
   getStreamerById: async () => ({ id: 'streamer', card_pack_names: ['A'] }),

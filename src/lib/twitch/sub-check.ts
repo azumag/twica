@@ -3,7 +3,9 @@
  *
  * Twitch API の Check User Subscription エンドポイントで
  * 指定チャネルのサブスク状態を判定する。
- * getUserPlan() はキャッシュ済み DB 結果のみ参照し、API は直接呼ばない。
+ * getUserPlan() はキャッシュ有効時は DB 結果を返すが、期限切れ時には
+ * このモジュール経由で Twitch API を再検証する。描画パスで外部 API を待たせない
+ * 用途には、DB保存済み状態だけを参照する getUserPlanSnapshot() を使う。
  *
  * キャッシュ戦略:
  * - 正常時: CACHE_DURATION_MS（1時間）で再検証

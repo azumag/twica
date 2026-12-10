@@ -68,6 +68,16 @@ export const TRADE_MAX_OPEN_OFFERS = 10;
  * and the RPC locks that many rows.
  */
 export const TRADE_MAX_WANTED_QUANTITY = 10;
+/**
+ * Upper bound of offered_quantity on trade_offers and trade_auctions: how many
+ * copies of one card a single listing can give away. Must match the
+ * trade_offers_offered_quantity_range / trade_auctions_offered_quantity_range
+ * CHECKs and the range check inside create_trade_offer / create_trade_auction
+ * of 20261211000000 (tests/unit/trade-multi-copy-listing-migration.test.ts
+ * pins this). Bounded because accepting or settling a listing locks and moves
+ * that many user_cards rows in one transaction.
+ */
+export const TRADE_MAX_OFFERED_QUANTITY = 200;
 
 export type TradeScope = "in_channel" | "cross_channel";
 
@@ -135,7 +145,29 @@ export type TradeServiceErrorCode =
   // The copy the offerer wants to give belongs to a card definition that is
   // no longer active (including pack completion reward cards, which are kept
   // inactive by design). Inactive cards cannot enter the trade market.
-  | "TRADE_OFFERED_CARD_INACTIVE";
+  | "TRADE_OFFERED_CARD_INACTIVE"
+  // Multi-copy listing: the offerer has fewer unlocked copies of the offered
+  // card than the quantity they asked to list. Shares the API code (and copy)
+  // of the auction bid case.
+  | "TRADE_NOT_ENOUGH_CARDS";
+
+/**
+ * Everything createTradeOffer can answer with. TRADE_BUSY (deadlock retry
+ * exhausted) and INVALID_REQUEST (the RPC's own range check) are request-level
+ * codes that only the create_trade_offer RPC path can produce.
+ */
+export type TradeCreateErrorCode = TradeServiceErrorCode | "TRADE_BUSY" | "INVALID_REQUEST";
+
+/**
+ * What a new listing gives away.
+ *   card — a card definition and a count; the database picks the oldest free
+ *          copies (create_trade_offer / the 5-argument create_trade_auction).
+ *   copy — one specific user_cards row. Only sent by a browser bundle that
+ *          predates multi-copy listing; it keeps the single-copy write path.
+ */
+export type TradeOfferedSelection =
+  | { kind: "copy"; userCardId: string }
+  | { kind: "card"; cardId: string; quantity: number };
 
 // -----------------------------------------------------------------------------
 // Card visibility rules (product decision for #715/#726/#727, refined by #2070
@@ -305,13 +337,18 @@ export function toIsoTimestamp(value: string | Date): string {
 
 /**
  * Every trade_offers column of `table` (the table or one of its aliases),
- * with wanted_quantity as a Number mapped integer column.
+ * with wanted_quantity / offered_quantity as Number mapped integer columns.
  */
 function offerRowFields(table: typeof tradeOffersTable | typeof createReplayOffer) {
-  const { wanted_quantity: wantedQuantity, ...columns } = getTableColumns(table);
+  const {
+    wanted_quantity: wantedQuantity,
+    offered_quantity: offeredQuantity,
+    ...columns
+  } = getTableColumns(table);
   return {
     ...columns,
     wanted_quantity: sql<number>`${qualifiedColumn(wantedQuantity)}`.mapWith(Number),
+    offered_quantity: sql<number>`${qualifiedColumn(offeredQuantity)}`.mapWith(Number),
   };
 }
 
@@ -517,8 +554,14 @@ async function withTradeAuctionSchemaFallback<T>(
  * `withoutAuctions` (deploy window) renders the pre-auction rule, which is the
  * partial unique index predicate of idx_trade_offers_open_user_card
  * (regardless of the offerer).
+ *
+ * Exported for the official card exchange shop (src/lib/card-exchange/viewer.ts),
+ * which must count free copies with exactly the same rule as the trade screens
+ * and execute_card_exchange (tasks/plans/card-exchange-shop.md §5.2). The shop
+ * always passes withoutAuctions=false: its migration (20261210) comes after the
+ * auction one, so trade_copy_locked() exists whenever the shop's tables do.
  */
-function copyLockedExpr(userCardIdExpr: SQL, withoutAuctions: boolean) {
+export function copyLockedExpr(userCardIdExpr: SQL, withoutAuctions: boolean) {
   if (withoutAuctions) {
     return sql<boolean>`EXISTS (
       SELECT 1
@@ -924,9 +967,10 @@ type TradeOfferRow = typeof tradeOffersTable.$inferSelect;
 export type TradeOfferDto = {
   id: string;
   /**
-   * Internal user_cards id of the listed copy. Only returned for the viewer's
-   * own offers on the public board, and always on /mine (every row there is
-   * either the viewer's listing or a copy the viewer received).
+   * Internal user_cards id of the listed copy (the representative copy of a
+   * multi-copy offer; the other copies are never listed). Only returned for the
+   * viewer's own offers on the public board, and always on /mine (every row
+   * there is either the viewer's listing or a copy the viewer received).
    */
   offeredUserCardId?: string;
   offeredCardId: string | null;
@@ -936,6 +980,8 @@ export type TradeOfferDto = {
   offeredCard: TradeCardSnapshot;
   wantedCard: TradeCardSnapshot;
   isCrossChannel: boolean;
+  /** Copies of the offered card the acceptor receives (1..TRADE_MAX_OFFERED_QUANTITY). */
+  offeredQuantity: number;
   /** Copies of the wanted card the acceptor gives (1 = classic 1:1 offer, #1789). */
   wantedQuantity: number;
   status: string;
@@ -1106,9 +1152,80 @@ function uniqueConstraintName(error: unknown): string | null {
 // ITS OWN streamer's settings, which keeps cross-channel offers safe.
 // -----------------------------------------------------------------------------
 
+/** create_trade_offer RPC error → service code (20261211000000). */
+const CREATE_OFFER_RPC_ERRORS = {
+  // Unreachable in practice (the precheck already requires the users row);
+  // answered like the precheck does for an unknown user.
+  USER_NOT_FOUND: "TRADE_CARD_NOT_OWNED",
+  INVALID_QUANTITY: "INVALID_REQUEST",
+  SAME_CARD: "TRADE_SAME_CARD",
+  CARD_NOT_OWNED: "TRADE_CARD_NOT_OWNED",
+  OFFERED_CARD_INACTIVE: "TRADE_OFFERED_CARD_INACTIVE",
+  WANTED_CARD_UNAVAILABLE: "TRADE_WANTED_CARD_UNAVAILABLE",
+  OFFER_LIMIT: "TRADE_OFFER_LIMIT",
+  NOT_ENOUGH_CARDS: "TRADE_NOT_ENOUGH_CARDS",
+} as const satisfies Record<string, TradeCreateErrorCode>;
+
+/**
+ * One call of create_trade_offer, which locks the candidate copies, picks the
+ * oldest `quantity` free ones and writes the offer plus its extra copies in one
+ * transaction. An unknown error string or a malformed payload throws (→ 500),
+ * so nothing unexpected is ever reported as success.
+ */
+async function callCreateTradeOfferRpc(input: {
+  twitchUserId: string;
+  offeredCardId: string;
+  offeredQuantity: number;
+  wantedCardId: string;
+  wantedQuantity: number;
+  requestId: string;
+}): Promise<
+  | { ok: true; offer: Record<string, unknown>; idempotentReplay: boolean }
+  | { ok: false; code: TradeCreateErrorCode }
+> {
+  const { sql: query } = await getDb();
+  const rows = await query<Array<{ result: unknown }>>`
+      SELECT public.create_trade_offer(
+        ${input.twitchUserId},
+        ${input.offeredCardId}::uuid,
+        ${input.offeredQuantity}::smallint,
+        ${input.wantedCardId}::uuid,
+        ${input.wantedQuantity}::smallint,
+        ${input.requestId}::uuid
+      ) AS result
+    `;
+  const result = rows[0]?.result as Record<string, unknown> | null | undefined;
+  if (result?.success === false) {
+    const error = result.error;
+    if (typeof error === "string" && Object.prototype.hasOwnProperty.call(CREATE_OFFER_RPC_ERRORS, error)) {
+      return { ok: false, code: CREATE_OFFER_RPC_ERRORS[error as keyof typeof CREATE_OFFER_RPC_ERRORS] };
+    }
+    throw new Error(`create_trade_offer returned an unknown error: ${String(error)}`);
+  }
+  const offer = result?.offer as Record<string, unknown> | null | undefined;
+  if (result?.success !== true || typeof offer?.id !== "string" || !isCanonicalUuid(offer.id)) {
+    throw new Error("create_trade_offer returned an invalid response");
+  }
+  return { ok: true, offer, idempotentReplay: result.idempotentReplay === true };
+}
+
+/**
+ * The RPC's `to_jsonb(trade_offers)` row, used only when the committed offer
+ * cannot be read back through Drizzle. Timestamps are normalized because JSONB
+ * prints timestamptz differently from the column reads.
+ */
+function offerRowFromRpc(offer: Record<string, unknown>): TradeOfferRow {
+  const row = offer as unknown as TradeOfferRow;
+  return {
+    ...row,
+    created_at: toIsoTimestamp(row.created_at),
+    updated_at: toIsoTimestamp(row.updated_at),
+  };
+}
+
 export async function createTradeOffer(input: {
   twitchUserId: string;
-  offeredUserCardId: string;
+  offered: TradeOfferedSelection;
   wantedCardId: string;
   /** 1..TRADE_MAX_WANTED_QUANTITY (validated by the API route). Default 1. */
   wantedQuantity?: number;
@@ -1126,8 +1243,9 @@ export async function createTradeOffer(input: {
     wantedCard: TradeCardSnapshot;
     idempotentReplay: boolean;
   }
-  | { kind: "error"; code: TradeServiceErrorCode }
+  | { kind: "error"; code: TradeCreateErrorCode }
 > {
+  const { offered } = input;
   // One read for every create-time check (previously 7 sequential reads:
   // user, replay, offered copy, wanted card, streamer gates, open listing of
   // the copy, open-offer count). Each LEFT JOIN matches at most one row
@@ -1149,7 +1267,24 @@ export async function createTradeOffer(input: {
   // (withUnownedCardItemColumnFallback) はここには不要になった。名前・画像の
   // マスクは応答直前に呼ぶ maskTradeCards() が自分で 42703 を検出して
   // 旧 details 規則へ縮退する（C3a で入った一元化）。
+  //
+  // Multi-copy listing: the same single statement serves both selection kinds.
+  // "copy" joins the one user_cards row; "card" joins the card definition and
+  // counts the viewer's copies of it (owned / not locked). The copy join is
+  // rendered ON FALSE for "card" so both shapes stay one chain with one row.
   const wantedQuantity = input.wantedQuantity ?? 1;
+  const ownedCopiesOfOfferedCard = (withoutAuctions: boolean | null) => {
+    if (offered.kind !== "card") return sql<number>`0`.mapWith(Number);
+    const onlyFree = withoutAuctions === null
+      ? sql``
+      : sql` AND NOT ${copyLockedExpr(sql`offered_owned.id`, withoutAuctions)}`;
+    return sql<number>`(
+      SELECT count(*)
+      FROM ${userCardsTable} AS offered_owned
+      WHERE offered_owned.user_id = ${qualifiedColumn(usersTable.id)}
+        AND offered_owned.card_id = ${offered.cardId}::uuid${onlyFree}
+    )`.mapWith(Number);
+  };
   const runChecks = async (
     withoutWantable: boolean,
     withoutAuctions: boolean,
@@ -1163,6 +1298,8 @@ export async function createTradeOffer(input: {
             // Full row of a previous create with the same requestId (or null).
             replay: offerRowFields(createReplayOffer),
             offeredUserCardId: createOfferedCopy.id,
+            offeredOwnedCount: ownedCopiesOfOfferedCard(null),
+            offeredFreeCount: ownedCopiesOfOfferedCard(withoutAuctions),
             offeredCardId: createOfferedCard.id,
             offeredStreamerId: createOfferedCard.streamer_id,
             offeredName: createOfferedCard.name,
@@ -1189,10 +1326,9 @@ export async function createTradeOffer(input: {
             // predicate of idx_trade_offers_open_user_card), an auction
             // listing or an active bid. Advisory only: the trade_offers
             // trigger re-checks it under a row lock (TRADE_CARD_LOCKED below).
-            offeredCopyListed: copyLockedExpr(
-              sql`${input.offeredUserCardId}::uuid`,
-              withoutAuctions,
-            ),
+            offeredCopyListed: offered.kind === "copy"
+              ? copyLockedExpr(sql`${offered.userCardId}::uuid`, withoutAuctions)
+              : sql<boolean>`FALSE`,
             // Open regular offers + auction listings (shared limit, #1791).
             openOfferCount: openListingCountExpr(qualifiedColumn(usersTable.id), withoutAuctions),
           })
@@ -1206,12 +1342,19 @@ export async function createTradeOffer(input: {
           )
           .leftJoin(
             createOfferedCopy,
-            and(
-              eq(createOfferedCopy.id, input.offeredUserCardId),
-              eq(createOfferedCopy.user_id, usersTable.id),
-            ),
+            offered.kind === "copy"
+              ? and(
+                eq(createOfferedCopy.id, offered.userCardId),
+                eq(createOfferedCopy.user_id, usersTable.id),
+              )
+              : sql`FALSE`,
           )
-          .leftJoin(createOfferedCard, eq(createOfferedCard.id, createOfferedCopy.card_id))
+          .leftJoin(
+            createOfferedCard,
+            offered.kind === "copy"
+              ? eq(createOfferedCard.id, createOfferedCopy.card_id)
+              : eq(createOfferedCard.id, offered.cardId),
+          )
           .leftJoin(
             createWantedCard,
             and(
@@ -1270,6 +1413,26 @@ export async function createTradeOffer(input: {
     offeredCard: TradeCardSnapshot;
     wantedCard: TradeCardSnapshot;
   };
+  // Fail-closed form of a response row: both names/images and numbers blanked.
+  const blankOfferRow = (offer: TradeOfferRow): MaskedOffer => {
+    const offeredCard: TradeCardSnapshot = {
+      ...normalizeSnapshot(offer.offered_card_snapshot),
+      name: "",
+      imageUrl: null,
+      collectionNumber: null,
+    };
+    const wantedCard: TradeCardSnapshot = {
+      ...normalizeSnapshot(offer.wanted_card_snapshot),
+      name: "",
+      imageUrl: null,
+      collectionNumber: null,
+    };
+    return {
+      offer: { ...offer, offered_card_snapshot: offeredCard, wanted_card_snapshot: wantedCard },
+      offeredCard,
+      wantedCard,
+    };
+  };
   const maskOfferRow = async (offer: TradeOfferRow): Promise<MaskedOffer> => {
     const offeredSnapshot = normalizeSnapshot(offer.offered_card_snapshot);
     const wantedSnapshot = normalizeSnapshot(offer.wanted_card_snapshot);
@@ -1294,23 +1457,7 @@ export async function createTradeOffer(input: {
         "trade:create card mask failed after COMMIT; returning the offer without names/images",
         { error },
       );
-      const offeredCard: TradeCardSnapshot = {
-        ...offeredSnapshot,
-        name: "",
-        imageUrl: null,
-        collectionNumber: null,
-      };
-      const wantedCard: TradeCardSnapshot = {
-        ...wantedSnapshot,
-        name: "",
-        imageUrl: null,
-        collectionNumber: null,
-      };
-      return {
-        offer: { ...offer, offered_card_snapshot: offeredCard, wanted_card_snapshot: wantedCard },
-        offeredCard,
-        wantedCard,
-      };
+      return blankOfferRow(offer);
     }
   };
 
@@ -1326,12 +1473,14 @@ export async function createTradeOffer(input: {
   }
 
   // The copy must exist, belong to the user and reference an existing card
-  // definition (the previous INNER JOIN semantics).
-  if (
-    !check.offeredUserCardId
-    || !check.offeredCardId
-    || !check.offeredStreamerId
-  ) {
+  // definition (the previous INNER JOIN semantics). For a "card" selection the
+  // user must own at least one copy. This must stay BEFORE the inactive /
+  // same-card / gate answers: otherwise somebody who owns no copy could probe
+  // whether an unrevealed card id exists or is active.
+  const ownsOffered = offered.kind === "copy"
+    ? Boolean(check.offeredUserCardId)
+    : Number(check.offeredOwnedCount ?? 0) > 0;
+  if (!ownsOffered || !check.offeredCardId || !check.offeredStreamerId) {
     return { kind: "error", code: "TRADE_CARD_NOT_OWNED" };
   }
 
@@ -1387,17 +1536,88 @@ export async function createTradeOffer(input: {
     return { kind: "error", code: "TRADE_WANTED_CARD_NOT_ALLOWED_FOR_OFFERED" };
   }
 
-  if (check.offeredCopyListed === true) {
+  if (offered.kind === "copy" && check.offeredCopyListed === true) {
     return { kind: "error", code: "TRADE_CARD_ALREADY_LISTED" };
+  }
+  if (offered.kind === "card" && Number(check.offeredFreeCount ?? 0) < offered.quantity) {
+    return { kind: "error", code: "TRADE_NOT_ENOUGH_CARDS" };
   }
 
   if (Number(check.openOfferCount ?? 0) >= TRADE_MAX_OPEN_OFFERS) {
     return { kind: "error", code: "TRADE_OFFER_LIMIT" };
   }
 
+  // The offer count limit counts listings, not copies, so a quantity-200 offer
+  // takes one slot like any other (design §4.1).
+  if (offered.kind === "card") {
+    const rpcInput = {
+      twitchUserId: input.twitchUserId,
+      offeredCardId: check.offeredCardId,
+      offeredQuantity: offered.quantity,
+      wantedCardId: check.wantedCardId,
+      wantedQuantity,
+      requestId: input.requestId,
+    };
+    let created: Awaited<ReturnType<typeof callCreateTradeOfferRpc>>;
+    try {
+      try {
+        created = await callCreateTradeOfferRpc(rpcInput);
+      } catch (error) {
+        if (getSqlState(error) !== "40P01") throw error;
+        // Same policy as acceptTradeOffer: one retry with the same requestId
+        // after a short full-jitter delay; the RPC replays a committed create.
+        await waitForTradeRetry(Math.floor(Math.random() * 51));
+        created = await callCreateTradeOfferRpc(rpcInput);
+      }
+    } catch (error) {
+      if (getSqlState(error) === "40P01") return { kind: "error", code: "TRADE_BUSY" };
+      // The RPC does not catch unique violations itself (design §1.6): a
+      // request_id conflict is the replay of an offer that already exists.
+      if (isTradeOfferTriggerError(error, "TRADE_CARD_LOCKED")) {
+        return { kind: "error", code: "TRADE_CARD_ALREADY_LISTED" };
+      }
+      if (isTradeOfferTriggerError(error, "TRADE_CARD_NOT_OWNED")) {
+        return { kind: "error", code: "TRADE_CARD_NOT_OWNED" };
+      }
+      if (!isPgUniqueViolationError(error)) throw error;
+      const byRequest = await findOfferByCreateRequest(userId, input.requestId);
+      if (byRequest) {
+        return { kind: "ok", ...(await maskOfferRow(byRequest)), idempotentReplay: true };
+      }
+      if (uniqueConstraintName(error) === "idx_trade_offers_open_user_card") {
+        return { kind: "error", code: "TRADE_CARD_ALREADY_LISTED" };
+      }
+      throw error;
+    }
+    if (!created.ok) return { kind: "error", code: created.code };
+
+    // Read the row back through Drizzle so its types and timestamp format are
+    // identical to the other paths. The offer is already committed here, so a
+    // failed read must not report the create as failed: answer with the RPC's
+    // own row, names and images blanked (fail closed, like maskOfferRow).
+    let stored: TradeOfferRow | null = null;
+    try {
+      stored = await findOfferByCreateRequest(userId, input.requestId);
+    } catch (error) {
+      logger.warn(
+        "trade:create read-back failed after COMMIT; returning the offer without names/images",
+        { error },
+      );
+    }
+    return {
+      kind: "ok",
+      ...(stored ? await maskOfferRow(stored) : blankOfferRow(offerRowFromRpc(created.offer))),
+      idempotentReplay: created.idempotentReplay,
+    };
+  }
+
+  // Single-copy path for bundles that predate multi-copy listing (they send a
+  // user_cards id). offered_quantity takes its default 1 and there are no extra
+  // copies, which satisfies the same invariant as the RPC's rows.
+  const offeredUserCardId = offered.userCardId;
   const values = {
     offerer_user_id: userId,
-    offered_user_card_id: check.offeredUserCardId,
+    offered_user_card_id: offeredUserCardId,
     offered_card_id: check.offeredCardId,
     offered_streamer_id: check.offeredStreamerId,
     wanted_card_id: check.wantedCardId,
@@ -1459,7 +1679,7 @@ export async function createTradeOffer(input: {
     const constraint = uniqueConstraintName(error);
     if (
       constraint === "idx_trade_offers_open_user_card"
-      || await findOpenOfferForUserCard(input.offeredUserCardId)
+      || await findOpenOfferForUserCard(offeredUserCardId)
     ) {
       return { kind: "error", code: "TRADE_CARD_ALREADY_LISTED" };
     }
@@ -1676,6 +1896,7 @@ function toOfferDto(row: OfferListRow, context: ListContext): TradeOfferDto {
     offeredStreamerId: offer.offered_streamer_id,
     wantedCardId: offer.wanted_card_id,
     wantedStreamerId: offer.wanted_streamer_id,
+    offeredQuantity: offer.offered_quantity,
     wantedQuantity: offer.wanted_quantity,
     offeredCard: normalizeSnapshot(offer.offered_card_snapshot),
     wantedCard: normalizeSnapshot(offer.wanted_card_snapshot),
@@ -2283,7 +2504,13 @@ export type TradeAcceptRpcResult = {
   error?: TradeAcceptRpcError;
   tradeOfferId?: string;
   receivedUserCardId?: string;
+  /** Every copy of the offered card the acceptor received (includes receivedUserCardId). */
+  receivedUserCardIds?: string[];
+  /** Number of copies received; equals receivedUserCardIds.length. */
+  offeredQuantity?: number;
   givenUserCardId?: string;
+  /** Every copy the acceptor gave. First acceptance only (not stored for replays). */
+  givenUserCardIds?: unknown;
   offeredCardSnapshot?: unknown;
   wantedCardSnapshot?: unknown;
   completedAt?: string;
@@ -2317,6 +2544,15 @@ function isValidTradeAcceptRpcResult(
     && result.tradeOfferId.toLowerCase() === expectedTradeOfferId.toLowerCase()
     && typeof result.receivedUserCardId === "string"
     && isCanonicalUuid(result.receivedUserCardId)
+    // The RPC moves exactly offered_quantity copies or raises, on the first
+    // acceptance and on a replay alike, so any other shape is a contract
+    // violation.
+    && Array.isArray(result.receivedUserCardIds)
+    && result.receivedUserCardIds.length === result.offeredQuantity
+    && result.receivedUserCardIds.every(
+      (value) => typeof value === "string" && isCanonicalUuid(value),
+    )
+    && result.receivedUserCardIds.includes(result.receivedUserCardId)
     && typeof result.givenUserCardId === "string"
     && isCanonicalUuid(result.givenUserCardId)
     && Object.prototype.hasOwnProperty.call(result, "offeredCardSnapshot")
@@ -2328,15 +2564,17 @@ function isValidTradeAcceptRpcResult(
 }
 
 /**
- * Calls the 4-argument accept_trade_offer (#1789), which transfers only when
- * `expectedQuantity` — the quantity the viewer was shown and agreed to —
- * equals the offer's wanted_quantity (compare-and-set).
+ * Calls the 5-argument accept_trade_offer (20261211000000), which transfers
+ * only when both quantities the viewer was shown and agreed to — what they give
+ * (`expectedQuantity`, #1789) and what they get (`expectedOfferedQuantity`) —
+ * equal the offer's (compare-and-set).
  */
 async function callAcceptTradeOfferRpc(input: {
   twitchUserId: string;
   tradeOfferId: string;
   requestId: string;
   expectedQuantity: number;
+  expectedOfferedQuantity: number;
 }): Promise<TradeAcceptRpcResult> {
   const { sql: query } = await getDb();
   const rows = await query<Array<{ result: unknown }>>`
@@ -2344,7 +2582,8 @@ async function callAcceptTradeOfferRpc(input: {
         ${input.twitchUserId},
         ${input.tradeOfferId}::uuid,
         ${input.requestId}::uuid,
-        ${input.expectedQuantity}::smallint
+        ${input.expectedQuantity}::smallint,
+        ${input.expectedOfferedQuantity}::smallint
       ) AS result
     `;
   const result = rows[0]?.result;
@@ -2503,6 +2742,8 @@ export async function acceptTradeOffer(input: {
   requestId: string;
   /** wantedQuantity the viewer agreed to (validated by the API route). Default 1. */
   expectedQuantity?: number;
+  /** offeredQuantity the viewer agreed to receive (validated by the API route). Default 1. */
+  expectedOfferedQuantity?: number;
 }): Promise<
   | TradeAcceptRpcResult
   | { success: false; error: "TRADE_BUSY" | TradeAcceptPrecheckError }
@@ -2511,7 +2752,11 @@ export async function acceptTradeOffer(input: {
   if (precheck.error) {
     return { success: false, error: precheck.error };
   }
-  const rpcInput = { ...input, expectedQuantity: input.expectedQuantity ?? 1 };
+  const rpcInput = {
+    ...input,
+    expectedQuantity: input.expectedQuantity ?? 1,
+    expectedOfferedQuantity: input.expectedOfferedQuantity ?? 1,
+  };
 
   let result: TradeAcceptRpcResult;
   try {

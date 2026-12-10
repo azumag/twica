@@ -16,7 +16,11 @@ import {
   type TradeCreateCollectionBlockReason,
   type TradeCreateFormData,
 } from "@/lib/trade-create-flow";
-import { listCrossTradePartnerStreamers, TRADE_MAX_WANTED_QUANTITY } from "@/lib/trade";
+import {
+  listCrossTradePartnerStreamers,
+  TRADE_MAX_OFFERED_QUANTITY,
+  TRADE_MAX_WANTED_QUANTITY,
+} from "@/lib/trade";
 import {
   tradeCreateFlowPath,
   tradeLoginHref,
@@ -414,6 +418,7 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
           wantableRevealsUnownedCards={formData.wantableRevealsUnownedCards}
           wantableRevealsUnownedNames={formData.wantableRevealsUnownedNames}
           maxWantedQuantity={TRADE_MAX_WANTED_QUANTITY}
+          maxOfferedQuantity={TRADE_MAX_OFFERED_QUANTITY}
           initialOfferedCardId={rawOffered}
         />
       ) : null}

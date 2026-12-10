@@ -36,6 +36,7 @@ const fixtures = vi.hoisted(() => ({
     created_at: '2026-01-03T00:00:00Z',
   },
 }));
+vi.mock('@/lib/card-exchange/entry', () => ({ hasEnabledCardExchangeRules: async () => false }));
 vi.mock('@/lib/session', () => ({ getSession: async () => ({ twitchUserId: 'viewer' }) }));
 vi.mock('@/lib/dashboard-data', () => ({
   getStreamerById: async () => ({

@@ -61,6 +61,7 @@ const ALL_CODES: Record<TradeApiErrorCode, true> = {
   TRADE_BID_CARD_NOT_WANTABLE: true,
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: true,
   TRADE_NOT_ENOUGH_CARDS: true,
+  TRADE_AUCTION_QUANTITY_MISMATCH: true,
 };
 
 function jsonResponse(status: number, body: unknown) {
@@ -226,6 +227,7 @@ describe("viewerSides (#1789)", () => {
       wantedCard: card("Wanted"),
       offeredCardId: "card-offered",
       wantedCardId: "card-wanted",
+      offeredQuantity: 1,
       wantedQuantity: 3,
       offerer: { twitchUsername: "offerer" },
       acceptedBy: { twitchUsername: "acceptor" },
@@ -233,16 +235,27 @@ describe("viewerSides (#1789)", () => {
       ...overrides,
     }) as unknown as TradeOfferDto;
 
-  it("offerer gives the offered card (always 1) and gets wantedQuantity copies of the wanted card", () => {
+  it("offerer gives offeredQuantity copies of the offered card and gets wantedQuantity copies of the wanted card", () => {
     const sides = viewerSides(offer({ mineRole: "offerer" }));
     expect(sides.give).toMatchObject({ card: card("Offered"), deleted: false, quantity: 1 });
     expect(sides.get).toMatchObject({ card: card("Wanted"), deleted: false, quantity: 3 });
   });
 
-  it("acceptor gives wantedQuantity copies of the wanted card and gets the offered card (always 1)", () => {
+  it("acceptor gives wantedQuantity copies of the wanted card and gets offeredQuantity copies of the offered card", () => {
     const sides = viewerSides(offer({ mineRole: "acceptor" }));
     expect(sides.give).toMatchObject({ card: card("Wanted"), deleted: false, quantity: 3 });
     expect(sides.get).toMatchObject({ card: card("Offered"), deleted: false, quantity: 1 });
+  });
+
+  it("carries a multi-copy listing's offeredQuantity to the offered side of both roles", () => {
+    expect(viewerSides(offer({ mineRole: "offerer", offeredQuantity: 5 }))).toMatchObject({
+      give: { card: card("Offered"), quantity: 5 },
+      get: { card: card("Wanted"), quantity: 3 },
+    });
+    expect(viewerSides(offer({ mineRole: "acceptor", offeredQuantity: 5 }))).toMatchObject({
+      give: { card: card("Wanted"), quantity: 3 },
+      get: { card: card("Offered"), quantity: 5 },
+    });
   });
 
   it("keeps quantity 1 on both sides for a classic 1:1 offer", () => {

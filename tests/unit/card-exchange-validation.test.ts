@@ -1,0 +1,524 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  parseCardExchangeRequestBody,
+  parseCardExchangeRulesBody,
+  planCardExchangeRulesSave,
+  type CardExchangeRuleDraft,
+  type CardExchangeSaveSnapshot,
+  type CardExchangeStoredRule,
+} from '@/lib/card-exchange/validation'
+
+// 公式交換所の body の解析と検証(設計 tasks/plans/card-exchange-shop.md §5.1 / §5.3 / §8)。
+
+const uuid = (n: number) => `abcdef00-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
+const A = uuid(1)
+const B = uuid(2)
+const X = uuid(3)
+const Y = uuid(4)
+const FOREIGN = uuid(99)
+const RULE_1 = uuid(101)
+const RULE_2 = uuid(102)
+
+const rarityRule = (overrides: Record<string, unknown> = {}) => ({
+  ruleType: 'rarity',
+  inputRarity: 'common',
+  inputQuantity: 1,
+  outputCardId: X,
+  outputQuantity: 1,
+  enabled: true,
+  ...overrides,
+})
+
+const cardRule = (overrides: Record<string, unknown> = {}) => ({
+  ruleType: 'card',
+  inputCardId: A,
+  inputQuantity: 10,
+  outputCardId: X,
+  outputQuantity: 1,
+  enabled: true,
+  ...overrides,
+})
+
+describe('parseCardExchangeRulesBody', () => {
+  it('2種類の形を受け、使わない側の列を null にそろえる。id が無ければ新しいルール', () => {
+    expect(parseCardExchangeRulesBody({ rules: [rarityRule(), cardRule({ id: RULE_1 })] })).toEqual({
+      ok: true,
+      rules: [
+        {
+          id: null,
+          ruleType: 'rarity',
+          inputRarity: 'common',
+          inputCardId: null,
+          inputQuantity: 1,
+          outputCardId: X,
+          outputQuantity: 1,
+          enabled: true,
+        },
+        {
+          id: RULE_1,
+          ruleType: 'card',
+          inputRarity: null,
+          inputCardId: A,
+          inputQuantity: 10,
+          outputCardId: X,
+          outputQuantity: 1,
+          enabled: true,
+        },
+      ],
+    })
+  })
+
+  it('空配列(全ルールの削除)を受ける', () => {
+    expect(parseCardExchangeRulesBody({ rules: [] })).toEqual({ ok: true, rules: [] })
+  })
+
+  it('UUID は小文字へ、レアリティは trim + NFC へ正規化する', () => {
+    const result = parseCardExchangeRulesBody({
+      rules: [
+        // "e" + 結合アクセントは、NFC で1文字の "é" になる。
+        rarityRule({ inputRarity: '  Poké  ', outputCardId: X.toUpperCase() }),
+        cardRule({ id: RULE_1.toUpperCase(), inputCardId: A.toUpperCase(), outputCardId: Y }),
+      ],
+    })
+    expect(result).toMatchObject({
+      ok: true,
+      rules: [
+        { inputRarity: 'Poké', outputCardId: X },
+        { id: RULE_1, inputCardId: A },
+      ],
+    })
+  })
+
+  it.each([undefined, null, 'rules', [], {}, { rules: {} }, { rules: null }])(
+    'body が %j なら INVALID_REQUEST',
+    (body) => {
+      expect(parseCardExchangeRulesBody(body)).toEqual({ ok: false, code: 'INVALID_REQUEST' })
+    },
+  )
+
+  it.each(['inputQuantity', 'outputQuantity'])('%s は 1 と 100 を受ける', (field) => {
+    for (const value of [1, 100]) {
+      expect(parseCardExchangeRulesBody({ rules: [rarityRule({ [field]: value })] }).ok).toBe(true)
+    }
+  })
+
+  it.each(['inputQuantity', 'outputQuantity'])('%s は範囲外と整数以外を拒否する', (field) => {
+    for (const value of [0, 101, -1, 1.5, Number.NaN, '5', null, undefined]) {
+      expect(parseCardExchangeRulesBody({ rules: [rarityRule({ [field]: value })] })).toEqual({
+        ok: false,
+        code: 'INVALID_REQUEST',
+        ruleIndex: 0,
+      })
+    }
+  })
+
+  it('レアリティ名は40文字まで', () => {
+    expect(parseCardExchangeRulesBody({ rules: [rarityRule({ inputRarity: 'a'.repeat(40) })] }).ok).toBe(true)
+    expect(parseCardExchangeRulesBody({ rules: [rarityRule({ inputRarity: 'a'.repeat(41) })] }).ok).toBe(false)
+  })
+
+  it.each([
+    ['空白だけのレアリティ', rarityRule({ inputRarity: '   ' })],
+    ['文字列でないレアリティ', rarityRule({ inputRarity: 1 })],
+    ['制御文字', rarityRule({ inputRarity: 'a\u0000b' })],
+    ['Bidi 制御文字', rarityRule({ inputRarity: 'a‮b' })],
+    ['レアリティ別なのに入力カードがある', rarityRule({ inputCardId: A })],
+    ['レアリティ別なのにレアリティが無い', rarityRule({ inputRarity: undefined })],
+    ['カード個別なのにレアリティがある', cardRule({ inputRarity: 'common' })],
+    ['カード個別なのに入力カードが無い', cardRule({ inputCardId: null })],
+    ['入力カードが UUID でない', cardRule({ inputCardId: 'card-1' })],
+    ['受け取りカードが UUID でない', rarityRule({ outputCardId: 'card-1' })],
+    ['未知の種類', rarityRule({ ruleType: 'pack' })],
+    ['enabled が無い', rarityRule({ enabled: undefined })],
+    ['enabled が文字列', rarityRule({ enabled: 'true' })],
+    ['id が UUID でない', rarityRule({ id: 'rule-1' })],
+    ['行がオブジェクトでない', null],
+  ])('%s は INVALID_REQUEST', (_label, rule) => {
+    expect(parseCardExchangeRulesBody({ rules: [rule] })).toEqual({
+      ok: false,
+      code: 'INVALID_REQUEST',
+      ruleIndex: 0,
+    })
+  })
+
+  it('使わない側の列は null でもよい', () => {
+    expect(
+      parseCardExchangeRulesBody({
+        rules: [rarityRule({ inputCardId: null }), cardRule({ inputRarity: null, outputCardId: Y })],
+      }).ok,
+    ).toBe(true)
+  })
+
+  it('同じ id の行が2つあれば INVALID_REQUEST(大文字小文字の違いは同じ id)', () => {
+    expect(
+      parseCardExchangeRulesBody({
+        rules: [rarityRule({ id: RULE_1 }), cardRule({ id: RULE_1.toUpperCase() })],
+      }),
+    ).toEqual({ ok: false, code: 'INVALID_REQUEST', ruleIndex: 1 })
+  })
+
+  it('入力と受け取りが同じカード個別ルールは自己ループ(正規化後に比べる)', () => {
+    expect(
+      parseCardExchangeRulesBody({ rules: [cardRule({ outputCardId: A.toUpperCase() })] }),
+    ).toEqual({ ok: false, code: 'EXCHANGE_RULE_SELF_LOOP', ruleIndex: 0 })
+  })
+
+  it.each([
+    ['レアリティ別', [rarityRule(), rarityRule({ inputRarity: ' common ', inputQuantity: 5 })]],
+    ['カード個別', [cardRule(), cardRule({ inputCardId: A.toUpperCase(), inputQuantity: 5 })]],
+  ])('%s で同じ (入力, 受け取り) の組は、レートが違っても重複', (_label, rules) => {
+    expect(parseCardExchangeRulesBody({ rules })).toEqual({
+      ok: false,
+      code: 'EXCHANGE_RULE_DUPLICATE',
+      ruleIndex: 1,
+    })
+  })
+
+  it('同じ入力でも受け取りが違えば何本でも置ける(D5)', () => {
+    expect(
+      parseCardExchangeRulesBody({
+        rules: [
+          rarityRule(),
+          rarityRule({ outputCardId: Y }),
+          cardRule(),
+          cardRule({ outputCardId: Y }),
+        ],
+      }).ok,
+    ).toBe(true)
+  })
+
+  it('総数は100本まで', () => {
+    const rules = (count: number) =>
+      Array.from({ length: count }, (_, i) => rarityRule({ inputRarity: `r${i}` }))
+    expect(parseCardExchangeRulesBody({ rules: rules(100) }).ok).toBe(true)
+    expect(parseCardExchangeRulesBody({ rules: rules(101) })).toEqual({
+      ok: false,
+      code: 'EXCHANGE_RULE_LIMIT',
+    })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// planCardExchangeRulesSave
+// ---------------------------------------------------------------------------
+
+const PLAIN = { isCompletionReward: false }
+
+const snapshot = (overrides: Partial<CardExchangeSaveSnapshot> = {}): CardExchangeSaveSnapshot => ({
+  existingRules: [],
+  rarities: new Set(['common', 'rare']),
+  cards: new Map([
+    [A, PLAIN],
+    [B, PLAIN],
+    [X, PLAIN],
+    [Y, PLAIN],
+  ]),
+  ...overrides,
+})
+
+const storedRarity: CardExchangeStoredRule = {
+  id: RULE_1,
+  ruleType: 'rarity',
+  inputRarity: 'common',
+  inputCardId: null,
+  inputQuantity: 1,
+  outputCardId: X,
+  outputQuantity: 1,
+  enabled: true,
+}
+
+const storedCard: CardExchangeStoredRule = {
+  id: RULE_2,
+  ruleType: 'card',
+  inputRarity: null,
+  inputCardId: A,
+  inputQuantity: 10,
+  outputCardId: B,
+  outputQuantity: 1,
+  enabled: true,
+}
+
+const newCardRule = (inputCardId: string, outputCardId: string): CardExchangeRuleDraft => ({
+  id: null,
+  ruleType: 'card',
+  inputRarity: null,
+  inputCardId,
+  inputQuantity: 1,
+  outputCardId,
+  outputQuantity: 1,
+  enabled: true,
+})
+
+describe('planCardExchangeRulesSave: 差分', () => {
+  it('内容の変わらない行は何もせず、id の無い行は追加、送られない行は削除する', () => {
+    const added = newCardRule(B, Y)
+    expect(
+      planCardExchangeRulesSave(
+        [storedRarity, added],
+        snapshot({ existingRules: [storedRarity, storedCard] }),
+      ),
+    ).toEqual({ ok: true, plan: { deleteIds: [RULE_2], updates: [], inserts: [added] } })
+  })
+
+  it.each([
+    ['inputQuantity', { inputQuantity: 2 }],
+    ['outputQuantity', { outputQuantity: 2 }],
+    ['enabled', { enabled: false }],
+  ])('%s の変更は UPDATE', (_label, change) => {
+    const changed = { ...storedRarity, ...change }
+    expect(
+      planCardExchangeRulesSave([changed], snapshot({ existingRules: [storedRarity] })),
+    ).toEqual({
+      ok: true,
+      plan: {
+        deleteIds: [],
+        updates: [
+          {
+            id: RULE_1,
+            inputQuantity: changed.inputQuantity,
+            outputQuantity: changed.outputQuantity,
+            enabled: changed.enabled,
+          },
+        ],
+        inserts: [],
+      },
+    })
+  })
+
+  it.each<[string, CardExchangeRuleDraft]>([
+    ['種類', { ...newCardRule(A, X), id: RULE_1 }],
+    ['入力レアリティ', { ...storedRarity, inputRarity: 'rare' } as CardExchangeRuleDraft],
+    ['受け取りカード', { ...storedRarity, outputCardId: Y }],
+  ])('保存済みルールの%sは変えられない', (_label, changed) => {
+    expect(
+      planCardExchangeRulesSave([changed], snapshot({ existingRules: [storedRarity] })),
+    ).toEqual({ ok: false, code: 'EXCHANGE_RULE_IMMUTABLE', ruleIndex: 0 })
+  })
+
+  it('保存済みルールの入力カードは変えられない', () => {
+    expect(
+      planCardExchangeRulesSave(
+        [{ ...storedCard, inputCardId: Y } as CardExchangeRuleDraft],
+        snapshot({ existingRules: [storedCard] }),
+      ),
+    ).toEqual({ ok: false, code: 'EXCHANGE_RULE_IMMUTABLE', ruleIndex: 0 })
+  })
+
+  it('保存済みに無い id は EXCHANGE_RULE_NOT_FOUND', () => {
+    expect(planCardExchangeRulesSave([storedRarity], snapshot())).toEqual({
+      ok: false,
+      code: 'EXCHANGE_RULE_NOT_FOUND',
+      ruleIndex: 0,
+    })
+  })
+})
+
+describe('planCardExchangeRulesSave: DB の状態との突き合わせ', () => {
+  it.each([
+    ['受け取りカード', newCardRule(A, FOREIGN)],
+    ['入力カード', newCardRule(FOREIGN, X)],
+  ])('%sが自分のカードでなければ EXCHANGE_RULE_FOREIGN_CARD', (_label, rule) => {
+    expect(planCardExchangeRulesSave([rule], snapshot())).toEqual({
+      ok: false,
+      code: 'EXCHANGE_RULE_FOREIGN_CARD',
+      ruleIndex: 0,
+    })
+  })
+
+  // 保存した後で状態が変わった行は、内容を変えなければ再保存できる(他の行の編集を妨げない)。
+  // 新しい行と、内容を変える行は拒否する。
+  it.each<[string, CardExchangeStoredRule, Partial<CardExchangeSaveSnapshot>]>([
+    ['EXCHANGE_RULE_UNKNOWN_RARITY', storedRarity, { rarities: new Set(['rare']) }],
+    [
+      'EXCHANGE_RULE_REWARD_OUTPUT',
+      storedRarity,
+      { cards: new Map([[X, { isCompletionReward: true }]]) },
+    ],
+  ])('%s: 新規と変更は拒否し、無変更の再保存は通す', (code, stored, state) => {
+    const rejected = { ok: false, code, ruleIndex: 0 }
+    expect(planCardExchangeRulesSave([{ ...stored, id: null }], snapshot(state))).toEqual(rejected)
+
+    const withStored = snapshot({ ...state, existingRules: [stored] })
+    expect(
+      planCardExchangeRulesSave([{ ...stored, outputQuantity: 2 }], withStored),
+    ).toEqual(rejected)
+    expect(planCardExchangeRulesSave([stored], withStored)).toEqual({
+      ok: true,
+      plan: { deleteIds: [], updates: [], inserts: [] },
+    })
+  })
+
+  it('コンプ報酬カードは入力にはできる(E4)', () => {
+    const state = snapshot({
+      cards: new Map([
+        [A, { isCompletionReward: true }],
+        [X, PLAIN],
+      ]),
+    })
+    expect(planCardExchangeRulesSave([newCardRule(A, X)], state).ok).toBe(true)
+  })
+
+  it('循環があれば、循環をなす行の位置と id を返す(無効のルールも辺に数える)', () => {
+    const disabled = { ...storedCard, enabled: false }
+    expect(
+      planCardExchangeRulesSave(
+        [storedRarity, disabled, newCardRule(B, A)],
+        snapshot({ existingRules: [storedRarity, disabled] }),
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'EXCHANGE_RULE_CYCLE',
+      cycle: [
+        { ruleIndex: 1, id: RULE_2 },
+        { ruleIndex: 2, id: null },
+      ],
+    })
+  })
+
+  it('循環の片側を削除する保存は通る(保存後の集合で判定する)', () => {
+    expect(
+      planCardExchangeRulesSave([newCardRule(B, A)], snapshot({ existingRules: [storedCard] })).ok,
+    ).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// parseCardExchangeRequestBody
+// ---------------------------------------------------------------------------
+
+const rarityRequest = (
+  items: unknown,
+  rate: { inputQuantity?: number; outputQuantity?: number } = {},
+) => ({
+  ruleId: RULE_1,
+  requestId: uuid(500),
+  expected: {
+    ruleType: 'rarity',
+    inputRarity: 'common',
+    inputQuantity: 1,
+    outputCardId: X,
+    outputQuantity: 1,
+    ...rate,
+  },
+  items,
+})
+
+const cardRequest = (items: unknown) => ({
+  ruleId: RULE_2,
+  requestId: uuid(501),
+  expected: {
+    ruleType: 'card',
+    inputCardId: A,
+    inputQuantity: 10,
+    outputCardId: X,
+    outputQuantity: 1,
+  },
+  items,
+})
+
+describe('parseCardExchangeRequestBody', () => {
+  it('レアリティ別は複数カードを混ぜて出せる。UUID は小文字へ正規化する', () => {
+    const body = rarityRequest(
+      [
+        { cardId: A.toUpperCase(), quantity: 3 },
+        { cardId: B, quantity: 7 },
+      ],
+      { inputQuantity: 10 },
+    )
+    expect(
+      parseCardExchangeRequestBody({
+        ...body,
+        ruleId: RULE_1.toUpperCase(),
+        requestId: body.requestId.toUpperCase(),
+      }),
+    ).toEqual({
+      ok: true,
+      request: {
+        ruleId: RULE_1,
+        requestId: body.requestId,
+        expected: {
+          ruleType: 'rarity',
+          inputRarity: 'common',
+          inputCardId: null,
+          inputQuantity: 10,
+          outputCardId: X,
+          outputQuantity: 1,
+        },
+        items: [
+          { cardId: A, quantity: 3 },
+          { cardId: B, quantity: 7 },
+        ],
+      },
+    })
+  })
+
+  it('カード個別は入力カード1種類を K×N 枚', () => {
+    expect(parseCardExchangeRequestBody(cardRequest([{ cardId: A, quantity: 20 }])).ok).toBe(true)
+  })
+
+  const one = [{ cardId: A, quantity: 1 }]
+  it.each<[string, unknown]>([
+    ['body が null', null],
+    ['expected が無い', { ...rarityRequest(one), expected: undefined }],
+    ['ruleId が不正', { ...rarityRequest(one), ruleId: 'x' }],
+    ['requestId が無い', { ...rarityRequest(one), requestId: undefined }],
+    ['expected の枚数が範囲外', rarityRequest(one, { inputQuantity: 0 })],
+    ['items が配列でない', rarityRequest({})],
+    ['items が空', rarityRequest([])],
+    ['要素がオブジェクトでない', rarityRequest([null])],
+    ['cardId が不正', rarityRequest([{ cardId: 'x', quantity: 1 }])],
+    ['quantity が 0', rarityRequest([{ cardId: A, quantity: 0 }])],
+    ['quantity が小数', rarityRequest([{ cardId: A, quantity: 1.5 }])],
+    ['quantity が文字列', rarityRequest([{ cardId: A, quantity: '1' }])],
+    ['カードが重複', rarityRequest([...one, { cardId: A.toUpperCase(), quantity: 1 }])],
+    ['カード個別で別のカード', cardRequest([{ cardId: B, quantity: 10 }])],
+    [
+      'カード個別で2種類',
+      cardRequest([
+        { cardId: A, quantity: 10 },
+        { cardId: B, quantity: 10 },
+      ]),
+    ],
+  ])('%s は INVALID_REQUEST', (_label, body) => {
+    expect(parseCardExchangeRequestBody(body)).toEqual({ ok: false, code: 'INVALID_REQUEST' })
+  })
+
+  it('合計が N の倍数でなければ INVALID_QUANTITY', () => {
+    expect(parseCardExchangeRequestBody(cardRequest([{ cardId: A, quantity: 15 }]))).toEqual({
+      ok: false,
+      code: 'INVALID_QUANTITY',
+    })
+  })
+
+  it('出す枚数は200まで', () => {
+    expect(parseCardExchangeRequestBody(rarityRequest([{ cardId: A, quantity: 200 }])).ok).toBe(true)
+    expect(
+      parseCardExchangeRequestBody(
+        rarityRequest([
+          { cardId: A, quantity: 200 },
+          { cardId: B, quantity: 1 },
+        ]),
+      ),
+    ).toEqual({ ok: false, code: 'LIMIT_EXCEEDED' })
+  })
+
+  it('受け取る枚数(K×M)は200まで', () => {
+    const rate = { outputQuantity: 100 }
+    expect(
+      parseCardExchangeRequestBody(rarityRequest([{ cardId: A, quantity: 2 }], rate)).ok,
+    ).toBe(true)
+    expect(parseCardExchangeRequestBody(rarityRequest([{ cardId: A, quantity: 3 }], rate))).toEqual({
+      ok: false,
+      code: 'LIMIT_EXCEEDED',
+    })
+  })
+
+  it('items が200行を超えれば LIMIT_EXCEEDED', () => {
+    const items = Array.from({ length: 201 }, (_, i) => ({ cardId: uuid(1000 + i), quantity: 1 }))
+    expect(parseCardExchangeRequestBody(rarityRequest(items))).toEqual({
+      ok: false,
+      code: 'LIMIT_EXCEEDED',
+    })
+  })
+})

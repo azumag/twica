@@ -29,6 +29,7 @@ export function makeAuction(overrides: Partial<TradeAuctionDto> = {}): TradeAuct
     id: "auction-1",
     offeredCardId: "card-dragon",
     offeredStreamerId: "s-1",
+    offeredQuantity: 1,
     offeredCard: { name: "Auction Dragon", rarity: "epic", imageUrl: null, collectionNumber: null },
     // 2 days 5 hours after NOW.
     endsAt: new Date(NOW + 53 * HOUR).toISOString(),

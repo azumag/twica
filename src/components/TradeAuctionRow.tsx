@@ -50,6 +50,7 @@ export default function TradeAuctionRow({ auction, showStreamer, detailHref }: T
         <div className="min-w-0 flex-1">
           <TradeCardSummary
             card={auction.offeredCard}
+            quantity={auction.offeredQuantity}
             deleted={auction.offeredCardId === null}
             label={t("auctionOfferedCardLabel")}
             streamer={showStreamer ? auction.offeredStreamer : null}

@@ -16,6 +16,7 @@ vi.mock("@/lib/session", () => ({ getSession: mocks.getSession }));
 vi.mock("@/lib/trade", () => ({
   // Mirrors the real constant (the real module pulls in the DB layer).
   TRADE_MAX_WANTED_QUANTITY: 10,
+  TRADE_MAX_OFFERED_QUANTITY: 200,
   acceptTradeOffer: mocks.acceptTradeOffer,
   getTradeOfferAuditParticipants: mocks.getTradeOfferAuditParticipants,
 }));
@@ -173,6 +174,7 @@ describe("POST /api/trades/[id]/accept (#724)", () => {
         tradeOfferId: OFFER_ID,
         requestId: REQUEST_ID,
         expectedQuantity: 1,
+        expectedOfferedQuantity: 1,
       });
     });
 
@@ -216,6 +218,59 @@ describe("POST /api/trades/[id]/accept (#724)", () => {
       expect(response.status).toBe(409);
       expect((await response.json()).code).toBe("TRADE_OFFER_UNAVAILABLE");
       expect(mocks.loggerInfo).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("offeredQuantity (copies the viewer was shown as receiving)", () => {
+    const post = async (body: Record<string, unknown>) => {
+      const { POST } = await import("@/app/api/trades/[id]/accept/route");
+      return POST(request(body), { params: Promise.resolve({ id: OFFER_ID }) });
+    };
+    const RECEIVED_IDS = Array.from(
+      { length: 200 },
+      (_, index) => `44444444-4444-4444-8444-${String(index + 1).padStart(12, "0")}`,
+    );
+    const accepted = (offeredQuantity: number) =>
+      mocks.acceptTradeOffer.mockResolvedValue({
+        success: true,
+        tradeOfferId: OFFER_ID,
+        givenUserCardId: GIVEN_IDS[0],
+        receivedUserCardId: RECEIVED_IDS[0],
+        receivedUserCardIds: RECEIVED_IDS.slice(0, offeredQuantity),
+        offeredQuantity,
+        idempotentReplay: false,
+      });
+
+    it.each([1, 3, 200])("passes offeredQuantity %d as expectedOfferedQuantity", async (quantity) => {
+      accepted(quantity);
+      const response = await post({ requestId: REQUEST_ID, offeredQuantity: quantity });
+      expect(response.status).toBe(200);
+      expect(mocks.acceptTradeOffer).toHaveBeenCalledWith(
+        expect.objectContaining({ expectedOfferedQuantity: quantity }),
+      );
+      expect((await response.json()).receivedUserCardIds).toHaveLength(quantity);
+    });
+
+    it.each([
+      ["0", 0],
+      ["201", 201],
+      ["1.5", 1.5],
+      ["a string", "2"],
+      ["null", null],
+    ])("answers 400 INVALID_REQUEST for offeredQuantity %s without calling the service", async (_label, value) => {
+      const response = await post({ requestId: REQUEST_ID, offeredQuantity: value });
+      expect(response.status).toBe(400);
+      expect((await response.json()).code).toBe("INVALID_REQUEST");
+      expect(mocks.acceptTradeOffer).not.toHaveBeenCalled();
+    });
+
+    it("logs the count and the representative id, never the whole list of received copies", async () => {
+      accepted(200);
+      await post({ requestId: REQUEST_ID, offeredQuantity: 200 });
+      const call = mocks.loggerInfo.mock.calls.find(([message]) => message === "Card trade completed");
+      expect(call?.[1]).toMatchObject({ offeredQuantity: 200, receivedUserCardId: RECEIVED_IDS[0] });
+      expect(call?.[1]).not.toHaveProperty("receivedUserCardIds");
+      expect(JSON.stringify(call?.[1])).not.toContain(RECEIVED_IDS[1]);
     });
   });
 
@@ -334,6 +389,25 @@ describe("POST /api/trades/[id]/accept (#724)", () => {
         "Trade given user card ids could not be fully reconstructed",
         expect.objectContaining({ tradeOfferId: OFFER_ID, wantedQuantity: 3, lookedUpCount: looked.length }),
       );
+    });
+
+    it("prefers the list the RPC returns on a first acceptance over the reconstruction", async () => {
+      mocks.acceptTradeOffer.mockResolvedValue({
+        success: true,
+        tradeOfferId: OFFER_ID,
+        givenUserCardId: GIVEN_IDS[0],
+        givenUserCardIds: givenIds(3),
+        idempotentReplay: false,
+      });
+      mocks.getTradeOfferAuditParticipants.mockResolvedValue({
+        offererTwitchUserId: "offerer-1",
+        givenUserCardIds: [],
+      });
+
+      const response = await post(3);
+
+      expect((await response.json()).givenUserCardIds).toEqual(givenIds(3));
+      expect(mocks.loggerWarn).not.toHaveBeenCalled();
     });
 
     it("does not warn for an idempotent replay whose copies were traded on meanwhile", async () => {

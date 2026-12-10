@@ -100,6 +100,7 @@ jobs:
               - 'tests/fixtures/add-card-trading-postgres.sql'
               - 'tests/fixtures/add-card-trading-concurrency.sh'
               - 'tests/fixtures/trade-auction-concurrency.sh'
+              - 'tests/fixtures/card-exchange-concurrency.sh'
               - 'tests/fixtures/redemption-ranking-exclusions-postgres.sql'
               - 'tests/fixtures/stats-ranking-ties-postgres.sql'
               - 'tests/fixtures/pack-completion-rewards-postgres.sql'
@@ -119,10 +120,18 @@ jobs:
               - 'tests/integration/trade-visibility-pg.test.ts'
               # 設定 API の旧列ミラー UPDATE（unownedCardDetailsMirrorSql）を実PGで検証する。
               - 'tests/integration/streamer-settings-mirror-pg.test.ts'
+              # Issue #2112: 新旧列の食い違いを補正する migration の対象条件と冪等性を実PGで検証する。
+              - 'tests/integration/unowned-card-visibility-reconciliation-migration-pg.test.ts'
               - 'src/lib/unowned-card-visibility.ts'
               - 'src/app/api/streamer/settings/route.ts'
               - 'tests/integration/trade-auction-pg.test.ts'
               - 'tests/integration/trade-wanted-restriction-pg.test.ts'
+              - 'tests/integration/trade-multi-copy-pg.test.ts'
+              # 公式交換所の migration・RPC・トリガーの実DB検証。この suite は
+              # schema.ts と実DBの突き合わせに verify-db-schema.js の解析も使う。
+              - 'tests/integration/card-exchange-pg.test.ts'
+              - 'src/lib/card-exchange/**'
+              - 'scripts/verify-db-schema.js'
               # chat-outbox-watch.yml（Issue #1837 の滞留watchdog）の観測 SQL と
               # アラート判定を同じく実PG17で検証する。判定 block の変更でも実行する。
               - 'tests/fixtures/chat-outbox-watch-pg17.mjs'
@@ -678,6 +687,14 @@ jobs:
           PGPASSWORD: postgres
         run: bash tests/fixtures/trade-auction-concurrency.sh
 
+      - name: Verify card exchange shop concurrent lock fencing
+        # 公式交換所: 同じ requestId の同時実行・ルール保存どうし(循環と上限)・
+        # 交換と保存/出品/ガチャ/カード削除の競合を、実際の2接続のロック待ちで
+        # 検証する。各シナリオは tests/fixtures/card-exchange-concurrency.sh 冒頭参照。
+        env:
+          PGPASSWORD: postgres
+        run: bash tests/fixtures/card-exchange-concurrency.sh
+
       - name: Verify redemption ranking exclusions
         # #1034/#1032 Auto Review必須指摘: SQL文字列の正規表現テストだけでは、
         # BOTアカウント連携解除(物理DELETE)によるtrg_sync_channel_point_usage_stat_bot_account
@@ -751,6 +768,14 @@ jobs:
           STREAMER_SETTINGS_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: npx vitest run tests/integration/streamer-settings-mirror-pg.test.ts
 
+      - name: Verify unowned-card visibility reconciliation migration against PostgreSQL
+        # Issue #2112: 食い違い行だけを補正し、正当な部分公開・整合済み行を
+        # 変更しないことと、同じ migration ファイルの再実行が no-op であることを
+        # 実 PostgreSQL 17 で確認する。
+        env:
+          UNOWNED_RECONCILIATION_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: npx vitest run tests/integration/unowned-card-visibility-reconciliation-migration-pg.test.ts
+
       - name: Verify trade auctions against PostgreSQL
         # #1791: オークションの RPC・拘束判定・trade_offers トリガー・accept の
         # 支払い除外を、アプリの service 関数経由で実 DB に対して検証する。
@@ -765,6 +790,21 @@ jobs:
         env:
           TRADE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: npx vitest run tests/integration/trade-wanted-restriction-pg.test.ts
+
+      - name: Verify multi-copy trade listings against PostgreSQL
+        # 出品側の複数枚指定（20261211000000）: 作成・追加コピーの拘束・N対M の応諾と成立・
+        # 旧シグネチャの互換ラッパーを実 DB に対して検証する。TRADE_TEST_DATABASE_URL が
+        # 無いとスイート全体が skip されるため、test job の test:integration では実行されない。
+        env:
+          TRADE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: npx vitest run tests/integration/trade-multi-copy-pg.test.ts
+
+      - name: Verify card exchange shop against PostgreSQL
+        # 公式交換所の交換 RPC(エラーコード・冪等リプレイ・循環しない不変条件)と
+        # ルール表のトリガー・権限・schema.ts の列定義を、実 DB に対して検証する。
+        env:
+          CARD_EXCHANGE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: npx vitest run tests/integration/card-exchange-pg.test.ts
 
       - name: Verify chat outbox attempt accounting against PostgreSQL
         env:

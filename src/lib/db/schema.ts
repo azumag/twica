@@ -575,6 +575,31 @@ export const streamerAdditionalGachaRewardsWithPackNames = pgTable('streamer_add
 })
 
 /**
+ * 確定枠（guaranteed_rarities / guaranteed_count, 20261130120000）まで含む追加報酬の定義。
+ *
+ * 本体・WithPackNames に列を足さない理由は WithPackNames と同じ: 追加報酬の `.insert()` /
+ * 引数なし `.returning()` は定義の全列を列挙するため、足すと migration 未適用のデプロイ窓で
+ * 確定と無関係な作成・更新まで 42703 になる。この定義は次の経路だけが使う。
+ *   - 読み取り（GET・bootstrap・EventSub 抽選）: 最初にこの定義で SELECT し、確定列の 42703
+ *     なら従来チェイン（確定列なし）へ落として `[] / 0` を補う。
+ *   - 書き込み: 確定が有効（guaranteed_count > 0）な POST / PUT、および PUT の draw_count 変更時の
+ *     保証解除・切り詰め。確定列の 42703 は 503（設定の黙った欠落を防ぐ。保証なしの保存は
+ *     この定義を使わず従来経路のまま続行する）。
+ *
+ * reward_pack_names も含めるのは、確定列を持つ DB には必ず先行 migration（20261108120000）
+ * の列もあるため（migration は順に適用される）。定義を1つに保ち、フォールバックの組み合わせ
+ * 爆発を避ける。
+ */
+export const streamerAdditionalGachaRewardsWithGuarantee = pgTable('streamer_additional_gacha_rewards', {
+  ...additionalGachaRewardBaseColumns(),
+  reward_pack_names: jsonb('reward_pack_names').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  // 20261130120000: 確定枠の対象レアリティ群（[] = 確定なし）。要素の存在検証はアプリ層。
+  guaranteed_rarities: jsonb('guaranteed_rarities').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  // 20261130120000: N連の末尾に適用する確定枚数（0 = 確定なし。CHECK: <= draw_count <= 15）。
+  guaranteed_count: integer('guaranteed_count').notNull().default(0),
+})
+
+/**
  * Issue #2005 (任意2): collection_name 列欠落窓（#393 フォールバック）の
  * INSERT 再試行用の縮退定義。`.insert()` は values に無い列も `default` として
  * 列挙するため、payload からキーを delete するだけでは列を剥がせない。
@@ -898,7 +923,8 @@ export const cardStoneTransactions = pgTable('card_stone_transactions', {
 
 // -----------------------------------------------------------------------------
 // trade_offers（カードトレードのオープンオファー。completed 行がそのまま履歴になる）
-// 根拠: 20260817100000 初版（Issue #722, #715 子2）、20261011120000（#1789 wanted_quantity）
+// 根拠: 20260817100000 初版（Issue #722, #715 子2）、20261011120000（#1789 wanted_quantity）、
+//       20261211000000（出品側の複数枚指定 offered_quantity）
 // -----------------------------------------------------------------------------
 // 列定義はファクトリで共有する。Drizzle の pgTable は列ビルダーからテーブルごとに列
 // オブジェクトを生成するため、同じビルダーを2つのテーブルへ渡さず、呼び出しごとに新しい
@@ -937,11 +963,27 @@ export const tradeOffers = pgTable('trade_offers', {
   ...tradeOfferBaseColumns(),
   // #1789: 応諾者が渡す wanted_card_id のコピー枚数（1〜10。CHECK は DB 側で担保）
   wanted_quantity: smallint('wanted_quantity').notNull().default(1),
+  // 出品者が渡す offered_card_id のコピー枚数（1〜200。CHECK は DB 側で担保）。
+  // offered_user_card_id（代表コピー）1枚 + tradeOfferExtraCopies の offered_quantity - 1 枚。
+  // 全列の select / insert / returning がこの列を参照するため、20261211000000 を
+  // DB に適用する前にこの定義を含むアプリをデプロイすると 42703 になる
+  // （tasks/plans/trade-multi-copy-listing.md §1.9。アプリ側の縮退は入れない）。
+  offered_quantity: smallint('offered_quantity').notNull().default(1),
+})
+
+// 複数枚の通常出品の、代表コピー以外のコピー（20261211000000）。書き込みは
+// create_trade_offer RPC だけが行う。拘束中かどうかは親の status から DB 関数
+// trade_copy_locked が導出する。
+export const tradeOfferExtraCopies = pgTable('trade_offer_extra_copies', {
+  offer_id: uuid('offer_id').notNull(),
+  // 意図的に FK なし（trade_offers.offered_user_card_id と同じ理由）
+  user_card_id: uuid('user_card_id').notNull(),
 })
 
 // -----------------------------------------------------------------------------
 // trade_auctions / trade_auction_bids / trade_auction_bid_items（オークション形式の出品）
-// 根拠: 20261018030000_trade_auctions.sql（Issue #1791）
+// 根拠: 20261018030000_trade_auctions.sql（Issue #1791）、
+//       20261211000000（出品側の複数枚指定 offered_quantity / trade_auction_extra_copies）
 // 書き込みはすべて同 migration の RPC（create/place/withdraw/cancel/settle）が行う。
 // アプリはこれらの定義を一覧・詳細の読み取りにだけ使う（src/lib/trade-auction.ts）。
 // migration 未適用の窓では参照すると 42P01 になるため、オークション API は 503 を返し、
@@ -966,6 +1008,18 @@ export const tradeAuctions = pgTable('trade_auctions', {
   completed_at: timestamp('completed_at', { withTimezone: true, mode: 'string' }),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  // 出品者が渡す offered_card_id のコピー枚数（1〜200。CHECK は DB 側で担保）。
+  // offered_user_card_id（代表コピー）1枚 + tradeAuctionExtraCopies の offered_quantity - 1 枚。
+  // デプロイ順の注意は tradeOffers.offered_quantity のコメントと同じ。
+  offered_quantity: smallint('offered_quantity').notNull().default(1),
+})
+
+// 複数枚のオークション出品の、代表コピー以外のコピー（20261211000000）。書き込みは
+// create_trade_auction RPC だけが行う。
+export const tradeAuctionExtraCopies = pgTable('trade_auction_extra_copies', {
+  auction_id: uuid('auction_id').notNull(),
+  // 意図的に FK なし
+  user_card_id: uuid('user_card_id').notNull(),
 })
 
 export const tradeAuctionBids = pgTable('trade_auction_bids', {
@@ -1017,6 +1071,56 @@ export const tradeWantedAllowlistRules = pgTable('trade_wanted_allowlist_rules',
 export const tradeWantedAllowlistItems = pgTable('trade_wanted_allowlist_items', {
   streamer_id: uuid('streamer_id').notNull(),
   wanted_card_id: uuid('wanted_card_id').notNull(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
+// -----------------------------------------------------------------------------
+// card_exchange_rules / card_exchange_transactions（公式交換所）
+// 根拠: 20261210000000_add_card_exchange_shop.sql（設計 tasks/plans/card-exchange-shop.md §4）
+//
+// rules は配信者の保存 API が直接書く。不変条件（id ごとの入力・受け取りの不変、
+// 他配信者カードの拒否、総数 100、カード個別ルールの非循環）は DB のトリガーが強制し、
+// 総数と循環は COMMIT 時に P0752 / P0753 として投げられる。
+// transactions は RPC execute_card_exchange だけが書く（アプリは読み取り専用）。
+// CHECK・partial UNIQUE・FK はこのファイルの方針どおり定義しない（実 DB 側が正）。
+// -----------------------------------------------------------------------------
+export const cardExchangeRules = pgTable('card_exchange_rules', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  streamer_id: uuid('streamer_id').notNull(),
+  // 'rarity' | 'card'（CHECK 制約は DB 側で担保）
+  rule_type: text('rule_type').$type<'rarity' | 'card'>().notNull(),
+  // rule_type='rarity' のときだけ非 NULL
+  input_rarity: text('input_rarity'),
+  // rule_type='card' のときだけ非 NULL
+  input_card_id: uuid('input_card_id'),
+  // 1〜100（CHECK は DB 側で担保）
+  input_quantity: smallint('input_quantity').notNull(),
+  output_card_id: uuid('output_card_id').notNull(),
+  // 1〜100（CHECK は DB 側で担保）
+  output_quantity: smallint('output_quantity').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  // 自動更新トリガーは無い。UPDATE する側が設定する
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
+export const cardExchangeTransactions = pgTable('card_exchange_transactions', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  user_id: uuid('user_id').notNull(),
+  streamer_id: uuid('streamer_id').notNull(),
+  // ON DELETE SET NULL のため NULL 許容（表示はスナップショット）
+  rule_id: uuid('rule_id'),
+  output_card_id: uuid('output_card_id'),
+  // {ruleType, inputRarity | inputCard, inputQuantity, outputQuantity, outputCard}
+  rule_snapshot: jsonb('rule_snapshot').$type<Json>().notNull(),
+  // [{cardId, name, rarity, quantity}]
+  consumed_items: jsonb('consumed_items').$type<Json>().notNull(),
+  sets: smallint('sets').notNull(),
+  // 消した / 作った user_cards.id（FK なし）
+  consumed_user_card_ids: uuid('consumed_user_card_ids').array().notNull(),
+  granted_user_card_ids: uuid('granted_user_card_ids').array().notNull(),
+  // 冪等性キー（UNIQUE (user_id, request_id)）
+  request_id: uuid('request_id').notNull(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
 })
 

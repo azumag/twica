@@ -230,7 +230,8 @@ describe("TradeAuctionDetail bidder", () => {
     fireEvent.click(submit);
     expect(await screen.findByText(ja.auctionBidSuccess)).toBeInTheDocument();
     expect(posts).toHaveLength(1);
-    expect(posts[0].body).toMatchObject({ bidCardId: "card-coin", quantity: 2 });
+    // The listed quantity shown to the bidder travels with the bid.
+    expect(posts[0].body).toMatchObject({ bidCardId: "card-coin", quantity: 2, offeredQuantity: 1 });
     expect(posts[0].body.requestId).toMatch(/^[0-9a-f-]{36}$/);
     expect(clearTradeListCache).toHaveBeenCalled();
     expect(refresh).toHaveBeenCalled();
@@ -546,9 +547,30 @@ describe("TradeAuctionDetail seller", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: ja.auctionSettleConfirmButton }));
     expect(await screen.findByText(ja.auctionSettleSuccess)).toBeInTheDocument();
     expect(posts).toHaveLength(1);
-    expect(posts[0].body).toMatchObject({ bidId: "bid-ok" });
+    expect(posts[0].body).toMatchObject({ bidId: "bid-ok", offeredQuantity: 1 });
     expect(posts[0].body.requestId).toMatch(/^[0-9a-f-]{36}$/);
     expect(await screen.findByText(ja.auctionSellerBidWon)).toBeInTheDocument();
+  });
+
+  it("multi-copy auction: shows ×N in the header and settle dialog and posts it", async () => {
+    const { writes, posts } = setupFetch({
+      auction: own({ phase: "selecting", bidCount: 1, offeredQuantity: 7 }),
+      bids: [makeBid({ id: "bid-ok" })],
+    });
+    writes.set("/api/trades/auctions/auction-1/settle", () =>
+      jsonResponse(409, { code: "TRADE_AUCTION_QUANTITY_MISMATCH" }),
+    );
+    renderDetail();
+    const header = await screen.findByRole("region", { name: ja.auctionDetailTitle });
+    expect(within(header).getByText("×7")).toBeInTheDocument();
+    const list = screen.getByRole("region", { name: ja.auctionBidsTitle });
+    fireEvent.click(within(list).getByRole("button", { name: ja.auctionSettleButton }));
+    const dialog = screen.getByRole("dialog", { name: ja.auctionSettleConfirmTitle });
+    expect(within(dialog).getByText("×7")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("出品カード ×7とこの入札のカードを交換します。");
+    fireEvent.click(within(dialog).getByRole("button", { name: ja.auctionSettleConfirmButton }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(ja.errorTradeAuctionQuantityMismatch);
+    expect(posts[0].body).toMatchObject({ bidId: "bid-ok", offeredQuantity: 7 });
   });
 
   it("keeps the action buttons disabled until the refetched detail is on screen (O1)", async () => {

@@ -51,6 +51,7 @@ import {
   waitForTradeRetry,
   type TradeCardSnapshot,
   type TradeCollectionSort,
+  type TradeOfferedSelection,
   type TradeScope,
   type TradeStreamerSummary,
   type TradeUserSummary,
@@ -104,7 +105,10 @@ export type TradeAuctionErrorCode =
   | "TRADE_BID_CARD_UNAVAILABLE"
   | "TRADE_BID_CARD_NOT_WANTABLE"
   | "TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED"
-  | "TRADE_NOT_ENOUGH_CARDS";
+  | "TRADE_NOT_ENOUGH_CARDS"
+  // 20261211000000: the listed quantity differs from the one the viewer was
+  // shown and agreed to (stale screen / old bundle). Nothing was changed.
+  | "TRADE_AUCTION_QUANTITY_MISMATCH";
 
 /** Every code an auction service call can return. */
 export type TradeAuctionServiceErrorCode =
@@ -121,7 +125,7 @@ export type TradeAuctionServiceErrorCode =
 
 /**
  * RPC error string → API code. Names are those RETURNed by the RPCs of
- * 20261018030000. Kept as one table so an unknown string (a newer migration
+ * 20261018030000 and 20261211000000. Kept as one table so an unknown string (a newer migration
  * than this app) is detected by validation and fails as 500 instead of being
  * shown as success.
  */
@@ -151,6 +155,7 @@ const RPC_ERRORS = {
   AUCTION_STILL_BIDDING: "TRADE_AUCTION_STILL_BIDDING",
   AUCTION_EXPIRED: "TRADE_AUCTION_EXPIRED",
   AUCTION_BID_INVALID: "TRADE_AUCTION_BID_INVALID",
+  QUANTITY_MISMATCH: "TRADE_AUCTION_QUANTITY_MISMATCH",
 } as const satisfies Record<string, TradeAuctionServiceErrorCode>;
 
 type RpcErrorName = keyof typeof RPC_ERRORS;
@@ -255,6 +260,8 @@ export type TradeAuctionDto = {
   offeredCardId: string | null;
   offeredStreamerId: string;
   offeredCard: TradeCardSnapshot;
+  /** Copies of the offered card the winner receives (1..TRADE_MAX_OFFERED_QUANTITY). */
+  offeredQuantity: number;
   /** ISO timestamps; the UI renders them relatively, the server decides boundaries. */
   endsAt: string;
   selectionDeadline: string;
@@ -462,6 +469,7 @@ function toAuctionDto(row: AuctionRow): TradeAuctionDto {
     offeredCardId: auction.offered_card_id,
     offeredStreamerId: auction.offered_streamer_id,
     offeredCard: normalizeSnapshot(auction.offered_card_snapshot),
+    offeredQuantity: Number(auction.offered_quantity),
     endsAt: auction.ends_at,
     selectionDeadline: auction.selection_deadline,
     status: auction.status,
@@ -1007,21 +1015,42 @@ export async function listMyTradeAuctions(
 // Writes
 // -----------------------------------------------------------------------------
 
+/**
+ * "card" lists the oldest free copies of a card through the 5-argument
+ * create_trade_auction (20261211000000). "copy" is the unchanged 4-argument
+ * overload, only reached by a bundle that predates multi-copy listing.
+ */
 export async function createTradeAuction(input: {
   twitchUserId: string;
-  offeredUserCardId: string;
+  offered: TradeOfferedSelection;
   durationHours: TradeAuctionDurationHours;
   requestId: string;
-}): Promise<TradeAuctionResult<{ auction: { id: string; endsAt: string; selectionDeadline: string; status: string }; idempotentReplay: boolean }>> {
+}): Promise<TradeAuctionResult<{
+  auction: { id: string; endsAt: string; selectionDeadline: string; status: string; offeredQuantity: number };
+  idempotentReplay: boolean;
+}>> {
+  const { offered } = input;
   const { sql: query } = await getDb();
-  const outcome = await runAuctionRpc("create_trade_auction", () => query<Array<{ result: unknown }>>`
-    SELECT public.create_trade_auction(
-      ${input.twitchUserId},
-      ${input.offeredUserCardId}::uuid,
-      ${input.durationHours}::integer,
-      ${input.requestId}::uuid
-    ) AS result
-  `);
+  const outcome = await runAuctionRpc("create_trade_auction", () => (
+    offered.kind === "card"
+      ? query<Array<{ result: unknown }>>`
+        SELECT public.create_trade_auction(
+          ${input.twitchUserId},
+          ${offered.cardId}::uuid,
+          ${offered.quantity}::smallint,
+          ${input.durationHours}::integer,
+          ${input.requestId}::uuid
+        ) AS result
+      `
+      : query<Array<{ result: unknown }>>`
+        SELECT public.create_trade_auction(
+          ${input.twitchUserId},
+          ${offered.userCardId}::uuid,
+          ${input.durationHours}::integer,
+          ${input.requestId}::uuid
+        ) AS result
+      `
+  ));
   if (!outcome.ok) return { kind: "error", code: outcome.code };
   const auction = requireRecord(outcome.result.auction, "auction");
   return {
@@ -1031,6 +1060,7 @@ export async function createTradeAuction(input: {
       endsAt: String(auction.ends_at),
       selectionDeadline: String(auction.selection_deadline),
       status: String(auction.status),
+      offeredQuantity: Number(auction.offered_quantity),
     },
     idempotentReplay: outcome.result.idempotentReplay === true,
   };
@@ -1119,6 +1149,8 @@ export async function placeTradeAuctionBid(input: {
   bidCardId: string;
   quantity: number;
   requestId: string;
+  /** Listed quantity the bidder was shown (validated by the API route). Default 1. */
+  expectedOfferedQuantity?: number;
 }): Promise<TradeAuctionResult<{ bid: { id: string; auctionId: string; bidCardId: string; quantity: number; status: string }; replacedBidId: string | null; idempotentReplay: boolean }>> {
   let precheck: TradeAuctionServiceErrorCode | null;
   try {
@@ -1138,7 +1170,8 @@ export async function placeTradeAuctionBid(input: {
       ${input.auctionId}::uuid,
       ${input.bidCardId}::uuid,
       ${input.quantity}::smallint,
-      ${input.requestId}::uuid
+      ${input.requestId}::uuid,
+      ${input.expectedOfferedQuantity ?? 1}::smallint
     ) AS result
   `);
   if (!outcome.ok) return { kind: "error", code: outcome.code };
@@ -1226,10 +1259,16 @@ export async function settleTradeAuction(input: {
   auctionId: string;
   bidId: string;
   requestId: string;
+  /** Listed quantity the seller was shown (validated by the API route). Default 1. */
+  expectedOfferedQuantity?: number;
 }): Promise<TradeAuctionResult<{
   auctionId: string;
   bidId: string;
+  /** Representative (oldest) listed copy. */
   givenUserCardId: string;
+  /** Every listed copy that moved to the winner (includes givenUserCardId). */
+  givenUserCardIds: string[];
+  offeredQuantity: number;
   receivedUserCardIds: string[];
   quantity: number;
   completedAt: string;
@@ -1241,7 +1280,8 @@ export async function settleTradeAuction(input: {
       ${input.twitchUserId},
       ${input.auctionId}::uuid,
       ${input.bidId}::uuid,
-      ${input.requestId}::uuid
+      ${input.requestId}::uuid,
+      ${input.expectedOfferedQuantity ?? 1}::smallint
     ) AS result
   `);
   if (!outcome.ok) return { kind: "error", code: outcome.code };
@@ -1254,11 +1294,27 @@ export async function settleTradeAuction(input: {
   if (received.length !== quantity) {
     throw new Error("settle_trade_auction returned a transfer count mismatch");
   }
+  const givenUserCardId = requireUuid(result.givenUserCardId, "given user card id");
+  const offeredQuantity = Number(result.offeredQuantity);
+  const givenUserCardIds = Array.isArray(result.givenUserCardIds)
+    ? result.givenUserCardIds.map((value) => requireUuid(value, "given user card id"))
+    : null;
+  // The same guarantee for the listed side: exactly offered_quantity copies,
+  // including the representative one (also on an idempotent replay).
+  if (
+    !givenUserCardIds
+    || givenUserCardIds.length !== offeredQuantity
+    || !givenUserCardIds.includes(givenUserCardId)
+  ) {
+    throw new Error("settle_trade_auction returned an offered copy mismatch");
+  }
   return {
     kind: "ok",
     auctionId: requireUuid(result.auctionId, "auction id"),
     bidId: requireUuid(result.bidId, "bid id"),
-    givenUserCardId: requireUuid(result.givenUserCardId, "given user card id"),
+    givenUserCardId,
+    givenUserCardIds,
+    offeredQuantity,
     receivedUserCardIds: received.map((value) => requireUuid(value, "received user card id")),
     quantity,
     completedAt: String(result.completedAt),

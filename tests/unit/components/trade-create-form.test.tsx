@@ -9,9 +9,10 @@ import enMessages from "../../../messages/en.json";
 const ja = jaMessages.trade;
 const trEn = createTranslator({ locale: "en", messages: enMessages, namespace: "trade" });
 const push = vi.fn();
+const refresh = vi.fn();
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push, refresh: vi.fn() }),
+  useRouter: () => ({ push, refresh }),
 }));
 const clearTradeListCache = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/use-trade-list", () => ({ clearTradeListCache }));
@@ -65,6 +66,7 @@ function renderForm(
         wantableRevealsUnownedCards
         wantableRevealsUnownedNames
         maxWantedQuantity={10}
+        maxOfferedQuantity={200}
         {...props}
       />
     </NextIntlClientProvider>,
@@ -239,7 +241,7 @@ describe("TradeCreateForm (#727 §6.5)", () => {
     expect(step(ja.createConfirmTitle)).toHaveTextContent("#9");
   });
 
-  it("confirms and POSTs the oldest unlisted copy with the selection-bound requestId", async () => {
+  it("confirms and POSTs the card with a quantity and the selection-bound requestId", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { tradeOffer: { id: "o-1" } }));
     renderForm();
     const submit = screen.getByRole("button", { name: ja.createSubmitButton });
@@ -258,7 +260,10 @@ describe("TradeCreateForm (#727 §6.5)", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/trades");
     const body = JSON.parse(init.body as string);
-    expect(body.offeredUserCardId).toBe("uc-dup-mid");
+    // The server picks the copies: the card form carries no copy id.
+    expect(body.offeredCardId).toBe("card-dup");
+    expect(body.offeredQuantity).toBe(1);
+    expect(body).not.toHaveProperty("offeredUserCardId");
     expect(body.wantedCardId).toBe("card-want-2");
     expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
     // #1789: an untouched quantity selector posts the classic 1:1 offer.
@@ -384,20 +389,14 @@ describe("TradeCreateForm (#727 §6.5)", () => {
       expect(screen.getByText("渡す Dup Card ⇄ 欲しい Want Card Two で出品します")).toBeInTheDocument();
 
       fireEvent.change(quantitySelect(), { target: { value: "3" } });
-      expect(
-        screen.getByText(
-          ja.createConfirmSummaryMultiple
-            .replace("{offeredCard}", "Dup Card")
-            .replace("{wantedCard}", "Want Card Two")
-            .replace("{count}", "3"),
-        ),
-      ).toBeInTheDocument();
+      expect(screen.getByText("渡す Dup Card ⇄ 欲しい Want Card Two ×3 で出品します")).toBeInTheDocument();
       expect(screen.queryByText("渡す Dup Card ⇄ 欲しい Want Card Two で出品します")).toBeNull();
 
       fireEvent.click(screen.getByRole("button", { name: ja.createSubmitButton }));
       await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/trade?listed=offer"));
       expect(bodyOf(0)).toMatchObject({
-        offeredUserCardId: "uc-dup-mid",
+        offeredCardId: "card-dup",
+        offeredQuantity: 1,
         wantedCardId: "card-want-2",
         wantedQuantity: 3,
       });
@@ -589,7 +588,8 @@ describe("TradeCreateForm kind and auction (#1791, #2080)", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/trades/auctions");
     const body = JSON.parse(init.body as string);
-    expect(body).toMatchObject({ offeredUserCardId: "uc-dup-mid", durationHours: 72 });
+    expect(body).toMatchObject({ offeredCardId: "card-dup", offeredQuantity: 1, durationHours: 72 });
+    expect(body).not.toHaveProperty("offeredUserCardId");
     expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
     expect(body).not.toHaveProperty("wantedCardId");
   });
@@ -644,4 +644,154 @@ describe("TradeCreateForm kind and auction (#1791, #2080)", () => {
     await vi.waitFor(() => expect(auctionSubmit()).toBeEnabled());
   });
 
+});
+
+describe("TradeCreateForm offered quantity (multi-copy listing)", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    push.mockReset();
+    refresh.mockReset();
+    clearTradeListCache.mockReset();
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** `free` unlisted copies plus `listed` locked ones of a card named "Stack Card". */
+  const stack = (free: number, listed = 0): TradeableOwnedCopy[] =>
+    Array.from({ length: free + listed }, (_, index) =>
+      copy({
+        userCardId: `uc-stack-${index}`,
+        cardId: "card-stack",
+        name: "Stack Card",
+        ownedCount: free + listed,
+        isListed: index >= free,
+      }),
+    );
+  const input = () => screen.getByRole("spinbutton", { name: ja.createStep1QuantityLabel });
+  const button = (name: string) => screen.getByRole("button", { name });
+  const chooseStack = () => fireEvent.click(tile(step(ja.createStep1Title), "Stack Card"));
+  const chooseWanted = () =>
+    fireEvent.click(within(step(ja.createStep2Title)).getByRole("button", { name: /Want Card Two/ }));
+  const bodyOf = (call: number) => JSON.parse((fetchMock.mock.calls[call][1] as RequestInit).body as string);
+  const type = (value: string) => {
+    fireEvent.change(input(), { target: { value } });
+    fireEvent.blur(input());
+  };
+
+  it("appears once a card is chosen, capped at the number of free copies", () => {
+    renderForm({ ownedCopies: stack(3, 2) });
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    chooseStack();
+    expect(input()).toHaveValue(1);
+    expect(input()).toHaveAttribute("min", "1");
+    expect(input()).toHaveAttribute("max", "3");
+  });
+
+  it("is capped at maxOfferedQuantity when more copies are free", () => {
+    renderForm({ ownedCopies: stack(250), maxOfferedQuantity: 200 });
+    chooseStack();
+    expect(input()).toHaveAttribute("max", "200");
+    fireEvent.click(button(ja.createStep1QuantityMax));
+    expect(input()).toHaveValue(200);
+  });
+
+  it.each([
+    ["99", 3],
+    ["0", 1],
+    ["-4", 1],
+    ["1.6", 2],
+    ["", 1],
+  ])("rounds and clamps the typed value %j to %i on blur", (typed, expected) => {
+    renderForm({ ownedCopies: stack(3) });
+    chooseStack();
+    type(typed);
+    expect(input()).toHaveValue(expected);
+  });
+
+  it("steps with the − / ＋ buttons and disables them at the bounds", () => {
+    renderForm({ ownedCopies: stack(2) });
+    chooseStack();
+    expect(button(ja.createStep1QuantityDecrease)).toBeDisabled();
+    fireEvent.click(button(ja.createStep1QuantityIncrease));
+    expect(input()).toHaveValue(2);
+    expect(button(ja.createStep1QuantityIncrease)).toBeDisabled();
+    expect(button(ja.createStep1QuantityMax)).toBeDisabled();
+    fireEvent.click(button(ja.createStep1QuantityDecrease));
+    expect(input()).toHaveValue(1);
+  });
+
+  it("goes back to 1 when another card is chosen", () => {
+    renderForm({ ownedCopies: [...stack(3), copy({ userCardId: "uc-single", cardId: "card-single", name: "Single Card" })] });
+    chooseStack();
+    type("3");
+    // Clicking the already chosen card keeps the quantity.
+    chooseStack();
+    expect(input()).toHaveValue(3);
+    fireEvent.click(tile(step(ja.createStep1Title), "Single Card"));
+    expect(input()).toHaveValue(1);
+    chooseStack();
+    expect(input()).toHaveValue(1);
+  });
+
+  it("shows the count in the summary and POSTs it, with a new requestId when it changes", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(503, { code: "TRADE_BUSY" }));
+    renderForm({ ownedCopies: stack(5) });
+    chooseStack();
+    chooseWanted();
+    type("3");
+    expect(screen.getByText("渡す Stack Card ×3 ⇄ 欲しい Want Card Two で出品します")).toBeInTheDocument();
+
+    fireEvent.click(button(ja.createSubmitButton));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(bodyOf(0)).toMatchObject({ offeredCardId: "card-stack", offeredQuantity: 3 });
+
+    await vi.waitFor(() => expect(button(ja.createSubmitButton)).toBeEnabled());
+    type("4");
+    fireEvent.click(button(ja.createSubmitButton));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(bodyOf(1).offeredQuantity).toBe(4);
+    expect(bodyOf(1).requestId).not.toBe(bodyOf(0).requestId);
+  });
+
+  it("sends the clamped value even if the input was not blurred", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { tradeOffer: { id: "o-1" } }));
+    renderForm({ ownedCopies: stack(3) });
+    chooseStack();
+    chooseWanted();
+    fireEvent.change(input(), { target: { value: "50" } });
+    fireEvent.click(button(ja.createSubmitButton));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(bodyOf(0).offeredQuantity).toBe(3);
+  });
+
+  it("puts the quantity into the auction summary and POST body", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { auction: { id: "a-1" } }));
+    renderForm({ kind: "auction", ownedCopies: stack(5) });
+    fireEvent.click(tile(step(ja.createAuctionStep1Title), "Stack Card"));
+    type("5");
+    fireEvent.click(screen.getByRole("radio", { name: ja.createAuctionDuration24h }));
+    expect(
+      screen.getByText(`Stack Card ×5 を期限 ${ja.createAuctionDuration24h} のオークションに出品します`),
+    ).toBeInTheDocument();
+    fireEvent.click(button(ja.createAuctionSubmitButton));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(bodyOf(0)).toMatchObject({ offeredCardId: "card-stack", offeredQuantity: 5, durationHours: 24 });
+  });
+
+  it("re-renders the page and restarts the quantity when the server has fewer free copies", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(409, { code: "TRADE_NOT_ENOUGH_CARDS" }));
+    renderForm({ ownedCopies: stack(3) });
+    chooseStack();
+    chooseWanted();
+    type("3");
+    fireEvent.click(button(ja.createSubmitButton));
+    expect(await screen.findByRole("alert")).toHaveTextContent(ja.errorTradeNotEnoughCards);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(input()).toHaveValue(1);
+  });
 });

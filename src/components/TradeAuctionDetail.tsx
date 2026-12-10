@@ -300,7 +300,10 @@ export default function TradeAuctionDetail({
     restoreFocus();
   };
 
-  const performConfirmed = () => {
+  // `shownOfferedQuantity` is the listed quantity the confirm dialog displayed.
+  // Settling sends it so the server refuses (and the detail reloads) if the
+  // auction does not list that many copies.
+  const performConfirmed = (shownOfferedQuantity: number) => {
     const value = confirming;
     if (!value) return;
     setConfirming(null);
@@ -327,7 +330,11 @@ export default function TradeAuctionDetail({
       const settleRequestId = requestId;
       write = runWrite(
         `settle:${bidId}`,
-        () => postTradeJson(`/api/trades/auctions/${auctionId}/settle`, { bidId, requestId: settleRequestId }),
+        () => postTradeJson(`/api/trades/auctions/${auctionId}/settle`, {
+          bidId,
+          requestId: settleRequestId,
+          offeredQuantity: shownOfferedQuantity,
+        }),
         t("auctionSettleSuccess"),
         () => settleRequestIds.current.delete(bidId),
       );
@@ -385,6 +392,7 @@ export default function TradeAuctionDetail({
         <div className="min-w-0 flex-1">
           <TradeCardSummary
             card={auction.offeredCard}
+            quantity={auction.offeredQuantity}
             deleted={auction.offeredCardId === null}
             label={t("auctionOfferedCardLabel")}
             streamer={auction.offeredStreamer}
@@ -544,6 +552,9 @@ export default function TradeAuctionDetail({
         bidCardId: selectedCard.cardId,
         quantity: effectiveQuantity,
         requestId,
+        // The listed quantity shown in the header: a bid is only accepted for
+        // the number of copies the bidder saw.
+        offeredQuantity: auction.offeredQuantity,
       }),
       t(changing ? "auctionBidChangeSuccess" : "auctionBidSuccess"),
       () => {
@@ -719,13 +730,17 @@ export default function TradeAuctionDetail({
       return (
         <TradeAuctionConfirmModal
           title={t("auctionCancelConfirmTitle")}
-          warning={t("auctionCancelConfirmWarning")}
+          warning={t("auctionCancelConfirmWarning", { count: auction.offeredQuantity })}
           confirmLabel={t("auctionCancelConfirmButton")}
           destructive
-          onConfirm={performConfirmed}
+          onConfirm={() => performConfirmed(auction.offeredQuantity)}
           onClose={closeConfirm}
         >
-          <TradeCardSummary card={auction.offeredCard} label={t("auctionOfferedCardLabel")} />
+          <TradeCardSummary
+            card={auction.offeredCard}
+            quantity={auction.offeredQuantity}
+            label={t("auctionOfferedCardLabel")}
+          />
         </TradeAuctionConfirmModal>
       );
     }
@@ -736,7 +751,7 @@ export default function TradeAuctionDetail({
           warning={t("auctionWithdrawConfirmWarning")}
           confirmLabel={t("auctionWithdrawConfirmButton")}
           destructive
-          onConfirm={performConfirmed}
+          onConfirm={() => performConfirmed(auction.offeredQuantity)}
           onClose={closeConfirm}
         >
           {bidCardView(confirming.bid, t("auctionMyBidTitle"))}
@@ -746,14 +761,18 @@ export default function TradeAuctionDetail({
     return (
       <TradeAuctionConfirmModal
         title={t("auctionSettleConfirmTitle")}
-        warning={t("auctionSettleConfirmWarning")}
+        warning={t("auctionSettleConfirmWarning", { count: auction.offeredQuantity })}
         confirmLabel={t("auctionSettleConfirmButton")}
-        onConfirm={performConfirmed}
+        onConfirm={() => performConfirmed(auction.offeredQuantity)}
         onClose={closeConfirm}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
-            <TradeCardSummary card={auction.offeredCard} label={t("myTradesGive")} />
+            <TradeCardSummary
+              card={auction.offeredCard}
+              quantity={auction.offeredQuantity}
+              label={t("myTradesGive")}
+            />
           </div>
           <span role="img" aria-label={t("directionIconLabel")} className="self-center text-2xl text-purple-300 max-sm:rotate-90">
             ⇄

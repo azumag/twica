@@ -43,6 +43,8 @@ export const ROOT_CLIENT_NAMESPACES = [
   "header",
   "languageSwitcher",
   "maintenance",
+  // /guide/features の目次が DashboardShell（メニューボタン・ドロワーの文言）を使う
+  "navigation",
 ] as const;
 
 /**
@@ -58,6 +60,7 @@ export const DASHBOARD_CLIENT_NAMESPACES = [
   "albumDisplaySettings",
   "announcementBanner",
   "auth",
+  "cardExchange",
   "cardManager",
   "cardView",
   "cardVisibilitySettings",
@@ -94,15 +97,18 @@ export const DASHBOARD_CLIENT_NAMESPACES = [
 
 /**
  * /collection/** subtree: Header + DashboardNav chrome, collection progress /
- * pack completion widgets and the streamer collection screens.
+ * pack completion widgets, the streamer collection screens and the card
+ * exchange shop (/collection/[streamerId]/exchange).
  */
 export const COLLECTION_CLIENT_NAMESPACES = [
   "auth",
+  "cardExchange",
   "collectionProgress",
   "common",
   "maintenance",
   "navigation",
   "packCompletionReward",
+  "rarity",
   "streamerCollection",
 ] as const;
 

@@ -214,7 +214,7 @@ function prime(config: { selects?: Step[]; inserts?: Step[]; rpc?: Step[] } = {}
 
 const CREATE_INPUT = {
   twitchUserId: "viewer-1",
-  offeredUserCardId: ID.offeredCopy,
+  offered: { kind: "copy" as const, userCardId: ID.offeredCopy },
   wantedCardId: ID.wantedCard,
   requestId: ID.request,
 };
@@ -267,6 +267,8 @@ const ACCEPT_RESULT = {
   success: true,
   tradeOfferId: ID.offer,
   receivedUserCardId: "90000000-0000-4000-8000-000000000001",
+  receivedUserCardIds: ["90000000-0000-4000-8000-000000000001"],
+  offeredQuantity: 1,
   givenUserCardId: "90000000-0000-4000-8000-000000000002",
   offeredCardSnapshot: secretSnapshot("Offered Name"),
   wantedCardSnapshot: secretSnapshot("Wanted Name"),

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { CARD_EXCHANGE_UI_VISIBLE } from "@/lib/constants";
 import { getSession } from "@/lib/session";
 import PublicFooter from "@/components/PublicFooter";
 
 export const metadata: Metadata = {
-  title: "Usage Ideas - TwiCa",
+  title: "Use Cases - TwiCa",
   description: "Fun ways to use TwiCa cards, from topic decks to fan art.",
 };
 
@@ -20,11 +21,18 @@ const usages = [
   "quoteCards",
   "fanArt",
   "favoritePlaces",
+  "coinExchange",
 ] as const;
+
+// 公式交換所を使う活用例は、入口UIを公開するまで（CARD_EXCHANGE_UI_VISIBLE=false）描画しない。
+// 使えない機能を勧めないためで、/guide の交換所の節と同じ扱い。
+function isUsageVisible(key: (typeof usages)[number]) {
+  return key !== "coinExchange" || CARD_EXCHANGE_UI_VISIBLE;
+}
 
 /**
  * Usage ideas page: fun ways to use TwiCa cards
- * おすすめの使い方ページ: カードの楽しい企画アイデアを紹介
+ * 活用例ページ: カードの楽しい企画アイデアを紹介
  */
 export default async function UsagesPage() {
   const session = await getSession();
@@ -68,24 +76,26 @@ export default async function UsagesPage() {
         </p>
 
         {/* Usage idea cards */}
-        {/* おすすめの使い方カード */}
+        {/* 活用例カード */}
         <div className="grid gap-6 md:grid-cols-2">
-          {usages.map((key) => (
-            <div key={key} className="rounded-xl bg-gray-800 p-6">
-              <h3 className="mb-2 text-lg font-semibold text-white">
-                {t(`${key}.title`)}
-              </h3>
-              <p className="mb-2 text-sm text-gray-300">
-                {t(`${key}.description`)}
-              </p>
-              <p className="mb-3 text-sm text-gray-500">
-                {t(`${key}.example`)}
-              </p>
-              <p className="inline-block rounded bg-purple-600/20 px-2 py-1 text-xs text-purple-300">
-                {t(`${key}.feature`)}
-              </p>
-            </div>
-          ))}
+          {usages.map((key) =>
+            isUsageVisible(key) ? (
+              <div key={key} className="rounded-xl bg-gray-800 p-6">
+                <h3 className="mb-2 text-lg font-semibold text-white">
+                  {t(`${key}.title`)}
+                </h3>
+                <p className="mb-2 text-sm text-gray-300">
+                  {t(`${key}.description`)}
+                </p>
+                <p className="mb-3 text-sm text-gray-500">
+                  {t(`${key}.example`)}
+                </p>
+                <p className="inline-block rounded bg-purple-600/20 px-2 py-1 text-xs text-purple-300">
+                  {t(`${key}.feature`)}
+                </p>
+              </div>
+            ) : null,
+          )}
         </div>
 
         {/* Getting started CTA */}

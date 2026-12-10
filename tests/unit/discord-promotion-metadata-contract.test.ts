@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const workflow = readFileSync(
-  join(repositoryRoot, ".github/workflows/notify-discord-main-merge.yml"),
+  join(repositoryRoot, ".github/workflows/notify-discord-on-push.yml"),
   "utf8"
 );
 

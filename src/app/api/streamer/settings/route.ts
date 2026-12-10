@@ -75,8 +75,13 @@ import {
   streamersWithChannelPointPackNames as streamersWithChannelPointPackNamesTable,
   streamerChannelPointPackBindings as streamerChannelPointPackBindingsTable,
   streamerChatSenderSettings as streamerChatSenderSettingsTable,
+  streamerAdditionalGachaRewardsWithGuarantee as streamerAdditionalGachaRewardsWithGuaranteeTable,
   twitchBotAccounts as twitchBotAccountsTable,
 } from "@/lib/db/schema";
+import {
+  GUARANTEE_COLUMN_NAMES,
+  planGuaranteeRarityRemoval,
+} from "@/lib/validation/gacha-guarantee";
 
 type GenericDbError = { message?: string; code?: string; details?: string; hint?: string } | null | undefined;
 
@@ -930,6 +935,99 @@ async function applyStreamerSettingsUpdate(
     unownedCardItemDetailsMirrorRequested
   );
 
+}
+
+/**
+ * #2130: 更新前の streamers.custom_rarities を読む。
+ * customRarities 保存時に「一覧から外れた（削除・改名）」レアリティ名を
+ * 確定枠へ伝播するための差分計算に使う。custom_rarities は baseline から
+ * ある列なのでデプロイ窓の考慮は不要。
+ */
+async function getStreamerCustomRaritiesPg(streamerId: string): Promise<string[]> {
+  const rows = await withDbRetry(
+    async () => {
+      const { db } = await getDb();
+      return db
+        .select({ custom_rarities: streamersTable.custom_rarities })
+        .from(streamersTable)
+        .where(eq(streamersTable.id, streamerId))
+        .limit(1);
+    },
+    "Streamer Settings API: custom_rarities lookup",
+    { idempotent: true },
+  );
+  const value = rows[0]?.custom_rarities;
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+}
+
+/**
+ * #2130: カスタムレアリティの削除・改名（一覧から旧名が外れる操作）を、
+ * その配信者の全追加報酬の確定枠（guaranteed_rarities）へ伝播する。
+ *
+ * 背景: custom_rarities は名前の一覧だけを持ち、改名は「旧名の削除 + 新名の
+ * 追加」として保存される（安定した ID は無い）。そのため旧名が確定枠に残ると
+ * 孤立参照になり、設定画面に警告バッジが出て抽選側は通常プールへ縮退する
+ * （logger.warn）。保存時点で確定枠からも旧名を取り除き、警告バッジと
+ * 縮退を未然に防ぐ。
+ *
+ * - removedNames に含まれる名前だけを取り除く。既定レアリティや残存する
+ *   カスタムレアリティは対象外。新名の自動追加はしない（確定枠は明示的な
+ *   オプトイン集合であり、改名先を推測で足すと意図しないレアリティが
+ *   確定対象になる）。
+ * - 取り除いた結果 guaranteed_rarities が空になる行は guaranteed_count も
+ *   0 にする（CHECK streamer_additional_gacha_rewards_guarantee_consistent
+ *   が count>0 に1件以上のレアリティを要求するため）。残りがある行は
+ *   枚数を維持する（枚数は連数との関係でのみ制約され、対象集合の縮小では
+ *   変わらない）。
+ * - 確定列が未デプロイの窓（42703）では伝播対象のデータ自体が存在しない
+ *   ため何もしない。その他のエラーは呼び出し側で処理する。
+ */
+async function removeRaritiesFromAdditionalRewardGuaranteesPg(
+  streamerId: string,
+  removedNames: readonly string[],
+): Promise<void> {
+  const table = streamerAdditionalGachaRewardsWithGuaranteeTable;
+  try {
+    const rows = await withDbRetry(
+      async () => {
+        const { db } = await getDb();
+        return db
+          .select({
+            id: table.id,
+            guaranteed_rarities: table.guaranteed_rarities,
+            guaranteed_count: table.guaranteed_count,
+          })
+          .from(table)
+          .where(eq(table.streamer_id, streamerId));
+      },
+      "Streamer Settings API: guarantee rarity propagation lookup",
+      { idempotent: true },
+    );
+    for (const row of rows) {
+      // 差分計算・CHECK 整合（空なら枚数も 0）は planGuaranteeRarityRemoval に集約。
+      const plan = planGuaranteeRarityRemoval(
+        row.guaranteed_rarities,
+        row.guaranteed_count,
+        removedNames,
+      );
+      if (!plan) continue;
+      await withDbRetry(
+        async () => {
+          const { db } = await getDb();
+          return db
+            .update(table)
+            .set({ guaranteed_rarities: plan.rarities, guaranteed_count: plan.count })
+            .where(eq(table.id, row.id));
+        },
+        "Streamer Settings API: guarantee rarity propagation update",
+        { idempotent: true },
+      );
+    }
+  } catch (error) {
+    // 確定列が未デプロイの窓では伝播対象が存在しないので握りつぶす。
+    if (isPgMissingNamedColumnError(error, GUARANTEE_COLUMN_NAMES)) return;
+    throw error;
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -1799,6 +1897,24 @@ export async function POST(request: NextRequest) {
     // #2070 フォローアップ (C4b): 未所持カード項目別公開列のデプロイ窓 skip。
     let unownedCardItemSettingsWriteSkipped = false;
 
+    // #2130: customRarities の保存で一覧から外れた（削除・改名）レアリティ名を
+    // 確定枠へ伝播するため、更新前の custom_rarities を読んで差分を取る。
+    // streamers 更新の「前」に読む必要がある（後だと新しい一覧しか見えない）。
+    // 伝播自体は更新成功後に行う — 先に確定枠を削ると、設定保存が失敗した
+    // ときに custom_rarities は古いまま保証だけ失われる。
+    let removedCustomRarityNames: string[] = [];
+    if (normalizedCustomRarities !== undefined) {
+      try {
+        const previousCustomRarities = await getStreamerCustomRaritiesPg(streamer.id);
+        const nextCustomRaritySet = new Set(normalizedCustomRarities);
+        removedCustomRarityNames = previousCustomRarities.filter(
+          (name) => !nextCustomRaritySet.has(name),
+        );
+      } catch (lookupError) {
+        return handleDatabaseError(lookupError, "Streamer Settings API: custom rarities lookup");
+      }
+    }
+
     if (Object.keys(updateData).length > 0) {
       const updateResult = await applyStreamerSettingsUpdate(
         streamerId,
@@ -1821,6 +1937,22 @@ export async function POST(request: NextRequest) {
 
       if (updateResult.error) {
         return handleDatabaseError(updateResult.error, "Streamer Settings API: PUT");
+      }
+
+      // #2130: custom_rarities の保存が成功したあとで、一覧から外れた
+      // レアリティ名を確定枠から取り除く。失敗しても設定保存自体は成功して
+      // いるため 500 にはせず、ログに残して次回の保存・手動編集で修復可能に
+      // する（伝播前の状態 = 従来動作の警告バッジ + 通常プール縮退に戻るだけ）。
+      if (removedCustomRarityNames.length > 0) {
+        try {
+          await removeRaritiesFromAdditionalRewardGuaranteesPg(streamer.id, removedCustomRarityNames);
+        } catch (propagationError) {
+          logger.error("Streamer Settings API: failed to propagate custom rarity removal to guarantees", {
+            streamerId: streamer.id,
+            removedCustomRarityNames,
+            error: propagationError,
+          });
+        }
       }
 
       // #1334: 効果音関連の列（gacha_sound_url / gacha_sound_enabled /

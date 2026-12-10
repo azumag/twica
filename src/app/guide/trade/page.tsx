@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { getSession } from "@/lib/session";
 import {
   TRADE_COLLECTION_PREVIEW_SIZE,
+  TRADE_MAX_OFFERED_QUANTITY,
   TRADE_MAX_OPEN_OFFERS,
   TRADE_MAX_WANTED_QUANTITY,
 } from "@/lib/trade";
@@ -37,6 +38,7 @@ import {
   EXAMPLE_ACCEPT_GIVE,
   EXAMPLE_AUCTION_BIDS,
   EXAMPLE_AUCTION_DURATION_HOURS,
+  EXAMPLE_AUCTION_OFFERED,
   EXAMPLE_COLLECTION_TOTAL,
   EXAMPLE_OFFER_GIVE,
   EXAMPLE_OFFER_WANT,
@@ -65,8 +67,11 @@ export const metadata: Metadata = {
 //   「だれとも交換されずに終了」、使えなくなったカードは「また使える」。
 //   配信者向けの設定だけ、画面どおり「求めるカード」を引用する。
 //
-// このページは /guide（本番ではトレード入口がまだ非表示）からはリンクしない。
-// トレード画面共通の layout（src/app/trade/layout.tsx）にだけ「使い方」リンクを置く。
+// トレードは公開済みの機能（CARD_TRADE_UI_VISIBLE = true）。このページへの導線は2つだけ:
+//   - トレード画面（TradeGuideLink。/trade 系の各ページ）の「使い方」リンク
+//   - 機能リファレンス /guide/features の「カードトレード」セクション
+// /guide・フッター・トップページからは直接リンクしない（案内は /guide/features に集約し、
+// 手順とルールの詳細は重複して書かず、このページへ誘導する）。
 
 // 冒頭の「どれを使う？」3択（messages: choose.<key>.{title,description}）。
 // badge は対応するセクション見出しの文字と同じ。
@@ -408,7 +413,10 @@ export default async function TradeGuidePage() {
             steps={offerSteps.map(({ key, icon }) => ({
               icon,
               title: t(`offer.steps.${key}.title`),
-              description: t(`offer.steps.${key}.description`, { max: TRADE_MAX_WANTED_QUANTITY }),
+              description: t(`offer.steps.${key}.description`, {
+                max: TRADE_MAX_WANTED_QUANTITY,
+                maxOffered: TRADE_MAX_OFFERED_QUANTITY,
+              }),
             }))}
           />
           <p className="mt-5 text-gray-300">{t("offer.cancel")}</p>
@@ -443,7 +451,10 @@ export default async function TradeGuidePage() {
           <div className="mb-8">
             <AuctionTimeline
               biddingChip={tTrade("auctionPhaseBidding")}
-              biddingTitle={t("auction.timeline.bidding.title", { duration: exampleDuration })}
+              biddingTitle={t("auction.timeline.bidding.title", {
+                duration: exampleDuration,
+                offered: EXAMPLE_AUCTION_OFFERED,
+              })}
               durationLabels={durationLabels}
               selectedDuration={Math.max(exampleDurationIndex, 0)}
               bidsLabel={t("auction.timeline.bidding.bidsLabel")}
@@ -453,7 +464,10 @@ export default async function TradeGuidePage() {
               selectingTitle={t("auction.timeline.selecting.title", { bid: pickedBid.label })}
               maxHoursLabel={t("auction.timeline.maxHours", { hours: selectionHours })}
               completedChip={tTrade("auctionPhaseCompleted")}
-              completedDescription={t("auction.timeline.completed", { bid: pickedBid.label })}
+              completedDescription={t("auction.timeline.completed", {
+                bid: pickedBid.label,
+                offered: EXAMPLE_AUCTION_OFFERED,
+              })}
               expiredChip={tTrade("auctionPhaseExpired")}
               expiredDescription={t("auction.timeline.expired", { hours: selectionHours })}
               caption={t("auction.timeline.caption")}
@@ -472,7 +486,11 @@ export default async function TradeGuidePage() {
                 steps={sellerSteps.map(({ key, icon }) => ({
                   icon,
                   title: t(`auction.seller.${key}.title`),
-                  description: t(`auction.seller.${key}.description`, { durations, hours: selectionHours }),
+                  description: t(`auction.seller.${key}.description`, {
+                    durations,
+                    hours: selectionHours,
+                    maxOffered: TRADE_MAX_OFFERED_QUANTITY,
+                  }),
                 }))}
               />
               <div className="mt-4">

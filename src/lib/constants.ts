@@ -331,6 +331,7 @@ export const ERROR_MESSAGES = {
   TRADE_BID_CARD_NOT_WANTABLE: 'The streamer does not allow using this card in trades',
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: 'The streamer does not allow bidding this card on the listed card',
   TRADE_NOT_ENOUGH_CARDS: 'You do not have enough free copies of this card',
+  TRADE_AUCTION_QUANTITY_MISMATCH: 'This auction changed since it was displayed. Please reload and try again',
   UNEXPECTED_ERROR: 'Unexpected error',
 
   // File upload errors
@@ -492,6 +493,19 @@ export const VOTE_CAMPAIGN_DISMISS_KEY = 'vote-campaign-dismissed'
  * なお /trade/[streamerId] は直リンクでは従来どおり到達でき、掲示板と応諾フローの挙動は変えない。
  */
 export const CARD_TRADE_UI_VISIBLE = true
+
+/**
+ * 公式交換所（レアリティ別・カード個別の固定交換ルール）の入口UIを表示するか。
+ * 設計: tasks/plans/card-exchange-shop.md §6.3。
+ *
+ * preview での確認が終わるまで false にする。false の間は次を描画しない:
+ *   - /dashboard/account の交換所の設定セクション
+ *   - /collection/[streamerId] の「交換所」ボタン
+ *   - /trade の「トレード」「交換所」タブ（?tab=exchange も無視して従来の表示にする）
+ *
+ * CARD_TRADE_UI_VISIBLE と同じく入口を隠すだけで、API はこの値に関係なく動く。
+ */
+export const CARD_EXCHANGE_UI_VISIBLE = true
 
 /**
  * 重複カードのバッジ設定（Issue #1782）の入口UIの表示ゲート。

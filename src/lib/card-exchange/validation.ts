@@ -1,0 +1,399 @@
+// 公式交換所のリクエスト body の解析と検証(純関数。DB は読まない)。
+// 設計の正本: tasks/plans/card-exchange-shop.md §3.1 / §3.4 / §5.1 / §5.3。
+//
+// ルールの保存は2段階に分ける:
+//   1. parseCardExchangeRulesBody — body だけで分かること(形・正規化・境界値・
+//      自己ループ・重複の組・総数)
+//   2. planCardExchangeRulesSave  — 呼び出し側が読んだ DB の現状と突き合わせること
+//      (不変項目の変更・カードの持ち主・コンプ報酬・レアリティ一覧・循環)と、
+//      差分(DELETE / UPDATE / INSERT)の組み立て
+//
+// どちらの検証も DB 側(CHECK・UNIQUE・トリガー・RPC)にもある。ここは利用者に分かる
+// エラーを、書き込む前に返すための層。
+
+import {
+  MAX_RARITY_KEY_LENGTH,
+  RARITY_BIDI_OVERRIDE_REGEX,
+  RARITY_CONTROL_CHAR_REGEX,
+} from "@/lib/constants";
+import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
+
+import {
+  MAX_CARD_EXCHANGE_ITEMS,
+  MAX_CARD_EXCHANGE_OUTPUTS,
+  MAX_CARD_EXCHANGE_QUANTITY,
+  MAX_CARD_EXCHANGE_RULES,
+  MIN_CARD_EXCHANGE_QUANTITY,
+} from "./constants";
+import type { CardExchangeSaveErrorCode } from "./errors";
+import { findCardExchangeCycle } from "./graph";
+
+/**
+ * ルールの入力。種類ごとに使う列は片方だけで、もう片方は null にそろえる
+ * (DB の列、交換 RPC の p_expected_input_rarity / p_expected_input_card_id と同じ形)。
+ */
+export type CardExchangeRuleInputSide =
+  | { ruleType: "rarity"; inputRarity: string; inputCardId: null }
+  | { ruleType: "card"; inputRarity: null; inputCardId: string };
+
+/** ルールの内容(「何を N 枚 → どのカードを M 枚」)。 */
+export type CardExchangeRuleTerms = CardExchangeRuleInputSide & {
+  inputQuantity: number;
+  outputCardId: string;
+  outputQuantity: number;
+};
+
+/** 保存 body の1行。id が null なら新しいルール。 */
+export type CardExchangeRuleDraft = CardExchangeRuleTerms & {
+  id: string | null;
+  enabled: boolean;
+};
+
+/** DB に保存済みのルール。 */
+export type CardExchangeStoredRule = CardExchangeRuleTerms & {
+  id: string;
+  enabled: boolean;
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function parseUuid(value: unknown): string | null {
+  return typeof value === "string" ? normalizeCanonicalUuid(value) : null;
+}
+
+/**
+ * レアリティ名を正規化する。カスタムレアリティの保存(/api/streamer/settings)と同じ規則:
+ * trim + NFC の後で、長さ 1〜40、制御文字と Bidi 制御文字を禁止。規則がずれると、
+ * 一覧にある名前と一致しないルールができてしまう。
+ */
+export function normalizeCardExchangeRarity(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const rarity = value.trim().normalize("NFC");
+  if (
+    rarity.length < 1
+    || rarity.length > MAX_RARITY_KEY_LENGTH
+    || RARITY_CONTROL_CHAR_REGEX.test(rarity)
+    || RARITY_BIDI_OVERRIDE_REGEX.test(rarity)
+  ) {
+    return null;
+  }
+  return rarity;
+}
+
+/** N・M。整数の 1〜100 だけを受ける("5" のような文字列は変換しない)。 */
+function parseRuleQuantity(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value)) return null;
+  if (value < MIN_CARD_EXCHANGE_QUANTITY || value > MAX_CARD_EXCHANGE_QUANTITY) return null;
+  return value;
+}
+
+/** 保存 body の1行と、交換 body の `expected` で共通の部分を読む。不正なら null。 */
+function parseRuleTerms(record: Record<string, unknown>): CardExchangeRuleTerms | null {
+  const inputQuantity = parseRuleQuantity(record.inputQuantity);
+  const outputQuantity = parseRuleQuantity(record.outputQuantity);
+  const outputCardId = parseUuid(record.outputCardId);
+  if (inputQuantity === null || outputQuantity === null || outputCardId === null) return null;
+  const common = { inputQuantity, outputCardId, outputQuantity };
+
+  // 使わない側の列は、省略か null だけを許す。値が入っていたら、どちらの意味なのかが
+  // 決められないので拒否する。
+  if (record.ruleType === "rarity") {
+    const inputRarity = normalizeCardExchangeRarity(record.inputRarity);
+    if (inputRarity === null || record.inputCardId != null) return null;
+    return { ruleType: "rarity", inputRarity, inputCardId: null, ...common };
+  }
+  if (record.ruleType === "card") {
+    const inputCardId = parseUuid(record.inputCardId);
+    if (inputCardId === null || record.inputRarity != null) return null;
+    return { ruleType: "card", inputRarity: null, inputCardId, ...common };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// PUT /api/streamer/card-exchange-rules
+// ---------------------------------------------------------------------------
+
+export type CardExchangeRulesParseResult =
+  | { ok: true; rules: CardExchangeRuleDraft[] }
+  | {
+      ok: false;
+      code: Extract<
+        CardExchangeSaveErrorCode,
+        | "INVALID_REQUEST"
+        | "EXCHANGE_RULE_LIMIT"
+        | "EXCHANGE_RULE_SELF_LOOP"
+        | "EXCHANGE_RULE_DUPLICATE"
+      >;
+      /** 問題のある行(body の rules 内の位置)。body 全体の問題では無い。 */
+      ruleIndex?: number;
+    };
+
+/**
+ * 保存 body `{ rules: [...] }` を解析する。rules は「保存後のルールの全体」
+ * (送られなかった保存済みの行は削除する)。空配列は全削除。
+ * body に streamerId があっても読まない(配信者はセッションから決める)。
+ */
+export function parseCardExchangeRulesBody(body: unknown): CardExchangeRulesParseResult {
+  const rawRules = asRecord(body)?.rules;
+  if (!Array.isArray(rawRules)) return { ok: false, code: "INVALID_REQUEST" };
+  if (rawRules.length > MAX_CARD_EXCHANGE_RULES) {
+    return { ok: false, code: "EXCHANGE_RULE_LIMIT" };
+  }
+
+  const rules: CardExchangeRuleDraft[] = [];
+  const seenIds = new Set<string>();
+  const seenPairs = new Set<string>();
+
+  for (const [ruleIndex, raw] of rawRules.entries()) {
+    const invalid = { ok: false, code: "INVALID_REQUEST", ruleIndex } as const;
+    const record = asRecord(raw);
+    if (!record || typeof record.enabled !== "boolean") return invalid;
+    const terms = parseRuleTerms(record);
+    if (!terms) return invalid;
+
+    let id: string | null = null;
+    if (record.id != null) {
+      id = parseUuid(record.id);
+      // 同じ id が2行あると、どちらの内容で UPDATE するかが決まらない。
+      if (id === null || seenIds.has(id)) return invalid;
+      seenIds.add(id);
+    }
+
+    // 以下の比較はどれも正規化の後で行う(大文字の UUID や前後の空白で素通りさせない)。
+    if (terms.inputCardId === terms.outputCardId) {
+      return { ok: false, code: "EXCHANGE_RULE_SELF_LOOP", ruleIndex };
+    }
+    // (入力, 受け取り) の組は種類ごとに1本(DB の partial UNIQUE 2本と同じ)。
+    // 区切り文字の衝突を避けるため JSON でキーを作る。
+    const pair = JSON.stringify([
+      terms.ruleType,
+      terms.ruleType === "rarity" ? terms.inputRarity : terms.inputCardId,
+      terms.outputCardId,
+    ]);
+    if (seenPairs.has(pair)) {
+      return { ok: false, code: "EXCHANGE_RULE_DUPLICATE", ruleIndex };
+    }
+    seenPairs.add(pair);
+
+    rules.push({ ...terms, id, enabled: record.enabled });
+  }
+
+  return { ok: true, rules };
+}
+
+/** 保存の検証に使う、DB の現状。呼び出し側が保存トランザクションの中で読んで渡す。 */
+export type CardExchangeSaveSnapshot = {
+  /** この配信者の保存済みルール(全件)。 */
+  existingRules: readonly CardExchangeStoredRule[];
+  /** この配信者のレアリティ一覧(既定 4 種 + custom_rarities)。 */
+  rarities: ReadonlySet<string>;
+  /**
+   * この配信者のカード(キーは小文字の UUID)。ルールが指すカードがここに無ければ、
+   * 他配信者のカードか存在しないカード。
+   */
+  cards: ReadonlyMap<string, { isCompletionReward: boolean }>;
+};
+
+/** 差分。DELETE → UPDATE → INSERT の順に実行する(設計書 §5.1)。 */
+export type CardExchangeSavePlan = {
+  deleteIds: string[];
+  /** 変えられる列は N・M・有効/無効だけ。内容が変わった行だけが入る。 */
+  updates: {
+    id: string;
+    inputQuantity: number;
+    outputQuantity: number;
+    enabled: boolean;
+  }[];
+  inserts: CardExchangeRuleDraft[];
+};
+
+export type CardExchangeSavePlanResult =
+  | { ok: true; plan: CardExchangeSavePlan }
+  | {
+      ok: false;
+      code: Exclude<CardExchangeSaveErrorCode, "EXCHANGE_RULE_CYCLE">;
+      ruleIndex: number;
+    }
+  | {
+      ok: false;
+      code: "EXCHANGE_RULE_CYCLE";
+      /**
+       * 循環をなすルール(辿る順)。新しい行には id が無いので、画面が行に印を
+       * 付けられるように body 内の位置も返す。
+       */
+      cycle: { ruleIndex: number; id: string | null }[];
+    };
+
+/**
+ * 解析済みの body(parseCardExchangeRulesBody の結果)を DB の現状と突き合わせ、
+ * 問題が無ければ差分を返す。
+ */
+export function planCardExchangeRulesSave(
+  rules: readonly CardExchangeRuleDraft[],
+  snapshot: CardExchangeSaveSnapshot,
+): CardExchangeSavePlanResult {
+  const existingById = new Map(snapshot.existingRules.map((rule) => [rule.id, rule]));
+  const keptIds = new Set<string>();
+  const updates: CardExchangeSavePlan["updates"] = [];
+  const inserts: CardExchangeRuleDraft[] = [];
+
+  for (const [ruleIndex, rule] of rules.entries()) {
+    let unchanged = false;
+    if (rule.id !== null) {
+      const stored = existingById.get(rule.id);
+      // 他の画面で削除された(カード削除の CASCADE を含む)か、他配信者のルール。
+      if (!stored) return { ok: false, code: "EXCHANGE_RULE_NOT_FOUND", ruleIndex };
+      // 種類・入力・受け取りは id ごとに不変。変えるときは id を外して送る(削除して追加)。
+      if (
+        stored.ruleType !== rule.ruleType
+        || stored.inputRarity !== rule.inputRarity
+        || stored.inputCardId !== rule.inputCardId
+        || stored.outputCardId !== rule.outputCardId
+      ) {
+        return { ok: false, code: "EXCHANGE_RULE_IMMUTABLE", ruleIndex };
+      }
+      keptIds.add(rule.id);
+      unchanged =
+        stored.inputQuantity === rule.inputQuantity
+        && stored.outputQuantity === rule.outputQuantity
+        && stored.enabled === rule.enabled;
+      if (!unchanged) {
+        updates.push({
+          id: rule.id,
+          inputQuantity: rule.inputQuantity,
+          outputQuantity: rule.outputQuantity,
+          enabled: rule.enabled,
+        });
+      }
+    } else {
+      inserts.push(rule);
+    }
+
+    const outputCard = snapshot.cards.get(rule.outputCardId);
+    const inputCard = rule.ruleType === "card" ? snapshot.cards.get(rule.inputCardId) : null;
+    // inputCard の null はレアリティ別(入力カードが無い)、undefined は見つからない。
+    if (!outputCard || inputCard === undefined) {
+      return { ok: false, code: "EXCHANGE_RULE_FOREIGN_CARD", ruleIndex };
+    }
+
+    // ここから下は、保存した後でも変わりうる状態の検査。内容を変えずに再送された
+    // 保存済みルールには適用しない。適用すると、レアリティが一覧から消えた・
+    // 受け取りカードが報酬になった行が1つあるだけで、他の行の編集も保存できなくなる
+    // (設計書 §3.1。報酬も同じ考え方を当てはめた)。
+    // 使えないルールで交換が成立しないことは、実行時に RPC が保証する。
+    if (unchanged) continue;
+    if (rule.ruleType === "rarity" && !snapshot.rarities.has(rule.inputRarity)) {
+      return { ok: false, code: "EXCHANGE_RULE_UNKNOWN_RARITY", ruleIndex };
+    }
+    if (outputCard.isCompletionReward) {
+      return { ok: false, code: "EXCHANGE_RULE_REWARD_OUTPUT", ruleIndex };
+    }
+  }
+
+  // 保存後のカード個別ルールの全体(= body)が非循環であること。無効のルールも辺に数える。
+  const cycle = findCardExchangeCycle(
+    rules.flatMap((rule, ruleIndex) =>
+      rule.ruleType === "card"
+        ? [{
+            key: { ruleIndex, id: rule.id },
+            inputCardId: rule.inputCardId,
+            outputCardId: rule.outputCardId,
+          }]
+        : [],
+    ),
+  );
+  if (cycle) return { ok: false, code: "EXCHANGE_RULE_CYCLE", cycle };
+
+  return {
+    ok: true,
+    plan: {
+      deleteIds: snapshot.existingRules
+        .map((rule) => rule.id)
+        .filter((id) => !keptIds.has(id)),
+      updates,
+      inserts,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/card-exchange/[streamerId]/exchanges
+// ---------------------------------------------------------------------------
+
+export type CardExchangeRequest = {
+  ruleId: string;
+  /** 画面に表示していたルールの内容。RPC が現在のルールと比べる(compare-and-set)。 */
+  expected: CardExchangeRuleTerms;
+  items: { cardId: string; quantity: number }[];
+  requestId: string;
+};
+
+export type CardExchangeRequestParseResult =
+  | { ok: true; request: CardExchangeRequest }
+  | { ok: false; code: "INVALID_REQUEST" | "INVALID_QUANTITY" | "LIMIT_EXCEEDED" };
+
+/**
+ * 交換 body を解析し、RPC を呼ぶ前に形・N の倍数・1回の上限を確かめる(設計書 §5.3)。
+ *
+ * ここで使う N と M はクライアントが送った `expected` の値。実際のルールと違えば、
+ * RPC が RULE_CHANGED を返すので、この値を信用して交換が進むことは無い。
+ * 所有・拘束・レアリティの一致などは RPC だけが判定する。
+ */
+export function parseCardExchangeRequestBody(body: unknown): CardExchangeRequestParseResult {
+  const invalid = { ok: false, code: "INVALID_REQUEST" } as const;
+  const record = asRecord(body);
+  const expectedRecord = asRecord(record?.expected);
+  if (!record || !expectedRecord) return invalid;
+
+  const ruleId = parseUuid(record.ruleId);
+  const requestId = parseUuid(record.requestId);
+  const expected = parseRuleTerms(expectedRecord);
+  if (ruleId === null || requestId === null || expected === null) return invalid;
+
+  const rawItems = record.items;
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return invalid;
+  // どの行も1枚以上なので、行数が上限を超えれば合計も超える。要素を読む前に打ち切る。
+  if (rawItems.length > MAX_CARD_EXCHANGE_ITEMS) return { ok: false, code: "LIMIT_EXCEEDED" };
+
+  const items: CardExchangeRequest["items"] = [];
+  const seenCardIds = new Set<string>();
+  let total = 0;
+  for (const raw of rawItems) {
+    const item = asRecord(raw);
+    const cardId = parseUuid(item?.cardId);
+    const quantity = item?.quantity;
+    if (
+      cardId === null
+      || seenCardIds.has(cardId)
+      || typeof quantity !== "number"
+      || !Number.isInteger(quantity)
+      || quantity < 1
+    ) {
+      return invalid;
+    }
+    seenCardIds.add(cardId);
+    items.push({ cardId, quantity });
+    total += quantity;
+  }
+
+  // カード個別ルールで出せるのは、指定の1種類だけ。
+  if (
+    expected.ruleType === "card"
+    && (items.length !== 1 || items[0].cardId !== expected.inputCardId)
+  ) {
+    return invalid;
+  }
+
+  // 判定の順は RPC と同じ(倍数 → 上限)。
+  if (total % expected.inputQuantity !== 0) return { ok: false, code: "INVALID_QUANTITY" };
+  const sets = total / expected.inputQuantity;
+  if (total > MAX_CARD_EXCHANGE_ITEMS || sets * expected.outputQuantity > MAX_CARD_EXCHANGE_OUTPUTS) {
+    return { ok: false, code: "LIMIT_EXCEEDED" };
+  }
+
+  return { ok: true, request: { ruleId, expected, items, requestId } };
+}
