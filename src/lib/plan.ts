@@ -152,10 +152,13 @@ async function getLicensePlanPg(twitchUserId: string): Promise<PlanType> {
  * DBライセンスベースのプラン判定（従来のロジック）
  * user_licenses と support_codes(status) をJOINし、有効なコードに紐づくライセンスのみ有効とする。
  */
-async function getLicensePlan(twitchUserId: string): Promise<PlanType> {
-  // PlanetScale の読み取りをこの関数に閉じ込め、呼び出し側に接続方式を露出しない。
+const getLicensePlan = cache(async function getLicensePlan(twitchUserId: string): Promise<PlanType> {
+  // getUserPlan() と getUserPlanSnapshot() は同じ dashboard リクエスト内で併用されうる。
+  // 両方がライセンス表を読むため、React cache() で同一リクエスト内のクエリを共有し、
+  // DB latency を二重に待たない。PlanetScale の読み取りはこの関数に閉じ込め、
+  // 呼び出し側に接続方式を露出しない。
   return getLicensePlanPg(twitchUserId)
-}
+})
 
 /**
  * getCachedTwitchSubPlan の pg 直結実装 (#663)

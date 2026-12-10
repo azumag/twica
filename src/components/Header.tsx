@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { getTranslations } from "next-intl/server";
@@ -7,6 +8,33 @@ import { LogoutButton } from "@/components/LogoutButton";
 interface HeaderProps {
   session: Awaited<ReturnType<typeof getSession>>;
   unreadAnnouncementsCount?: number;
+  /**
+   * Optional server-rendered badge for the announcements bell.
+   * dashboard layout passes a Suspense-wrapped async badge here so the DB query
+   * does not delay the rest of the header chrome.
+   * お知らせベル用のバッジ。dashboard layout は Suspense で包んだ非同期バッジを
+   * 渡し、DB問い合わせがヘッダー骨格の初回ストリーミングを遅らせないようにする。
+   */
+  unreadAnnouncementsBadge?: ReactNode;
+}
+
+/**
+ * Numeric badge shown on top of the announcements bell.
+ * お知らせベルの右上に重ねる未読数バッジ。
+ *
+ * The badge is absolutely positioned inside the fixed-size bell link, so swapping
+ * null -> badge after a Suspense resolution does not change the header layout.
+ * バッジは固定サイズのベルリンク内へ absolute で重なるため、Suspense 解決後に
+ * null から置き換わってもヘッダーのレイアウトシフトを起こさない。
+ */
+export function UnreadAnnouncementCountBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+
+  return (
+    <span className="absolute right-0 top-0 z-10 flex h-5 min-w-5 translate-x-1/3 -translate-y-1/3 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold tabular-nums text-white ring-2 ring-gray-900">
+      {count > 99 ? "99+" : count}
+    </span>
+  );
 }
 
 /**
@@ -15,7 +43,7 @@ interface HeaderProps {
  * ヘッダーコンポーネント（サーバーコンポーネント）- ユーザー情報と設定/ログアウトアイコンボタンを表示
  * モバイル対応: 1行レイアウトでアイコンボタンを使用してスペースを節約
  */
-export default async function Header({ session, unreadAnnouncementsCount = 0 }: HeaderProps) {
+export default async function Header({ session, unreadAnnouncementsCount = 0, unreadAnnouncementsBadge }: HeaderProps) {
   const t = await getTranslations("header");
   if (!session) return null;
 
@@ -80,10 +108,8 @@ export default async function Header({ session, unreadAnnouncementsCount = 0 }: 
                 d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
               />
             </svg>
-            {unreadAnnouncementsCount > 0 && (
-              <span className="absolute right-0 top-0 z-10 flex h-5 min-w-5 translate-x-1/3 -translate-y-1/3 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold tabular-nums text-white ring-2 ring-gray-900">
-                {unreadAnnouncementsCount > 99 ? "99+" : unreadAnnouncementsCount}
-              </span>
+            {unreadAnnouncementsBadge ?? (
+              <UnreadAnnouncementCountBadge count={unreadAnnouncementsCount} />
             )}
             <span className="sr-only">{t("announcements")}</span>
           </Link>

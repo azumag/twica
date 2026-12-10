@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import DashboardLayout from '@/app/dashboard/layout'
+import {
+  DeferredChatDeliveryWarning,
+  DeferredSupporterNavItem,
+  DeferredUnreadAnnouncementsBadge,
+} from '@/app/dashboard/_components/deferred-chrome'
 import SettingsPage from '@/app/dashboard/settings/page'
+import { hasSuspenseWrappedElement } from './helpers/rsc-elements'
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -130,6 +136,7 @@ vi.mock('@/components/SettingsLayout', () => ({
   ),
 }))
 
+
 const TWITCH_USER_ID = 'twitch-user-1'
 
 // `enabled=true && canSendChat=false` からclient/server中間層が警告を再計算すると
@@ -185,12 +192,29 @@ describe('chat delivery server wiring', () => {
     cleanup()
   })
 
-  it('DashboardLayoutはhelper確定済みneedsAttention=falseを警告へそのまま渡す', async () => {
-    render(await DashboardLayout({ children: <div>dashboard child</div> }))
+  it('dashboardの遅延警告はhelper確定済みneedsAttention=falseをそのまま渡す', async () => {
+    render(await DeferredChatDeliveryWarning({ twitchUserId: TWITCH_USER_ID }))
 
     const probe = screen.getByTestId('dashboard-chat-delivery-probe')
     expect(probe).toHaveAttribute('data-needs-attention', 'false')
     expect(mocks.getChatDeliveryCapability).toHaveBeenCalledWith(TWITCH_USER_ID)
+    expect(mocks.redirect).not.toHaveBeenCalled()
+  })
+
+  it('DashboardLayoutはDB-backedな補助UIを独立したSuspense境界へ遅延する', async () => {
+    const tree = await DashboardLayout({ children: <div>dashboard child</div> })
+
+    // RTLのclient rendererはasync Server Componentを描画できないため、ここでは
+    // layoutが返すRSC要素木を検査する。直接renderせず要素構造を見ることで、
+    // DB-backedな警告・バッジ・支援者項目が独立したSuspense配下にあることを固定する。
+    expect(hasSuspenseWrappedElement(tree, DeferredChatDeliveryWarning)).toBe(true)
+    expect(hasSuspenseWrappedElement(tree, DeferredUnreadAnnouncementsBadge)).toBe(true)
+    expect(hasSuspenseWrappedElement(tree, DeferredSupporterNavItem)).toBe(true)
+    // layout関数の完了時点でDB helperが走っていないことを確認する。旧実装では
+    // layout本体がPromise.allでこれらをawaitしていたため、loading.tsxすら返らなかった。
+    expect(mocks.getUnreadAnnouncements).not.toHaveBeenCalled()
+    expect(mocks.getUserPlanSnapshot).not.toHaveBeenCalled()
+    expect(mocks.getChatDeliveryCapability).not.toHaveBeenCalled()
     expect(mocks.redirect).not.toHaveBeenCalled()
   })
 

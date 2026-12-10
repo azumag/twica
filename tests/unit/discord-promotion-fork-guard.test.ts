@@ -2,8 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const workflow = readFileSync(
+const validationWorkflow = readFileSync(
   join(process.cwd(), ".github/workflows/notify-discord-main-merge.yml"),
+  "utf8"
+);
+const notificationWorkflow = readFileSync(
+  join(process.cwd(), ".github/workflows/notify-discord-on-push.yml"),
   "utf8"
 );
 
@@ -14,8 +18,8 @@ function validationCondition(source: string): string {
   return match?.[1] ?? "";
 }
 
-function pullRequestTargetTypes(source: string): string[] {
-  const match = source.match(/pull_request_target:\n\s+types: \[([^\]]+)\]/);
+function pullRequestTypes(source: string): string[] {
+  const match = source.match(/^  pull_request:\n\s+types: \[([^\]]+)\]/m);
   return (
     match?.[1]
       ?.split(",")
@@ -39,11 +43,11 @@ function missingSummaryBranches(source: string): {
 
 describe("Discord promotion validation fork guard", () => {
   it("skips the validation job for fork-owned preview branches", () => {
-    const condition = validationCondition(workflow);
+    const condition = validationCondition(validationWorkflow);
 
-    // The validation job is the promotion-only gate: it must never run for
-    // preview-target PRs, even though the workflow now also triggers on merges
-    // into `preview`.
+    // The validation job is the promotion-only gate. Its workflow is scoped to
+    // main-target PRs, and the head repository/ref conditions keep direct-to-main
+    // feature PRs from being treated as canonical preview promotions.
     expect(condition).toContain(
       "github.event.pull_request.base.ref == 'main'"
     );
@@ -56,25 +60,32 @@ describe("Discord promotion validation fork guard", () => {
   });
 
   it("revalidates promotion summaries after reopen and ready-for-review transitions", () => {
-    const eventTypes = pullRequestTargetTypes(workflow);
+    const eventTypes = pullRequestTypes(validationWorkflow);
 
-    expect(eventTypes).toContain("reopened");
-    expect(eventTypes).toContain("ready_for_review");
+    expect(eventTypes).toEqual([
+      "opened",
+      "edited",
+      "synchronize",
+      "reopened",
+      "ready_for_review",
+    ]);
   });
 
   it("keeps missing-summary warnings and failures limited to preview promotions", () => {
     // The promotion classification must consider the trusted base ref as well as
     // the head ref/repository, otherwise a preview merge could trigger the
     // promotion-only warning and the post-delivery failure.
-    expect(workflow).toContain("base_ref == promotion_target_ref");
-    expect(workflow).toContain(
+    expect(notificationWorkflow).toContain("base_ref == promotion_target_ref");
+    expect(notificationWorkflow).toContain(
       'os.environ.get("HEAD_REF") == promotion_source_ref'
     );
-    expect(workflow).toContain(
+    expect(notificationWorkflow).toContain(
       'os.environ.get("HEAD_REPOSITORY") == os.environ.get("GITHUB_REPOSITORY")'
     );
 
-    const { promotion, nonPromotion } = missingSummaryBranches(workflow);
+    const { promotion, nonPromotion } = missingSummaryBranches(
+      notificationWorkflow
+    );
 
     expect(promotion).toContain("::warning::Promotion PR summary missing");
     expect(promotion).toContain("PROMOTION_SUMMARY_MISSING=true");
@@ -86,15 +97,15 @@ describe("Discord promotion validation fork guard", () => {
   });
 
   it("discards fork PR bodies before the shared release-summary parser sees them", () => {
-    const notifyBodyStart = workflow.indexOf(
+    const notifyBodyStart = notificationWorkflow.indexOf(
       'body = os.environ.get("PR_BODY", "")'
     );
-    const forkGuard = workflow.indexOf(
+    const forkGuard = notificationWorkflow.indexOf(
       'if os.environ.get("HEAD_REPOSITORY") != os.environ.get("GITHUB_REPOSITORY"):',
       notifyBodyStart
     );
-    const discardBody = workflow.indexOf('body = ""', forkGuard);
-    const sharedParser = workflow.indexOf(
+    const discardBody = notificationWorkflow.indexOf('body = ""', forkGuard);
+    const sharedParser = notificationWorkflow.indexOf(
       "release_text = release_summary.extract_release_text(body)",
       discardBody
     );
@@ -105,30 +116,103 @@ describe("Discord promotion validation fork guard", () => {
     expect(sharedParser).toBeGreaterThan(discardBody);
   });
 
-  it("checks out only the trusted pull_request_target base commit for shared helpers", () => {
-    expect(workflow.split("uses: actions/checkout@v4")).toHaveLength(3);
-    expect(workflow.split("ref: ${{ github.sha }}")).toHaveLength(3);
-    expect(workflow.split("persist-credentials: false")).toHaveLength(3);
-    expect(workflow).not.toContain("github.event.pull_request.head.sha");
+  it("checks out only trusted revisions for shared helpers", () => {
+    expect(validationWorkflow.split("uses: actions/checkout@v4")).toHaveLength(2);
+    expect(notificationWorkflow.split("uses: actions/checkout@v4")).toHaveLength(2);
+    // Pre-merge validation loads its helper parser from the PR target-side commit
+    // rather than from promotion-branch content. Post-merge rendering uses the
+    // accepted push commit, which is trusted by definition.
+    expect(validationWorkflow).toContain(
+      "ref: ${{ github.event.pull_request.base.sha }}"
+    );
+    expect(notificationWorkflow).toContain("ref: ${{ github.sha }}");
+    expect(validationWorkflow).toContain("repository: ${{ github.repository }}");
+    expect(notificationWorkflow).toContain("repository: ${{ github.repository }}");
+    expect(validationWorkflow).toContain("persist-credentials: false");
+    expect(notificationWorkflow).toContain("persist-credentials: false");
+    expect(validationWorkflow).not.toContain("github.event.pull_request.head.sha");
+    expect(notificationWorkflow).not.toContain("github.event.pull_request.head.sha");
+  });
+
+  it("keeps validation and secret-bearing notification in separate event workflows", () => {
+    // validate-promotion-summary is a required-check context. If the same workflow
+    // also had a push trigger, a skipped job variant could be attached to the push
+    // SHA that is simultaneously the head of an open preview -> main promotion PR.
+    // The validation workflow is therefore pull_request-only, while the workflow
+    // that reads DISCORD_WEBHOOK_URL is push-only.
+    expect(validationWorkflow).not.toContain("pull_request_target:");
+    expect(validationWorkflow).not.toMatch(/^  push:/m);
+    expect(validationWorkflow).not.toContain("  notify:");
+    expect(validationWorkflow).toContain(
+      "pull_request:\n    types: [opened, edited, synchronize, reopened, ready_for_review]"
+    );
+    expect(notificationWorkflow).not.toContain("pull_request_target:");
+    expect(notificationWorkflow).not.toMatch(/^  pull_request:/m);
+    expect(notificationWorkflow).toContain("push:\n    branches: [main, preview]");
+    expect(notificationWorkflow).toContain("PUSH_CREATED: ${{ github.event.created }}");
+    expect(notificationWorkflow).toContain("PUSH_DELETED: ${{ github.event.deleted }}");
+    expect(notificationWorkflow).toContain(
+      'if [[ "$PUSH_CREATED" == "true" || "$PUSH_DELETED" == "true" ]]; then'
+    );
+    expect(notificationWorkflow).toContain("pull-requests: read");
+    expect(notificationWorkflow).toContain('"gh",');
+    expect(notificationWorkflow).toContain('"api",');
+    expect(notificationWorkflow).toContain(
+      'f"repos/{os.environ[\'GITHUB_REPOSITORY\']}/commits/{push_sha}/pulls"'
+    );
+  });
+
+  it("skips notification cleanly when a push has no associated merged PR", () => {
+    // Direct pushes cannot satisfy the PR-title/body notification contract. The
+    // resolver must mark them for a successful skip, and every secret-reading or
+    // delivery step must honor that marker.
+    expect(notificationWorkflow).toContain('output.write("skip=true\\n")');
+    expect(notificationWorkflow).toContain('output.write("skip=false\\n")');
+    expect(notificationWorkflow).toContain(
+      "if: steps.merge_pr.outputs.skip != 'true'"
+    );
+    expect(notificationWorkflow).toContain(
+      "if: success() && steps.merge_pr.outputs.skip != 'true'"
+    );
+  });
+
+  it("requires the resolved PR base ref to match the pushed branch", () => {
+    const snippetStart = notificationWorkflow.indexOf(
+      "def matching_merged_pulls(pulls):"
+    );
+    const snippetEnd = notificationWorkflow.indexOf(
+      "# GitHub's commit-to-PR association",
+      snippetStart
+    );
+    const matcher = notificationWorkflow.slice(snippetStart, snippetEnd);
+
+    expect(snippetStart).toBeGreaterThan(-1);
+    expect(snippetEnd).toBeGreaterThan(snippetStart);
+    expect(matcher).toContain('pr.get("merged_at")');
+    expect(matcher).toContain('pr.get("merge_commit_sha") == push_sha');
+    expect(matcher).toContain(
+      'pr.get("base", {}).get("ref") == base_ref'
+    );
+    expect(notificationWorkflow).toContain('base_ref = os.environ["BASE_REF"]');
   });
 
   it("falls back to bounded metadata before trimming release text", () => {
-    const metadataOverflowGuard = workflow.indexOf(
+    const metadataOverflowGuard = notificationWorkflow.indexOf(
       "if release_summary.utf16_length(prefix + marker + suffix) > limit:"
     );
-    const fallbackPrefix = workflow.indexOf(
+    const fallbackPrefix = notificationWorkflow.indexOf(
       'prefix = "🚀 **リポジトリが更新されました**\\n\\n"',
       metadataOverflowGuard
     );
-    const fallbackSuffix = workflow.indexOf(
+    const fallbackSuffix = notificationWorkflow.indexOf(
       'suffix = f"\\n\\n🔗 {os.environ[\'PR_URL\']}"',
       fallbackPrefix
     );
-    const contentBuild = workflow.indexOf(
+    const contentBuild = notificationWorkflow.indexOf(
       "content = prefix + release_text + suffix",
       fallbackSuffix
     );
-    const releaseTextTrim = workflow.indexOf(
+    const releaseTextTrim = notificationWorkflow.indexOf(
       "if release_summary.utf16_length(content) > limit:",
       contentBuild
     );

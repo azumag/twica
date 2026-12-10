@@ -122,6 +122,10 @@ export default async function PlansPage() {
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="text-blue-400 mt-0.5">✓</span>
+                    <span>パック別のレアリティ排出率設定（パックごとにレアリティ配分を変更。複数のパックを使うため、パックの追加登録とあわせて使います）</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-blue-400 mt-0.5">✓</span>
                     <span>効果音の詳細設定（レアリティ・チャネルポイント引き換え別に複数ルールを登録）</span>
                   </li>
                 </ul>
@@ -155,6 +159,10 @@ export default async function PlansPage() {
                   <li className="flex items-start gap-2">
                     <span className="text-yellow-400 mt-0.5">✓</span>
                     <span>カードパックの追加登録（既存パックの利用・削除は無料のまま）</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-yellow-400 mt-0.5">✓</span>
+                    <span>パック別のレアリティ排出率設定（パックごとにレアリティ配分を変更。複数のパックを使うため、パックの追加登録とあわせて使います）</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="text-yellow-400 mt-0.5">✓</span>
@@ -296,20 +304,6 @@ export default async function PlansPage() {
                   </Link>
                 </div>
               )}
-            </div>
-          </section>
-
-          {/* 今後の展望 */}
-          <section className="mb-12">
-            <h2 className="mb-6 text-2xl font-bold text-white border-b border-gray-700 pb-3">
-              今後予定している特典
-            </h2>
-            <div className="rounded-xl bg-gray-800 p-6">
-              <ul className="ml-4 list-disc space-y-2 text-gray-400">
-                <li>パック別レアリティ排出率設定（パックごとにレアリティ配分を変更）</li>
-                <li>動画カード対応</li>
-                <li>全期間統計</li>
-              </ul>
             </div>
           </section>
         </article>

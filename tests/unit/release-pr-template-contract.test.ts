@@ -23,8 +23,12 @@ const releaseTemplate = readContractSource(
   "release PR template"
 );
 const qaDocument = readContractSource("docs/QA.md", "preview promotion QA");
-const notifyWorkflow = readContractSource(
+const validationWorkflow = readContractSource(
   ".github/workflows/notify-discord-main-merge.yml",
+  "promotion summary validation workflow"
+);
+const notifyWorkflow = readContractSource(
+  ".github/workflows/notify-discord-on-push.yml",
   "Discord promotion notification workflow"
 );
 const releaseSummaryScript = readContractSource(
@@ -187,7 +191,7 @@ describe("preview -> main release PR template contract", () => {
     );
 
     expect(sectionHeadingMatch?.[1]).toBe(REQUIRED_TEMPLATE_HEADINGS[0]);
-    expect(notifyWorkflow).toContain(
+    expect(validationWorkflow).toContain(
       "python3 .github/scripts/release_summary.py --validate"
     );
     expect(notifyWorkflow).toContain(

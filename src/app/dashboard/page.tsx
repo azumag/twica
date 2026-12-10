@@ -1,20 +1,19 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { getTranslations } from "next-intl/server";
 import { getSession, canUseStreamerFeatures } from "@/lib/session";
 import { getUserCards } from "@/lib/dashboard-data";
-import { VOTE_CAMPAIGN_CONFIG } from "@/lib/constants";
 import { getRarityDisplayInfo, aggregateCustomRarities, compareByRarity } from "@/lib/rarity";
-import { shouldShowVoteCampaign } from "@/lib/storage-db";
-import { getUnreadAnnouncements } from "@/lib/announcements";
 import { getOptimizedImageUrl } from "@/lib/image-utils";
 import { cardImageFitClass, cardImageFitStyle } from "@/lib/card-image-style";
-import { getStorageUsage, formatBytes } from "@/lib/storage-usage";
-import { sha256Prefix } from "@/lib/crypto-utils";
 import { logPerf, perfStart } from "@/lib/perf";
 import Stats from "@/components/Stats";
-import VoteCampaignButton from "@/components/VoteCampaignButton";
-import AnnouncementBanner from "@/components/AnnouncementBanner";
+import {
+  DeferredAnnouncementBannerSection,
+  DeferredStorageWarningSection,
+  DeferredVoteCampaignSection,
+} from "./_components/overview-sections";
 // Streamer type is used by getUserCards internally but not needed in this file
 // Streamer型はgetUserCards内部で使用されるが、このファイルでは不要
 
@@ -43,23 +42,14 @@ export default async function DashboardPage() {
 
   const isStreamer = canUseStreamerFeatures(session);
 
-  // カードコレクション取得、キャンペーン判定、未読お知らせ、ストレージ使用量を並列実行してレイテンシ削減
-  // ストレージ取得失敗時はnullにフォールバック（ページ表示をブロックしない）
-  const storagePromise = isStreamer
-    ? sha256Prefix(session.twitchUserId)
-        .then((prefix) => getStorageUsage(prefix, session.twitchUserId))
-        .catch((): null => null)
-    : Promise.resolve(null);
-  const [userCards, showVoteCampaign, unreadAnnouncements, storageUsage] = await Promise.all([
-    getUserCards(session.twitchUserId),
-    shouldShowVoteCampaign(session.twitchUserId),
-    getUnreadAnnouncements(session.twitchUserId),
-    storagePromise,
-  ]);
+  // 主コンテンツのカードコレクションだけをここで待つ。お知らせ・投票導線・
+  // ストレージ警告は下の独立した Suspense 境界で解決し、補助UIのDB遅延が
+  // 統計と最近のカードの最初のストリーミングを妨げないようにする。
+  const userCards = await getUserCards(session.twitchUserId);
   logPerf("dashboard-page", "load-data", startedAt, {
     cardCount: userCards.length,
-    unreadAnnouncements: unreadAnnouncements.length,
     isStreamer,
+    deferredAuxiliarySections: true,
   });
 
   // Sort cards by rarity (legendary first, custom rarities last; see compareByRarity)
@@ -92,47 +82,19 @@ export default async function DashboardPage() {
 
   return (
     <div>
-      {/* お知らせバナー（最も目立つ位置に配置） */}
-      {unreadAnnouncements.length > 0 && (
-        <AnnouncementBanner announcements={unreadAnnouncements} />
-      )}
-
-      {/* 投票キャンペーンボタン（全ユーザー向け、期間内かつ未適用の場合のみ表示） */}
-      <VoteCampaignButton visible={showVoteCampaign} bonusMb={VOTE_CAMPAIGN_CONFIG.BONUS_MB} />
-
-      {/* Storage over limit warning banner (for streamers) */}
-      {/* ストレージ容量超過警告バナー（配信者向け） */}
-      {storageUsage?.planOverLimit && (
-        <div className="mb-6 rounded-lg bg-red-500/10 border border-red-500/30 p-4">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="font-semibold text-red-300">
-                {t("overview.storageOverLimit")}
-              </p>
-              <p className="mt-1 text-sm text-red-400/80">
-                {t("overview.storageOverLimitDescription")}
-              </p>
-              <p className="mt-2 text-xs text-gray-400">
-                {t("overview.storageUsage", {
-                  usage: formatBytes(storageUsage.userUsage),
-                  limit: formatBytes(storageUsage.userLimitBytes),
-                })}
-              </p>
-              <Link
-                href="/plans"
-                className="mt-2 inline-block text-xs text-purple-400 hover:text-purple-300 underline"
-              >
-                支援特典について
-              </Link>
-            </div>
-            <Link
-              href="/dashboard/cards"
-              className="shrink-0 rounded-lg bg-red-600/20 px-3 py-1.5 text-sm text-red-300 hover:bg-red-600/30 transition-colors"
-            >
-              {t("overview.manageCards")}
-            </Link>
-          </div>
-        </div>
+      {/* 補助バナー群は用途ごとに Suspense を分ける。1つのDB問い合わせが
+          遅れても他の補助表示と主コンテンツへ波及せず、条件付きバナーなので
+          固定高さの skeleton より null fallback の方がレイアウトを乱さない。 */}
+      <Suspense fallback={null}>
+        <DeferredAnnouncementBannerSection twitchUserId={session.twitchUserId} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <DeferredVoteCampaignSection twitchUserId={session.twitchUserId} />
+      </Suspense>
+      {isStreamer && (
+        <Suspense fallback={null}>
+          <DeferredStorageWarningSection twitchUserId={session.twitchUserId} />
+        </Suspense>
       )}
 
       {/* Non-streamer info */}

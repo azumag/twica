@@ -1289,7 +1289,38 @@
       "raidStatusEnabled": "Raid gacha window enabled for 30 minutes",
       "raidStatusDisabled": "Raid gacha window disabled",
       "raidStatusFailed": "Failed to update raid gacha settings",
-      "addSuccessPackPending": "Additional redemption added (part of the pack assignment is pending deployment)"
+      "addSuccessPackPending": "Additional redemption added (part of the pack assignment is pending deployment)",
+      "guarantee": {
+        "title": "Guaranteed rarity slots (optional)",
+        "description": "The last few draws of a multi-draw always come from the rarities you choose.",
+        "countLabel": "Guaranteed cards",
+        "countAria": "Guaranteed cards ({variant}; 0 = none)",
+        "countHint": "0 = no guarantee (up to the draw count)",
+        "raritiesLabel": "Target rarities",
+        "raritiesAria": "Target rarities for the guaranteed slots ({variant})",
+        "presetsLabel": "Quick select",
+        "preset": {
+          "rareUp": "Rare or higher",
+          "epicUp": "Epic or higher",
+          "legendaryOnly": "Legendary"
+        },
+        "rarity": {
+          "common": "Common",
+          "rare": "Rare",
+          "epic": "Epic",
+          "legendary": "Legendary"
+        },
+        "removedRarity": "{name} (deleted)",
+        "needRarity": "Choose at least one target rarity when setting a guaranteed count.",
+        "noCardsWarning": "The selected pack has no active cards of the target rarities. The guaranteed slots will fall back to a normal draw.",
+        "zeroWeightWarning": "With automatic rarity weights, the target rarities have a 0% chance. The guaranteed slots will fall back to a normal draw.",
+        "badge": "{rarities} x{count} guaranteed",
+        "badgeRemoved": "Deleted guaranteed rarities: {names}",
+        "variant": {
+          "add": "add form",
+          "edit": "editing"
+        }
+      }
     },
     "collections": {
       "mainLabel": "Card pack for redemption",
@@ -1588,6 +1619,277 @@
       "example1": "Exchange one duplicate common card for one \"Coin\" card.",
       "example2": "Exchange 10 \"Coin\" cards for one limited card.",
       "exampleNote": "Each step is a separate exchange. What you can exchange depends on the streamer's settings."
+    },
+    "featuresLink": {
+      "title": "What You Can Do with TwiCa",
+      "description": "Look up how card packs, guaranteed rarity slots, custom rarities, issue limits, album view, trading and more work, and where to set them.",
+      "cta": "Open the feature reference"
+    }
+  },
+  "featuresPage": {
+    "title": "What You Can Do with TwiCa",
+    "lead": "A reference of TwiCa features. Each one is summarized with an overview, where to set it, and its rules and caveats. Step-by-step instructions are in the usage guide.",
+    "guideLink": "New to TwiCa? Start with the usage guide",
+    "tocAria": "Table of contents by category",
+    "overviewLink": "All categories",
+    "pagerAria": "Previous and next category",
+    "prevSection": "← {title}",
+    "nextSection": "{title} →",
+    "plan": {
+      "support": "Supporter feature"
+    },
+    "cssPreview": {
+      "before": "Before",
+      "after": "After",
+      "note": "This is only an illustration. To see the real result, check it in OBS with “OBS DEMO”."
+    },
+    "labels": {
+      "where": "Where to set it",
+      "notes": "Rules and notes"
+    },
+    "sections": {
+      "cards": {
+        "title": "Card Management and Rarities",
+        "summary": "Use Card Management in the dashboard to manage the cards that appear in the gacha, their rarities, drop rates and issue limits.",
+        "items": {
+          "register": {
+            "title": "Registering cards",
+            "description": "Create a card from an image (file or URL), a name, a description and a rarity. You can also create cards in bulk from your Twitch emotes.",
+            "where": "Card Management → “Add New Card” and “Import from Emotes”",
+            "notes": "Supported formats are JPEG, PNG, GIF and WebP. Emote import works <b>when you are a Twitch Affiliate or Partner with emotes set up</b>. Each card can be switched between Active and Paused; paused cards <b>are not drawn and are left out of probability calculations</b>."
+          },
+          "display": {
+            "title": "Image display and card numbers",
+            "description": "Crop an image to a square or a portrait, or keep the whole image with a margin around it. Margin colors are black, white, gray and transparent (PNG). Animated GIFs <b>are not cropped and are stored as the original file</b>. A card number is assigned automatically when left blank, and “Edit Numbers” changes many at once.",
+            "where": "Card Management → “Add New Card” or editing a card, and “Edit Numbers”",
+            "notes": "For square cards the overlay can show the name and description on the card frame (you choose whether to show them in the overlay settings); portrait images are shown as they are. <b>The maximum image width and file size depend on your support benefits</b>. GIFs are not recompressed, so the per-file limit applies to them directly. An image set by URL is not cropped and is used as it is."
+          },
+          "dropRate": {
+            "title": "Drop rates",
+            "description": "Drop rates can be set in two ways. Automatic (the default) sets a total drop rate for each rarity and shares it among that rarity’s cards by their “Drop Rate within Rarity” weights. Manual sets a weight for each card directly.",
+            "where": "Card Management → “Drop Rate Settings” (“By Rarity” and “Per Card”) and “Batch Drop Rate”",
+            "notes": "<b>Paused cards and sold-out cards leave the draw pool</b>, and their share is redistributed proportionally among the remaining cards. In automatic mode the final rates are recalculated whenever cards are added or removed, while each card keeps its own weight. In manual mode the per-rarity calculation is not applied."
+          },
+          "customRarity": {
+            "title": "Custom rarities",
+            "description": "Add your own rarities on top of Common, Rare, Epic and Legendary. You can set a text color, a gradient and a glow (color and opacity), and check the look in a preview.",
+            "where": "Card Management → “Custom Rarities”",
+            "notes": "You can add <b>up to {maxCustomRarities} custom rarities</b>, with names of up to {maxRarityNameLength} characters. The four default rarities are always available and <b>cannot be deleted</b>. Deleting a custom rarity does not change the rarity of existing cards; it only removes it from the choices when creating cards. Custom rarities can also be used as targets of guaranteed rarity slots."
+          },
+          "issuanceLimit": {
+            "title": "Issue limits (first-come cards)",
+            "description": "Set an “Issue Limit” on a card to make it available first-come, first-served. Leave it blank for unlimited, or set 1 to make the card completely unique.",
+            "where": "Card Management → “Issue Limit” when creating or editing a card",
+            "notes": "The limit can be <b>up to {maxIssuance, number}</b> and is judged against the current number of holders (a slot opens up when a card is deleted or traded away). The list shows issued / limit together with “Low stock” and “Sold out”. A sold-out card leaves the draw pool and its share is redistributed to the other cards. If no card is left to draw, <b>the draw does not go through</b>."
+          }
+        }
+      },
+      "packs": {
+        "title": "Card Packs",
+        "summary": "Group cards into packs and narrow down what each redemption draws from.",
+        "items": {
+          "overview": {
+            "title": "How packs work",
+            "description": "Choose a “Card Pack” for each card, and only cards with the same pack name become the draw pool of a given redemption. Cards without a pack belong to the “Default” pack (unclassified), and the Default pack can be renamed.",
+            "where": "Card Management → “Pack Management” (register and rename), and “Card Pack” when creating or editing a card",
+            "notes": "You can pre-register up to {maxCardPacks} pack names, each up to {maxPackNameLength} characters. <b>Only names registered in Pack Management appear as choices</b>. Names starting with two underscores <b>are reserved and cannot be used</b>. Deleting a pack does not change existing links from cards and redemptions; it only removes the name from new choices."
+          },
+          "assignment": {
+            "title": "Assigning packs to redemptions",
+            "description": "For each redemption, choose to draw from all cards, a single pack, or several packs. With several packs, the draw uses the union of the chosen packs. This can be set for the main redemption and for each additional redemption.",
+            "where": "Stream Settings → “Redemption”: the card pack choice under “Main Redemption” and “Additional Redemption Settings”",
+            "notes": "The Default pack (unclassified cards only) can be chosen too. <b>Linking a pack that has no drawable card causes an error when you save</b>. If a pack is removed from Pack Management, its existing link is kept."
+          },
+          "weights": {
+            "title": "Per-pack drop distribution",
+            "description": "In automatic mode, choose whether the rarity distribution is shared by every pack or set per pack. With per-pack distribution you set a rarity distribution for each pack, and packs without one inherit the shared distribution (use “Revert to inherited” to undo).",
+            "where": "Card Management → “Drop Rate Settings” → “By Rarity” → “Distribution scope” (“One shared distribution” or “Per-pack distribution”)",
+            "notes": "A redemption limited to one pack recalculates probabilities among the cards in that pack only. <b>A redemption with several packs ignores the per-pack settings</b> and applies the shared distribution to the union pool. Per-pack distribution is a feature for when you use several packs."
+          },
+          "completion": {
+            "title": "Pack completion rewards",
+            "description": "Automatically grant a reward card when a viewer collects every card in a pack. Only a card that is not drawn from the gacha (a paused card) can be the reward.",
+            "where": "Card Management → “Pack Management” → “Choose a reward card” for the pack → “Set reward” (use “Remove” to undo)",
+            "notes": "The reward card does not count toward completion, and <b>it cannot be resumed while it is set as a reward</b>. Viewers who have already completed the pack receive it the next time they open their collection, and <b>a grant cannot be revoked</b>. Changing or removing the reward leaves already-received cards in place and does not grant again for the same pack. The notice shown on receipt is fixed text, and there is no message setting."
+          },
+          "planBoundary": {
+            "title": "When a support benefit ends",
+            "description": "Using any pack other than the Default pack requires registering a new pack name, so card packs as a whole are treated as a supporter feature. A benefit is needed <b>only to register new pack names</b>.",
+            "where": "Card Management → “Pack Management”, and User Settings → “Support Benefits”",
+            "notes": "Assigning existing packs to cards or redemptions, deleting packs and renaming existing packs work without any benefit. Even if a support code or Twitch subscription lapses, you can keep using registered packs and existing links."
+          }
+        }
+      },
+      "gacha": {
+        "title": "Gacha and Redemption Settings",
+        "summary": "Use “Redemption” in Stream Settings to set up channel point redemptions and how the gacha behaves.",
+        "items": {
+          "rewards": {
+            "title": "Main and additional redemptions",
+            "description": "Besides the main redemption, you can register additional redemptions so that several channel point redemptions run the same gacha. Choose an existing redemption or create one with “Create TwiCa Redemption”. Each additional redemption has its own card pack and its own number of cards per redemption.",
+            "where": "Stream Settings → “Redemption”: “Main Redemption” and “Additional Redemption Settings”",
+            "notes": "Before you go live, <b>check that the connection status (EventSub) says “Connected”</b>. Even if you are not a Twitch Affiliate or Partner, you can enable streamer features from “Channel Points / Streamer Features” in User Settings as long as channel points are available on Twitch. <b>The same redemption cannot be registered as both main and additional</b>."
+          },
+          "multi": {
+            "title": "Multi-draw gacha",
+            "description": "Set “Cards per redemption” on an additional redemption to draw several cards in a row from one redemption.",
+            "where": "Stream Settings → “Redemption” → “Additional Redemption Settings” (change it later with “Edit pack/draws”)",
+            "notes": "You can choose from <b>1 to {maxDrawCount} draws</b>. <b>The main redemption always draws a single card</b>."
+          },
+          "guarantee": {
+            "title": "Guaranteed rarity slots",
+            "description": "Guarantee that the last few draws of a multi-draw come from the rarities you choose (for example, the final draw from Epic or higher). Set “Guaranteed cards” and “Target rarities”, or use the quick select buttons “Rare or higher”, “Epic or higher” and “Legendary”. Custom rarities can be targets as well.",
+            "where": "Stream Settings → “Redemption” → “Additional Redemption Settings” → “Guaranteed rarity slots (optional)”",
+            "notes": "The number of guaranteed cards ranges from 0 (no guarantee) up to the number of draws, with a maximum of {maxGuaranteed}. When you set a number, <b>choose at least one target rarity</b>. <b>Guaranteed slots exist only for multi-draws of additional redemptions</b> (not for single draws, the main redemption or raid gacha). If the pack has no card of the target rarity, its drop rate is 0%, or the cards are sold out, only that slot falls back to the normal draw (the settings screen also shows a warning when there is no card or the rate is 0%)."
+          },
+          "raid": {
+            "title": "Raid gacha",
+            "description": "When you receive a raid, automatically gift gacha draws to the raiding streamer. You choose how many cards to gift; <b>0 turns it off</b>.",
+            "where": "Stream Settings → “Redemption” → “Additional Redemption Settings” → “Raid gacha”",
+            "notes": "The number ranges from 0 to {maxDrawCount} cards. <b>Raid notifications (EventSub) must be registered</b>, which you can check in the “Raid auto-enable” status; if it is not registered, register again with “Save & Register EventSub”. <b>Raid gacha does not narrow down by pack and draws from all cards</b>."
+          }
+        }
+      },
+      "stream": {
+        "title": "Stream Effects and Chat Alerts",
+        "summary": "Set up the OBS overlay, sound effects and Twitch chat alerts in Stream Settings.",
+        "items": {
+          "overlay": {
+            "title": "OBS overlay",
+            "description": "Add the URL as a browser source in OBS and gacha results appear on the overlay in real time. You can adjust image-only display, effects per rarity (sparkles, confetti, fireworks and more), how long a card stays on screen and the extra information for portrait images (name, rarity, description, user name), and check it in a preview.",
+            "where": "Stream Settings → “Overlay”",
+            "notes": "“Preview DEMO” <b>appears only inside the frame of the admin screen</b>. “OBS DEMO” <b>also appears on the overlay set up in OBS</b>, so use it as a connection test. Display settings are saved automatically in this browser and are reflected in the generated URL."
+          },
+          "customCss": {
+            "title": "Customize the card display with OBS custom CSS (a power-user trick)",
+            "description": "Write CSS in the custom CSS field of the OBS browser source to add looks that TwiCa has no setting for (your own outer frame, a glowing shadow, color tweaks and so on) to the cards on the overlay. There is no item for this in TwiCa’s settings screens, and <b>it does not affect what viewers see</b>.",
+            "where": "OBS → the properties of the overlay browser source → the custom CSS field (nothing to set on the TwiCa side)",
+            "notes": "The whole card display carries a data-overlay-card attribute, so start your selectors from it. Tailwind class names and the inner structure of the card can change in future updates. TwiCa itself uses transform for the show and hide animation, so <b>setting transform overrides the standard animation</b>; use filter or pseudo-elements if you want to keep it. Image-only display and portrait images have a different inner structure from the normal card, so after changing the CSS, check the normal card, the image-only display and the display for when an image fails to load with “OBS DEMO”. <b>Keep what OBS puts there by default</b> (such as the rule that makes the background transparent) and add your CSS below it.",
+            "samples": {
+              "border": "Add your own frame outside the card (it uses a pseudo-element, so the card’s inner frame is left alone)",
+              "filter": "Give the whole card a glowing shadow (it is a filter, so the standard animation stays)",
+              "fallback": "Change the border of the placeholder shown when an image fails to load",
+              "transparent": "Make the background transparent again when other CSS has made it opaque"
+            }
+          },
+          "sound": {
+            "title": "Sound effects (basic)",
+            "description": "Play a sound effect during the gacha animation. The basic setup registers one sound effect that plays for every gacha.",
+            "where": "Stream Settings → “Sound”",
+            "notes": "Supported formats are {soundFormats}, with <b>a maximum of {soundMaxMb}MB per file</b>. A sound effect can be switched on and off. Playing different sounds by rarity or by redemption is the advanced setting, a supporter feature (next item)."
+          },
+          "soundAdvanced": {
+            "title": "Advanced sound settings",
+            "description": "Register several sound rules and choose when each plays: all gacha draws, by rarity or by channel point redemption. You upload a sound for each rule.",
+            "where": "Stream Settings → “Sound” → “Playback condition”",
+            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. You can register up to {maxSoundRules} rules. Without a benefit you can register one sound for “All gacha draws”."
+          },
+          "chat": {
+            "title": "Twitch chat alerts",
+            "description": "Post gacha results to Twitch chat automatically. You can set one template for single draws and another for multi-draws, and insert values such as the user name, card name, rarity, owned count and progress in the pack. Multi-draw templates can also use the number of draws, counts per rarity, the list of card names and newly obtained cards.",
+            "where": "Stream Settings → “Chat alert”",
+            "notes": "You need to <b>re-authorize additional permissions on your Twitch account</b> to use it. Twitch chat has no line breaks, so a message with line breaks is sent on one line, and anything over the character limit is cut off. “Chat Demo” previews what will be sent (<b>nothing is actually sent in the demo</b>). Connecting another Twitch account under “Sender Account” sends alerts from that account; otherwise they are sent from the streamer account."
+          }
+        }
+      },
+      "collection": {
+        "title": "Collections, Visibility, History and Stats",
+        "summary": "Features for how viewers’ collections look, and for gacha history and statistics.",
+        "items": {
+          "album": {
+            "title": "Grid view and album view",
+            "description": "A viewer’s collection page can switch between a grid view and an album view. The album view lays out N×N cards per page, as images only, for each card pack.",
+            "where": "User Settings → “Streamer settings” → “Album view”",
+            "notes": "N ranges from {albumMin} to {albumMax}. The setting for “All packs” is the default ({albumDefault}×{albumDefault} if it is not set), and each pack can override it. You can also choose the initial view when the page opens (grid or album). Viewers can change the layout while viewing."
+          },
+          "unowned": {
+            "title": "Visibility of unowned cards",
+            "description": "Choose whether viewers see unowned cards laid out in their collection. When they are shown, you can make the name, image and description public or hidden one by one.",
+            "where": "User Settings → “Streamer settings” → “Collection visibility”",
+            "notes": "<b>This is off by default</b>, so viewers see only the cards they own. Hiding the name replaces it with a display number (#N), and hiding the image or description replaces it with a placeholder. Turning off the display of unowned cards also hides their name, image and description. The description is shown only on the collection screen, not in trades. In trades, cards can be chosen by display number even when name, image and description are all hidden, but <b>unowned cards cannot be traded when unowned cards are not shown</b>."
+          },
+          "live": {
+            "title": "Live directory and ranking listing",
+            "description": "Choose whether your channel is listed on the live page (/live) when you start streaming, and whether the ranking shows your channel name, image and link. <b>Both are off by default</b>.",
+            "where": "Stream Settings → “Live directory”",
+            "notes": "Even with the ranking display off, your figures are <b>listed as an anonymous channel</b> when they rank high enough."
+          },
+          "history": {
+            "title": "Gacha history",
+            "description": "Viewers can check their own gacha history. Streamers can check the history of the whole channel and of each user, and filter it by user name, rarity, card name and period.",
+            "where": "Dashboard → “Gacha History” (“Channel History”, “My History”, “User History”)",
+            "notes": "In User History you can see which cards that user owns and which unique cards are missing."
+          },
+          "stats": {
+            "title": "Drop statistics (streamers)",
+            "description": "See the configured and actual drop rate of each card, draw counts, the users who drew and who own each card, and a channel point usage ranking.",
+            "where": "Dashboard → “Stats” (the period tabs, plus “Channel Points”, “By Card” and “Compare Channels”)",
+            "notes": "“Compare Channels” is updated hourly and does not show channel names. While there are too few channels to compare, no rank is shown. The channel point usage ranking <b>counts only redemptions made after recording of point amounts began</b>."
+          }
+        }
+      },
+      "trade": {
+        "title": "Card Trading",
+        "summary": "A feature that lets viewers exchange cards with each other. The illustrated guide has the detailed steps and rules.",
+        "link": "Open the illustrated guide to card trading",
+        "items": {
+          "overview": {
+            "title": "Trading overview",
+            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card and another viewer accepts, and auctions, where the seller picks from the bids. Trades can happen within one channel, or across channels with cards from another channel.",
+            "where": "Dashboard → “Trade”, and the “Trade” button on each channel’s collection page",
+            "notes": "Steps, limits such as the number of listings, and what to do when something does not work are explained in the illustrated guide."
+          },
+          "settings": {
+            "title": "Streamer trade settings",
+            "description": "A streamer can switch on or off trading in their channel and trading across channels.",
+            "where": "User Settings → “Streamer settings” → “Card Trading Settings”",
+            "notes": "Cross-channel trading <b>also requires the other channel to allow it</b>, and it can be changed once in-channel trading is allowed. Turning trading off <b>hides ongoing listings and stops them from being accepted</b> (they are not deleted). Auction deadlines and selection periods keep running, and <b>an auction whose selection period has passed stays unsold even if you turn trading back on</b>."
+          },
+          "wanted": {
+            "title": "Requestable cards and exchange target limits",
+            "description": "Turn off “Can be requested in trades” for a card. With “Exchange target limits” you can also restrict which cards may be requested in exchange for your cards to an allowed list.",
+            "where": "Card Management → editing a card / User Settings → “Streamer settings” → “Exchange target limits”",
+            "notes": "Existing listings that ask for a card you turned off are hidden from the trade board and cannot be accepted (they return when you turn it back on). You can still offer that card on the giving side. Exchange target limits are one per streamer and apply to every regular listing and auction bid. With a limit set, <b>your cards cannot be traded for cards of other channels</b>."
+          }
+        }
+      },
+      "plans": {
+        "title": "Support Benefits and Limits at a Glance",
+        "summary": "The limits and features that change with support benefits. The support benefits page explains the benefits and how to get a support code.",
+        "link": "Open the support benefits page",
+        "items": {
+          "storage": {
+            "title": "Storage capacity",
+            "description": "Support benefits increase how much card image storage you have.",
+            "where": "User Settings → “Support Benefits” to activate a support code. Usage is shown in Card Management",
+            "notes": "Basic is {basicStorageMb}MB, Josuke adds {supportStorageMb}MB and Gohiiki adds {patronStorageMb}MB. The Twitch subscription benefit is the same as Gohiiki. <b>Once you exceed the capacity, creating new cards and uploading images are restricted</b>."
+          },
+          "image": {
+            "title": "Maximum image width and per-file limit",
+            "description": "Support benefits raise the maximum card image width and the size limit per file.",
+            "where": "Card Management → resolution choice in “Add New Card”",
+            "notes": "Basic allows a width of {basicWidth}px and {basicSizeMb}MB, Josuke {supportWidth}px (Full HD) and {supportSizeMb}MB, and Gohiiki {patronWidth}px (4K) and {patronSizeMb}MB. Animated GIFs are stored as the original file, so the per-file limit applies to them directly."
+          },
+          "inquiries": {
+            "title": "Inquiry form for supporters",
+            "description": "Send bug reports and feature requests, and read the replies.",
+            "where": "Dashboard → “Inquiries”",
+            "notes": "This is a feature of Josuke, Gohiiki and the Twitch subscription benefit, and <b>is not available without a benefit</b>."
+          },
+          "extras": {
+            "title": "Card packs and advanced sound settings",
+            "description": "Use the card pack features, including registering new pack names, and the advanced sound settings (several rules by rarity or by redemption).",
+            "where": "Card Management → “Pack Management” / Stream Settings → “Sound”",
+            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. Even after a benefit ends, you can keep using registered packs and existing links."
+          },
+          "twitchSub": {
+            "title": "Twitch subscription benefit",
+            "description": "If you subscribe to the author’s Twitch channel, you get the same benefits as Gohiiki (a bonus benefit).",
+            "where": "User Settings → “Twitch Subscription Check”: grant permission to activate",
+            "notes": "<b>Activation needs additional Twitch permissions</b>. “Check Subscription” checks your status, and “Disable Subscription” turns it off."
+          }
+        }
+      }
     }
   },
   "aboutPage": {
@@ -1737,12 +2039,13 @@
   },
   "footer": {
     "guide": "Guide",
+    "features": "Features",
     "faq": "FAQ",
     "tos": "Terms of Service",
     "about": "About",
     "privacy": "Privacy Policy",
     "releaseNotes": "Release Notes",
-    "usages": "Usage Ideas"
+    "usages": "Use Cases"
   },
   "header": {
     "dashboard": "Dashboard",
@@ -2113,7 +2416,7 @@
     "dismiss": "Don't show again"
   },
   "usagesPage": {
-    "title": "Fun ways to use TwiCa!",
+    "title": "TwiCa Use Cases",
     "metaDescription": "Looking for card ideas? From topic decks to fan art, here are fun ways to use TwiCa cards.",
     "lead": "Cards are not just for gacha and collections. Try these ideas to make your streams even more fun!",
     "topicDeck": {
@@ -2130,8 +2433,8 @@
     },
     "acquaintanceStreamers": {
       "title": "Fellow streamers",
-      "description": "Turn streamers you know into cards. Use collections to spark collaboration and community.",
-      "example": "Examples: streamer friends, collab partners, streamers you follow",
+      "description": "Turn streamers you know into cards and spark friendships and collabs between streamers. Since this uses their name and image, we recommend getting their permission first.",
+      "example": "Examples: streaming buddies, collab partners, streamers you often play with",
       "feature": "Collection × Completion"
     },
     "quoteCards": {

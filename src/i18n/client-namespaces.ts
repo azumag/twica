@@ -43,6 +43,8 @@ export const ROOT_CLIENT_NAMESPACES = [
   "header",
   "languageSwitcher",
   "maintenance",
+  // /guide/features の目次が DashboardShell（メニューボタン・ドロワーの文言）を使う
+  "navigation",
 ] as const;
 
 /**

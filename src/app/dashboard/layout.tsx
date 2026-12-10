@@ -1,6 +1,5 @@
+import { Suspense } from "react";
 import { getSession, canUseStreamerFeatures } from "@/lib/session";
-import { getUnreadAnnouncements } from "@/lib/announcements";
-import { getUserPlanSnapshot } from "@/lib/plan";
 import { logPerf, perfStart } from "@/lib/perf";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
@@ -11,9 +10,12 @@ import DashboardShell from "@/components/DashboardShell";
 import { TwitchLoginRedirect } from "@/components/TwitchLoginRedirect";
 import { MaintenanceStatusProvider } from "@/components/MaintenanceStatusProvider";
 import MaintenanceBanner from "@/components/MaintenanceBanner";
-import ChatDeliveryWarning from "@/components/ChatDeliveryWarning";
-import { getChatDeliveryCapability } from "@/lib/twitch/chat-delivery-capability";
 import { ChatReauthorizationProvider } from "@/lib/twitch/use-chat-reauthorization";
+import {
+  DeferredChatDeliveryWarning,
+  DeferredSupporterNavItem,
+  DeferredUnreadAnnouncementsBadge,
+} from "./_components/deferred-chrome";
 
 /**
  * Dashboard layout component
@@ -32,8 +34,13 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   const startedAt = perfStart();
-  // Get session for authentication check
-  // 認証確認のためにセッションを取得
+  // Get session for authentication check. This is the only authorization gate that
+  // must complete before dashboard chrome: it validates the cookie locally and decides
+  // whether the user may see the shell at all. DB-backed decorative state is deferred
+  // into the Suspense boundaries below so loading.tsx and the stable shell can stream first.
+  // 認証確認のためにセッションを取得。Cookie検証でダッシュボード表示可否を決める
+  // 唯一の認可ゲートであり、ここだけは chrome 描画前に完了させる。DB backed な
+  // 補助状態は後述の Suspense 境界へ遅延し、loading.tsx と安定した骨格を先に返す。
   const session = await getSession();
   // next-intl の provider はネストすると親の messages を「置換」するため、
   // この layout 配下（chrome と全 dashboard ページ）で必要な namespace を
@@ -56,23 +63,10 @@ export default async function DashboardLayout({
   // Check if user has streamer features (affiliate/partner)
   // ユーザーが配信者機能を持っているか確認（アフィリエイト/パートナー）
   const isStreamer = canUseStreamerFeatures(session);
-
-  // Check if user has a supporter plan (support/patron) for inquiry access
-  // 問い合わせ機能アクセス用に支援者プランを確認
-  const [plan, unreadAnnouncements, chatDeliveryCapability] = await Promise.all([
-    getUserPlanSnapshot(session.twitchUserId),
-    getUnreadAnnouncements(session.twitchUserId),
-    // 視聴者には配信設定がないためDB照会を行わない。配信者だけ、設定・
-    // active Bot・DB保存scopeをページロード時に確認する。外部Twitch APIは呼ばず、
-    // helperはReact cacheされているので、settings pageも同じ判定を要求しても
-    // request内のI/Oは重複しない。
-    isStreamer
-      ? getChatDeliveryCapability(session.twitchUserId)
-      : Promise.resolve(null),
-  ]);
-  const isSupporter = plan !== 'basic';
-  const unreadAnnouncementsCount = unreadAnnouncements.length;
-  logPerf("dashboard-layout", "load", startedAt, { isStreamer, isSupporter });
+  // DB補助要素はここでは await しない。await するとレイアウト全体の最初の
+  // ストリーミングが遅れ、loading.tsx すら表示できないため、計測にも遅延済みと
+  // 分かる印だけを残す。
+  logPerf("dashboard-layout", "load", startedAt, { isStreamer, deferredDbChrome: true });
 
   return (
     // Dashboard 配下の client component は、この provider の list だけを参照する。
@@ -90,20 +84,42 @@ export default async function DashboardLayout({
             dashboard全体を1つの再認証single-flight境界に置く。 */}
         <ChatReauthorizationProvider>
           <div className="min-h-screen bg-gray-900">
-            <Header session={session} unreadAnnouncementsCount={unreadAnnouncementsCount} />
+            <Header
+              session={session}
+              unreadAnnouncementsBadge={
+                <Suspense fallback={null}>
+                  <DeferredUnreadAnnouncementsBadge twitchUserId={session.twitchUserId} />
+                </Suspense>
+              }
+            />
 
             <div className="dashboard-container py-4 sm:py-6">
               {/* メンテナンスバナー: read-only中であることをダッシュボード全体で常時表示 */}
               <MaintenanceBanner />
 
-              {/* チャット通知が有効なのに実効送信手段がない場合の非dismissable警告 */}
-              <ChatDeliveryWarning needsAttention={chatDeliveryCapability?.needsAttention ?? false} />
+              {/* チャット通知が有効なのに実効送信手段がない場合の非dismissable警告。
+                  視聴者には配信設定がないためDB照会自体を行わず、配信者でも
+                  Suspense の内側で解決して shell の初期描画を待たせない。 */}
+              {isStreamer && (
+                <Suspense fallback={null}>
+                  <DeferredChatDeliveryWarning twitchUserId={session.twitchUserId} />
+                </Suspense>
+              )}
 
               {/* ナビゲーションは DashboardShell がサイドバー（lg以上）と
                   ドロワー（lg未満）を切り替える。バナーはナビ・本文の外側に
                   残し、画面幅やドロワーの開閉に関係なく常に読めるようにする。 */}
               <DashboardShell
-                nav={<DashboardNav isStreamer={isStreamer} isSupporter={isSupporter} />}
+                nav={
+                  <DashboardNav
+                    isStreamer={isStreamer}
+                    supporterItem={
+                      <Suspense fallback={null}>
+                        <DeferredSupporterNavItem twitchUserId={session.twitchUserId} />
+                      </Suspense>
+                    }
+                  />
+                }
               >
                 {/* Page content */}
                 {/* ページコンテンツ */}

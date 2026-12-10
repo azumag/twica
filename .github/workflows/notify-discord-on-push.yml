@@ -1,0 +1,360 @@
+name: Notify Discord on push
+
+# Security contract: this workflow runs only after code has been accepted into
+# `main` or `preview`. The trusted post-merge branch context is therefore the only
+# place where `secrets.DISCORD_WEBHOOK_URL` is exposed. PR title/body metadata
+# recovered from the GitHub API is still treated strictly as untrusted data.
+#
+# Scope: pushes notify merges into `main` (release promotions and direct main
+# merges) and into `preview` (feature PRs). Only the canonical `preview -> main`
+# promotion is governed by the release-summary contract. Pre-merge validation lives
+# in `notify-discord-main-merge.yml`; do not add a `pull_request` trigger here.
+on:
+  push:
+    branches: [main, preview]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The push payload does not contain the merged PR body/title. The commit-to-PR
+      # lookup below needs read access to pull requests, but no write permission.
+      pull-requests: read
+    env:
+      # PR/repository-derived strings stay in env and are consumed as data by Python/jq;
+      # do not interpolate them directly into the shell script.
+      # GITHUB_REPOSITORY is a GitHub-provided default env and is the trusted base for fork checks.
+      REPOSITORY_NAME: ${{ github.event.repository.name }}
+      # In a push context `github.ref_name` is the branch that actually received the
+      # merge. Unlike PR-head-controlled fields, it is generated from the trusted
+      # push ref. It decides whether this is a production release notification
+      # (`main`) or a pre-release preview notification (`preview`).
+      BASE_REF: ${{ github.ref_name }}
+
+    steps:
+      - name: Resolve merged pull request metadata
+        id: merge_pr
+        shell: bash
+        env:
+          # `gh` is preinstalled on GitHub-hosted Ubuntu runners. GH_TOKEN uses the
+          # job-scoped GITHUB_TOKEN with only contents/pull-requests read access.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUSH_CREATED: ${{ github.event.created }}
+          PUSH_DELETED: ${{ github.event.deleted }}
+        run: |
+          set -euo pipefail
+
+          # Branch creation/deletion also uses push plumbing but is not a merge.
+          # Deletion can otherwise make GITHUB_SHA point back at the default branch
+          # and incorrectly reuse that commit's associated PR metadata. Keep the
+          # job-level push contract simple and skip these non-merge payloads here.
+          if [[ "$PUSH_CREATED" == "true" || "$PUSH_DELETED" == "true" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Branch creation/deletion is not a merge; Discord notification skipped."
+            exit 0
+          fi
+
+          # Industry-standard post-merge resolution: a push event does not carry
+          # pull-request fields, so ask GitHub which merged PR introduced this
+          # exact merge/squash commit. Invoke `gh api` as fixed argv (never through
+          # a shell) and treat the response strictly as JSON data.
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import time
+          import uuid
+
+          push_sha = os.environ.get("GITHUB_SHA", "")
+          base_ref = os.environ["BASE_REF"]
+
+          def read_pulls():
+              # Contract tests provide a JSON file so this exact embedded snippet
+              # can be exercised without calling GitHub. The workflow itself never
+              # sets PULLS_FILE; production resolution always goes through `gh api`.
+              pulls_file = os.environ.get("PULLS_FILE")
+              if pulls_file:
+                  with open(pulls_file, encoding="utf-8") as pulls_input:
+                      return json.load(pulls_input)
+              result = subprocess.run(
+                  [
+                      "gh",
+                      "api",
+                      f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{push_sha}/pulls",
+                  ],
+                  check=True,
+                  # Keep stderr attached to the Actions log so an API/authentication
+                  # failure remains diagnosable; only stdout is needed as JSON data.
+                  stdout=subprocess.PIPE,
+                  text=True,
+              )
+              return json.loads(result.stdout)
+
+          # The commit association endpoint can also return a PR when the commit
+          # merely belongs to that PR. The notification contract is stricter: the
+          # pushed SHA itself must be the PR's final merge/squash commit, and the
+          # PR base must be the branch that received this push. This prevents a
+          # later branch repair, cherry-pick of an inner PR commit, or a PR aimed
+          # at another branch from being announced as a fresh merge here.
+          def matching_merged_pulls(pulls):
+              return [
+                  pr
+                  for pr in pulls
+                  if pr.get("merged_at")
+                  and pr.get("merge_commit_sha") == push_sha
+                  and pr.get("base", {}).get("ref") == base_ref
+              ]
+
+          # GitHub's commit-to-PR association is eventually consistent immediately
+          # after a merge. Retry the narrow lookup briefly instead of dropping the
+          # notification when the first response has not caught up yet. Three
+          # attempts five seconds apart bound the added latency to ten seconds.
+          max_attempts = 3
+          retry_interval_seconds = 5
+          merged = []
+          for attempt in range(max_attempts):
+              merged = matching_merged_pulls(read_pulls())
+              if merged:
+                  break
+              if attempt < max_attempts - 1:
+                  time.sleep(retry_interval_seconds)
+
+          output_path = os.environ["GITHUB_OUTPUT"]
+          if not merged:
+              # Reachable when no qualifying merged PR is found: for example a
+              # direct push, an inner PR commit pushed later, or a history repair.
+              # These cases cannot safely satisfy the PR title/body notification
+              # contract. Skip with a successful job instead of crashing or sending
+              # a misleading notification assembled from commit data.
+              with open(output_path, "a", encoding="utf-8") as output:
+                  output.write("skip=true\n")
+              severity = "warning" if base_ref == "main" else "notice"
+              print(f"::{severity}::No merged pull request is associated with this push; Discord notification skipped.")
+              raise SystemExit(0)
+
+          # Normally exactly one PR is associated with a merge commit. If GitHub
+          # returns multiple records (for example after history repair), choose the
+          # most recently merged one so the notification corresponds to the newest
+          # accepted PR rather than an arbitrary array position.
+          pr = sorted(merged, key=lambda item: item.get("merged_at") or "")[-1]
+
+          head = pr.get("head") or {}
+          head_repo = head.get("repo") or {}
+          user = pr.get("user") or {}
+          values = {
+              # `body` can be null and `head.repo` can be null after a fork is
+              # deleted. Normalize them here so the renderer always handles strings.
+              "PR_TITLE": pr.get("title") or "",
+              "PR_BODY": pr.get("body") or "",
+              "PR_URL": pr.get("html_url") or "",
+              "PR_AUTHOR": user.get("login") or "unknown",
+              "HEAD_REF": head.get("ref") or "",
+              "HEAD_REPOSITORY": head_repo.get("full_name") or "",
+          }
+
+          with open(output_path, "a", encoding="utf-8") as output:
+              output.write("skip=false\n")
+
+          env_path = os.environ["GITHUB_ENV"]
+          with open(env_path, "a", encoding="utf-8") as env_file:
+              for name, value in values.items():
+                  # PR bodies are multiline untrusted text. GitHub's heredoc-style
+                  # GITHUB_ENV encoding preserves them exactly. Generate a random
+                  # delimiter and verify it is absent instead of relying only on
+                  # collision probability for attacker-controlled body text.
+                  delimiter = f"EOF_{name}_{uuid.uuid4().hex}"
+                  while delimiter in value:
+                      delimiter = f"EOF_{name}_{uuid.uuid4().hex}"
+                  env_file.write(f"{name}<<{delimiter}\n{value}\n{delimiter}\n")
+          PY
+
+      - name: Validate webhook configuration
+        if: steps.merge_pr.outputs.skip != 'true'
+        shell: bash
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [[ -z "$DISCORD_WEBHOOK_URL" ]]; then
+            echo "::error::Repository secret DISCORD_WEBHOOK_URL is not configured."
+            exit 1
+          fi
+
+      - name: Checkout trusted merged workflow helpers
+        if: steps.merge_pr.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          # This is a post-merge push job, so github.sha is the accepted commit on
+          # `main` or `preview`. That trusted revision is the correct source for
+          # the shared parser; PR-controlled files are never selected by ref here.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Send merge notification to Discord
+        if: steps.merge_pr.outputs.skip != 'true'
+        shell: bash
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          # Promotion PRs keep the human-facing release summary in the first
+          # `## このリリースで変わること` section. Reuse that text directly
+          # instead of rediscovering component PRs through the GitHub API.
+          # The promotion PR body is intentionally the notification source of truth:
+          # this workflow does not reconstruct the summary from component diffs, so
+          # summary-vs-diff accuracy remains a normal promotion-PR review responsibility.
+          #
+          # The same step also renders the notification for feature PRs merged into
+          # `preview`. Those PRs normally have no promotion summary, so they are
+          # notified with the sanitized PR title (the release section would still be
+          # used if a preview PR body happened to carry one), and the wording/target
+          # ref is chosen from the trusted push ref so a preview deploy is never
+          # announced as a release.
+          content=$(python3 - <<'PY'
+          import os
+          import sys
+
+          sys.path.insert(0, ".github/scripts")
+          import release_summary
+
+          limit = 2000
+          promotion_source_ref = "preview"
+          promotion_target_ref = "main"
+          # BASE_REF comes from the trusted push ref (`github.ref_name`), so it
+          # cannot be influenced by the PR head. Only an explicit `main` match gets
+          # the production wording below; any other value (a future branch, or a
+          # missing env entry) stays in the preview wording so a misconfigured
+          # trigger can never announce an unreleased deploy as shipped.
+          base_ref = os.environ.get("BASE_REF", "")
+          body = os.environ.get("PR_BODY", "")
+          # Only same-repository text is trusted as notification input.
+          # Fork PRs fall back to a sanitized title below.
+          if os.environ.get("HEAD_REPOSITORY") != os.environ.get("GITHUB_REPOSITORY"):
+              body = ""
+          release_text = release_summary.extract_release_text(body)
+
+          # Only the canonical `preview -> main` promotion is governed by the
+          # release-summary contract. Both conditions must hold before this
+          # workflow is allowed to warn about (or fail on) a missing summary.
+          is_promotion = (
+              base_ref == promotion_target_ref
+              and os.environ.get("HEAD_REF") == promotion_source_ref
+              and os.environ.get("HEAD_REPOSITORY") == os.environ.get("GITHUB_REPOSITORY")
+          )
+
+          def escape_discord_markdown(value):
+              escaped = value
+              for marker in ("\\", "`", "*", "_", "~", "|"):
+                  escaped = escaped.replace(marker, "\\" + marker)
+              return escaped
+
+          def discord_inline_code(value):
+              # Normal refs keep the compact code style. A rare ref containing a
+              # backtick falls back to escaped plain text instead of breaking the span.
+              if "`" in value:
+                  return escape_discord_markdown(value)
+              return f"`{value}`"
+
+          if not release_summary.has_meaningful_text(release_text):
+              if is_promotion:
+                  print(
+                      "::warning::Promotion PR summary missing after sanitization; "
+                      "sending a title fallback and failing the job after delivery.",
+                      file=sys.stderr,
+                  )
+                  release_text = release_summary.strip_markdown_links(
+                      os.environ.get("PR_TITLE", "").strip()
+                  ).strip()
+                  if not release_summary.has_meaningful_text(release_text):
+                      release_text = "リリース内容の説明が未記入です"
+                  with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+                      env.write("PROMOTION_SUMMARY_MISSING=true" + chr(10))
+              else:
+                  # Preview merges and direct-to-main merges have no
+                  # promotion-summary contract. Falling back to the sanitized PR
+                  # title is the expected path for both, so do not emit a
+                  # misleading warning or failure marker for these normal cases.
+                  release_text = release_summary.strip_markdown_links(
+                      os.environ.get("PR_TITLE", "").strip()
+                  ).strip()
+
+          repository_name = escape_discord_markdown(os.environ["REPOSITORY_NAME"])
+          head_ref = discord_inline_code(os.environ["HEAD_REF"])
+          pr_author = escape_discord_markdown(os.environ["PR_AUTHOR"])
+          # A preview merge is a pre-release deploy, so both the wording and the
+          # target ref have to be distinguishable at a glance from the production
+          # release notification in the same Discord channel (see the BASE_REF note
+          # above for why production wording requires an explicit `main` match).
+          if base_ref == promotion_target_ref:
+              prefix = f"🚀 **{repository_name} が更新されました**\n\n"
+              suffix = (
+                  f"\n\n{head_ref} → main\n"
+                  f"by {pr_author}\n\n"
+                  f"🔗 [リリース内容を見る]({os.environ['PR_URL']})"
+              )
+          else:
+              prefix = f"🧪 **{repository_name} (preview) が更新されました**\n\n"
+              suffix = (
+                  f"\n\n{head_ref} → preview\n"
+                  f"by {pr_author}\n\n"
+                  f"🔗 [更新内容を見る]({os.environ['PR_URL']})"
+              )
+
+          # GitHub currently bounds repository/user/ref metadata far below Discord's
+          # 2000 UTF-16-unit limit, but keep delivery fail-safe if those contracts or
+          # event payloads ever change. In that pathological case, discard optional
+          # metadata before trimming the user-facing release text.
+          marker = "\n\n…"
+          if release_summary.utf16_length(prefix + marker + suffix) > limit:
+              # This branch is unreachable with GitHub's current metadata bounds and
+              # exists only as a delivery fail-safe. The wording makes no target-ref
+              # claim, so it is safe for preview merges as well (the rocket emoji is
+              # decorative and does not assert a production release).
+              prefix = "🚀 **リポジトリが更新されました**\n\n"
+              suffix = f"\n\n🔗 {os.environ['PR_URL']}"
+
+          content = prefix + release_text + suffix
+          if release_summary.utf16_length(content) > limit:
+              available = limit - release_summary.utf16_length(prefix + marker + suffix)
+              release_text = release_summary.truncate_markdown_utf16(
+                  release_text, max(0, available)
+              )
+              content = prefix + release_text + marker + suffix
+
+          if release_summary.utf16_length(content) > limit:
+              raise SystemExit("Discord notification exceeds 2000 characters after trimming")
+
+          print(content, end="")
+          PY
+          )
+
+          payload=$(jq -n \
+            --arg content "$content" \
+            '{
+              username: "twica GitHub",
+              content: $content,
+              allowed_mentions: {parse: []}
+            }')
+
+          curl \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --retry 3 \
+            --retry-all-errors \
+            --connect-timeout 10 \
+            --max-time 30 \
+            -H 'Content-Type: application/json' \
+            -d "$payload" \
+            "$DISCORD_WEBHOOK_URL"
+      - name: Fail after notifying missing promotion summary
+        if: success() && steps.merge_pr.outputs.skip != 'true'
+        shell: bash
+        run: |
+          if [[ "$PROMOTION_SUMMARY_MISSING" == "true" ]]; then
+            echo "::error::Promotion PR summary was missing; notification was sent using the title fallback."
+            exit 1
+          fi

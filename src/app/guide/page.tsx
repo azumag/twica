@@ -79,6 +79,23 @@ export default async function GuidePage() {
           {t("title")}
         </h1>
 
+        {/* Link to the feature reference */}
+        {/* 手順中心のこのページから、仕様・設定場所を横断して引ける機能リファレンスへ案内する */}
+        <Link
+          href="/guide/features"
+          className="mb-12 block rounded-xl border border-purple-700/50 bg-gray-800 p-6 hover:border-purple-500"
+        >
+          <span className="block text-lg font-semibold text-white">
+            {t("featuresLink.title")}
+          </span>
+          <span className="mt-1 block text-gray-400">
+            {t("featuresLink.description")}
+          </span>
+          <span className="mt-3 block text-sm font-medium text-purple-300">
+            {t("featuresLink.cta")} →
+          </span>
+        </Link>
+
         {/* For viewers section */}
         {/* 視聴者向けセクション - id="viewer" でトップページからリンク可能 */}
         <section id="viewer" className="mb-12 scroll-mt-8">

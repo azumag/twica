@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Shared parser for preview -> main release summaries.
 
-The pull_request_target workflow checks out only the trusted base commit before
-loading this module. PR body/title values are always treated as untrusted data.
+The validation and notification workflows check out only trusted revisions before
+loading this module: the PR target-side commit for pre-merge validation, or the
+accepted push commit for post-merge notification rendering. PR body/title values
+are always treated as untrusted data.
 """
 
 from __future__ import annotations
