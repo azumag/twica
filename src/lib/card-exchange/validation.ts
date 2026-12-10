@@ -5,7 +5,7 @@
 //   1. parseCardExchangeRulesBody — body だけで分かること(形・正規化・境界値・
 //      自己ループ・重複の組・総数)
 //   2. planCardExchangeRulesSave  — 呼び出し側が読んだ DB の現状と突き合わせること
-//      (不変項目の変更・カードの持ち主・D1・コンプ報酬・レアリティ一覧・循環)と、
+//      (不変項目の変更・カードの持ち主・コンプ報酬・レアリティ一覧・循環)と、
 //      差分(DELETE / UPDATE / INSERT)の組み立て
 //
 // どちらの検証も DB 側(CHECK・UNIQUE・トリガー・RPC)にもある。ここは利用者に分かる
@@ -195,7 +195,7 @@ export type CardExchangeSaveSnapshot = {
    * この配信者のカード(キーは小文字の UUID)。ルールが指すカードがここに無ければ、
    * 他配信者のカードか存在しないカード。
    */
-  cards: ReadonlyMap<string, { hasIssuanceLimit: boolean; isCompletionReward: boolean }>;
+  cards: ReadonlyMap<string, { isCompletionReward: boolean }>;
 };
 
 /** 差分。DELETE → UPDATE → INSERT の順に実行する(設計書 §5.1)。 */
@@ -281,17 +281,13 @@ export function planCardExchangeRulesSave(
     }
 
     // ここから下は、保存した後でも変わりうる状態の検査。内容を変えずに再送された
-    // 保存済みルールには適用しない。適用すると、レアリティが一覧から消えた・入力カードに
-    // 上限が付いた・受け取りカードが報酬になった行が1つあるだけで、他の行の編集も
-    // 保存できなくなる(設計書 §3.1。上限と報酬は同じ考え方を当てはめた)。
+    // 保存済みルールには適用しない。適用すると、レアリティが一覧から消えた・
+    // 受け取りカードが報酬になった行が1つあるだけで、他の行の編集も保存できなくなる
+    // (設計書 §3.1。報酬も同じ考え方を当てはめた)。
     // 使えないルールで交換が成立しないことは、実行時に RPC が保証する。
     if (unchanged) continue;
     if (rule.ruleType === "rarity" && !snapshot.rarities.has(rule.inputRarity)) {
       return { ok: false, code: "EXCHANGE_RULE_UNKNOWN_RARITY", ruleIndex };
-    }
-    // D1: 発行上限は現在の所有数で数えるので、上限付きカードを消費すると再び排出される。
-    if (inputCard?.hasIssuanceLimit) {
-      return { ok: false, code: "EXCHANGE_RULE_INPUT_CAPPED", ruleIndex };
     }
     if (outputCard.isCompletionReward) {
       return { ok: false, code: "EXCHANGE_RULE_REWARD_OUTPUT", ruleIndex };

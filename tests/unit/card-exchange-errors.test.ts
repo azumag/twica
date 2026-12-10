@@ -13,8 +13,9 @@ import {
 
 // 公式交換所のエラー対応表(設計 tasks/plans/card-exchange-shop.md §5.1 / §7 / §8)。
 
+// execute_card_exchange の最新の定義を持つ migration。
 const migration = readFileSync(
-  join(process.cwd(), 'db/planetscale/migrations/20261210000000_add_card_exchange_shop.sql'),
+  join(process.cwd(), 'db/planetscale/migrations/20261210120000_allow_capped_card_exchange_input.sql'),
   'utf8',
 )
 
@@ -34,11 +35,14 @@ describe('交換 RPC のエラー', () => {
     })
   })
 
-  it('既知コードの集合は、migration の RPC が返すコードと一致する', () => {
+  it('既知コードの集合は、migration の RPC が返すコードと、旧 RPC 互換のコードに一致する', () => {
     const returned = new Set(
       [...migration.matchAll(/'error',\s*'([A-Z_]+)'/g)].map((match) => match[1]),
     )
-    expect([...CARD_EXCHANGE_RPC_ERRORS].sort()).toEqual([...returned].sort())
+    // INPUT_UNAVAILABLE は現在の RPC は返さないが、アプリが migration より先に出た間は
+    // 旧 RPC が返すので、対応表に残している。
+    expect(returned.has('INPUT_UNAVAILABLE')).toBe(false)
+    expect([...CARD_EXCHANGE_RPC_ERRORS].sort()).toEqual([...returned, 'INPUT_UNAVAILABLE'].sort())
   })
 
   it('RAISE されるコード・未知の値・プロトタイプ上の名前は既知にしない', () => {
@@ -66,7 +70,6 @@ describe('ルール保存のエラー', () => {
       EXCHANGE_RULE_DUPLICATE: 400,
       EXCHANGE_RULE_SELF_LOOP: 400,
       EXCHANGE_RULE_UNKNOWN_RARITY: 400,
-      EXCHANGE_RULE_INPUT_CAPPED: 400,
       EXCHANGE_RULE_REWARD_OUTPUT: 400,
       EXCHANGE_RULE_IMMUTABLE: 400,
       EXCHANGE_RULE_CYCLE: 400,

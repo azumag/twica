@@ -3,8 +3,6 @@ import dynamic from "next/dynamic";
 import { getSession, canUseStreamerFeatures } from "@/lib/session";
 import { getStreamerData } from "@/lib/dashboard-data";
 import { listNonWantableCardIds } from "@/lib/card-trade-wantable";
-import { listCardExchangeInputCardIds } from "@/lib/card-exchange/streamer-rules";
-import { CARD_EXCHANGE_UI_VISIBLE } from "@/lib/constants";
 import { getUserPlan, PLAN_MAX_IMAGE_WIDTH, PLAN_AVAILABLE_WIDTHS, PLAN_MAX_UPLOAD_SIZE } from "@/lib/plan";
 import type { Card } from "@/types/database";
 
@@ -57,14 +55,9 @@ export default async function CardsPage() {
   // Issue #1790: 「求めるカードに指定できない」カードの id も並行して読む。
   // getStreamerData のカード行は cards 本体の無指定 select でこの列を含まない
   // （src/lib/db/schema.ts の cardTradeSettings 参照）。
-  // 公式交換所の入力に使っているカードは、編集フォームの発行上限欄で注記する
-  // （tasks/plans/card-exchange-shop.md §3.1）。公開前は読まない。
-  const [plan, nonWantableCardIds, exchangeInputCardIds] = await Promise.all([
+  const [plan, nonWantableCardIds] = await Promise.all([
     getUserPlan(session.twitchUserId),
     listNonWantableCardIds(streamerData.streamer.id),
-    CARD_EXCHANGE_UI_VISIBLE
-      ? listCardExchangeInputCardIds(streamerData.streamer.id)
-      : [],
   ]);
   const maxImageWidth = PLAN_MAX_IMAGE_WIDTH[plan];
   const availableWidths = PLAN_AVAILABLE_WIDTHS[plan];
@@ -78,7 +71,6 @@ export default async function CardsPage() {
       streamerId={streamerData.streamer.id}
       initialCards={initialCards}
       initialNonWantableCardIds={[...nonWantableCardIds]}
-      exchangeInputCardIds={exchangeInputCardIds}
       initialRarityWeights={streamerData.streamer.rarity_weights}
       initialCustomRarities={streamerData.streamer.custom_rarities ?? []}
       // Issue #1783: カスタムレアリティの表示スタイル。列未デプロイのデプロイ窓では

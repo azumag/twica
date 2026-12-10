@@ -203,7 +203,7 @@ describe('parseCardExchangeRulesBody', () => {
 // planCardExchangeRulesSave
 // ---------------------------------------------------------------------------
 
-const PLAIN = { hasIssuanceLimit: false, isCompletionReward: false }
+const PLAIN = { isCompletionReward: false }
 
 const snapshot = (overrides: Partial<CardExchangeSaveSnapshot> = {}): CardExchangeSaveSnapshot => ({
   existingRules: [],
@@ -331,19 +331,9 @@ describe('planCardExchangeRulesSave: DB の状態との突き合わせ', () => {
   it.each<[string, CardExchangeStoredRule, Partial<CardExchangeSaveSnapshot>]>([
     ['EXCHANGE_RULE_UNKNOWN_RARITY', storedRarity, { rarities: new Set(['rare']) }],
     [
-      'EXCHANGE_RULE_INPUT_CAPPED',
-      storedCard,
-      {
-        cards: new Map([
-          [A, { hasIssuanceLimit: true, isCompletionReward: false }],
-          [B, PLAIN],
-        ]),
-      },
-    ],
-    [
       'EXCHANGE_RULE_REWARD_OUTPUT',
       storedRarity,
-      { cards: new Map([[X, { hasIssuanceLimit: false, isCompletionReward: true }]]) },
+      { cards: new Map([[X, { isCompletionReward: true }]]) },
     ],
   ])('%s: 新規と変更は拒否し、無変更の再保存は通す', (code, stored, state) => {
     const rejected = { ok: false, code, ruleIndex: 0 }
@@ -359,20 +349,10 @@ describe('planCardExchangeRulesSave: DB の状態との突き合わせ', () => {
     })
   })
 
-  it('受け取りカードの発行上限は問題にしない(D2: 在庫として働く)', () => {
-    const state = snapshot({
-      cards: new Map([
-        [A, PLAIN],
-        [X, { hasIssuanceLimit: true, isCompletionReward: false }],
-      ]),
-    })
-    expect(planCardExchangeRulesSave([newCardRule(A, X)], state).ok).toBe(true)
-  })
-
   it('コンプ報酬カードは入力にはできる(E4)', () => {
     const state = snapshot({
       cards: new Map([
-        [A, { hasIssuanceLimit: false, isCompletionReward: true }],
+        [A, { isCompletionReward: true }],
         [X, PLAIN],
       ]),
     })
