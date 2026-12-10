@@ -4,6 +4,12 @@
  * page.tsx から Next.js のルート以外の export を出せない（`next build` が拒否する）ため、
  * 一覧ページ・カテゴリページ・サイドバーが共有するデータはこのモジュールに置く。
  */
+import {
+  MAX_CARD_EXCHANGE_ITEMS,
+  MAX_CARD_EXCHANGE_OUTPUTS,
+  MAX_CARD_EXCHANGE_QUANTITY,
+  MAX_CARD_EXCHANGE_RULES,
+} from "@/lib/card-exchange/constants";
 import { MAX_ISSUANCE_COUNT_CAP } from "@/lib/card-issuance";
 import {
   ALBUM_GRID_SIZE_MAX,
@@ -11,6 +17,7 @@ import {
   DEFAULT_ALBUM_GRID_SIZE,
 } from "@/lib/collection-album";
 import {
+  CARD_EXCHANGE_UI_VISIBLE,
   MAX_CARD_PACK_NAMES,
   MAX_CUSTOM_RARITIES,
   MAX_RARITY_KEY_LENGTH,
@@ -43,8 +50,11 @@ import { MAX_GUARANTEED_COUNT } from "@/lib/validation/gacha-guarantee";
 // 形式のリンクは、一覧ページの FeaturesLegacyHashRedirect が新しい URL へ転送する。
 //
 // 並びは「配信者がカードを用意する順」: カード → パック → ガチャ設定 → 演出 → 公開・履歴 →
-// トレード → 支援特典。href を持つセクションは詳細な案内ページへの導線（重複して詳述しない）。
-export const featureSections = [
+// 交換所 → トレード → 支援特典。href を持つセクションは詳細な案内ページへの導線（重複して詳述しない）。
+//
+// allFeatureSections は公開前の機能も含む全定義で、messages と1対1に対応する。ページが描くのは
+// 下の featureSections（公開中のものだけ）。
+const allFeatureSections = [
   {
     key: "cards",
     items: ["register", "display", "dropRate", "customRarity", "issuanceLimit"],
@@ -66,6 +76,10 @@ export const featureSections = [
     items: ["album", "unowned", "live", "history", "stats"],
   },
   {
+    key: "exchange",
+    items: ["overview", "settings", "restrictions"],
+  },
+  {
     key: "trade",
     items: ["overview", "settings", "wanted"],
     href: "/guide/trade",
@@ -80,6 +94,13 @@ export const featureSections = [
   items: readonly string[];
   href?: string;
 }[];
+
+// 公式交換所は入口UIを公開するまで（CARD_EXCHANGE_UI_VISIBLE=false）一覧に載せない。使えない
+// 機能の説明を出さないためで、/guide の交換所の節と同じ扱い（tasks/plans/card-exchange-shop.md §6.3）。
+// ここで除くと、一覧・目次・前後リンク・静的パスがすべて追従し、/guide/features/exchange は 404 になる。
+export const featureSections = allFeatureSections.filter(
+  ({ key }) => CARD_EXCHANGE_UI_VISIBLE || key !== "exchange",
+);
 
 // 支援特典（助力・ご贔屓・Twitchサブスク特典）で使える機能に付ける「支援機能」バッジ。
 // キーは `<section>.<item>`。バッジは1種類だけにする（「一部が支援特典」のような中間の種類は、
@@ -181,6 +202,10 @@ export const placeholderValues = {
   albumMin: ALBUM_GRID_SIZE_MIN,
   albumMax: ALBUM_GRID_SIZE_MAX,
   albumDefault: DEFAULT_ALBUM_GRID_SIZE,
+  maxExchangeRules: MAX_CARD_EXCHANGE_RULES,
+  maxExchangeQuantity: MAX_CARD_EXCHANGE_QUANTITY,
+  maxExchangeItems: MAX_CARD_EXCHANGE_ITEMS,
+  maxExchangeOutputs: MAX_CARD_EXCHANGE_OUTPUTS,
   basicStorageMb: UPLOAD_CONFIG.USER_STORAGE_LIMIT / BYTES_PER_MB,
   supportStorageMb: PLAN_STORAGE_BONUS.support / BYTES_PER_MB,
   patronStorageMb: PLAN_STORAGE_BONUS.patron / BYTES_PER_MB,
