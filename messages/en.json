@@ -36,6 +36,7 @@
     "stats": "Stats",
     "collection": "My Collection",
     "trade": "Trade",
+    "features": "Features",
     "announcements": "Announcements",
     "inquiries": "Inquiries",
     "menu": "Menu",
@@ -746,6 +747,11 @@
   },
   "trade": {
     "hubTitle": "Trade",
+    "hubTabsLabel": "Switch between trade and exchange shop",
+    "hubTabTrade": "Trade",
+    "hubTabExchange": "Exchange shop",
+    "hubExchangeTitle": "Streamers with an exchange shop",
+    "hubExchangeEmpty": "No exchange shops are available yet. When a streamer whose cards you own sets one up, it will appear here.",
     "hubCreateButton": "Create offer",
     "collectionTradeButton": "Trade",
     "backToCollection": "Back to collection",
@@ -1049,11 +1055,10 @@
     "collectionSortHelp": "Closing soon applies to auctions only."
   },
   "cardExchange": {
-    "cardEditNotice": "This card is used as an input in your exchange shop. If you set an issuance limit, the exchange rules that consume it will stop working.",
     "settings": {
       "title": "Exchange shop",
       "description": "Let viewers trade cards they own for other cards at rates you decide.",
-      "notice": "Cards used in the exchange shop are visible to everyone. Cards with an issuance limit cannot be exchanged. Viewers can exchange cards down to their very last copy.",
+      "notice": "Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards.",
       "unavailable": "Exchange shop settings are not ready yet. Please reload in a moment.",
       "rarityHeading": "Exchange by rarity",
       "rarityHelp": "Viewers can offer any mix of cards of that rarity. Cards that can be received from the exchange shop are not included.",
@@ -1087,7 +1092,6 @@
         "limitedOutput": "{count} of the received card left. Exchanges stop when it runs out",
         "rarityExcludedOutput": "This card cannot be given in rarity exchanges. It can only be used by card rules",
         "usableInRule": "This card can be used in \"{input} ×{count} → {output}\"",
-        "cappedInput": "Cards with an issuance limit cannot be exchanged. This rule does not work",
         "rewardOutput": "The received card is a pack completion reward. This rule does not work"
       },
       "messages": {
@@ -1100,7 +1104,6 @@
         "duplicate": "Another rule has the same input and received card",
         "selfLoop": "The card to give and the card to receive must be different",
         "unknownRarity": "You cannot select a rarity that is not in your list",
-        "inputCapped": "Cards with an issuance limit cannot be exchanged",
         "rewardOutput": "A pack completion reward card cannot be received through an exchange",
         "stale": "A rule or card was changed elsewhere. Please reload the page",
         "conflict": "Saving collided with another change. Please save again"
@@ -1620,19 +1623,23 @@
       "point2": "The streamer decides the rate: how many of which cards you give, and what you get.",
       "point3": "Exchanges cannot be undone. The cards you give are removed from your collection.",
       "point4": "You can even give your last copy of a card. Copies used in listings or bids cannot be exchanged. Check the confirmation screen for cards you will no longer have.",
+      "point6": "If the card you receive has an issuance limit, you can no longer exchange for it once it runs out.",
+      "point7": "Cards that can be received from the exchange shop cannot be given in rarity exchanges. If a rule asks for that specific card, you can give it there.",
+      "point8": "Streamers set up exchange rules in User Settings → \"Streamer settings\" → \"Exchange shop\".",
       "exampleTitle": "Example: a two-step exchange with a currency card",
       "example1": "Exchange one duplicate common card for one \"Coin\" card.",
       "example2": "Exchange 10 \"Coin\" cards for one limited card.",
       "exampleNote": "Each step is a separate exchange. What you can exchange depends on the streamer's settings."
     },
     "featuresLink": {
-      "title": "What You Can Do with TwiCa",
+      "title": "TwiCa Features",
       "description": "Look up how card packs, guaranteed rarity slots, custom rarities, issue limits, album view, trading and more work, and where to set them.",
-      "cta": "Open the feature reference"
+      "cta": "Open the feature list"
     }
   },
   "featuresPage": {
-    "title": "What You Can Do with TwiCa",
+    "title": "TwiCa Features",
+    "usagesLink": "Use Cases",
     "lead": "A reference of TwiCa features. Each one is summarized with an overview, where to set it, and its rules and caveats. Step-by-step instructions are in the usage guide.",
     "guideLink": "New to TwiCa? Start with the usage guide",
     "tocAria": "Table of contents by category",
@@ -1830,6 +1837,30 @@
             "description": "See the configured and actual drop rate of each card, draw counts, the users who drew and who own each card, and a channel point usage ranking.",
             "where": "Dashboard → “Stats” (the period tabs, plus “Channel Points”, “By Card” and “Compare Channels”)",
             "notes": "“Compare Channels” is updated hourly and does not show channel names. While there are too few channels to compare, no rank is shown. The channel point usage ranking <b>counts only redemptions made after recording of point amounts began</b>."
+          }
+        }
+      },
+      "exchange": {
+        "title": "Exchange Shop",
+        "summary": "A feature that lets viewers exchange their cards for other cards at rates the streamer sets.",
+        "items": {
+          "overview": {
+            "title": "Exchange shop overview",
+            "description": "Viewers can exchange cards they own for other cards at rates the streamer decides. Unlike trading, no partner is needed: the exchange completes immediately when the requirements are met.",
+            "where": "Dashboard → “My Collection” → the “Exchange shop” button on each channel’s collection page",
+            "notes": "<b>Exchanges cannot be undone</b>. You can even give your last copy of a card, so check “Cards you will no longer have” on the confirmation screen. Copies used in listings or bids cannot be exchanged. The “Exchange shop” button appears when the streamer has an enabled exchange rule. Past exchanges are listed under “History”."
+          },
+          "settings": {
+            "title": "Setting exchange rules",
+            "description": "A streamer sets exchange rules: how many of which cards to give, and which card comes back in what quantity. “Exchange by rarity” accepts any mix of cards of one rarity, and “Exchange by card (currency cards)” asks for one specific card. Combined, they make a two-step exchange: cards become a currency card first, and the currency card is then exchanged for a limited card.",
+            "where": "User Settings → “Streamer settings” → “Exchange shop”",
+            "notes": "You can have <b>up to {maxExchangeRules} rules in total</b>, and each side of a rule can be up to {maxExchangeQuantity} cards. One exchange can give up to {maxExchangeItems} cards and receive up to {maxExchangeOutputs} cards. Rules that form a loop cannot be saved. An inactive card can be set as the card to receive (it does not appear in gacha and cannot be traded). <b>Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards</b>."
+          },
+          "restrictions": {
+            "title": "Exchange restrictions and stock",
+            "description": "Cards that can be received from the exchange shop are restricted as cards to give. When the card to receive has an issue limit, the copies that can still be issued are the shop’s stock.",
+            "where": "Card Management → “Issue Limit” when creating or editing a card / User Settings → “Streamer settings” → “Exchange shop”",
+            "notes": "When the card to receive has an issue limit, <b>the exchange stops once the stock runs out</b>. Cards that can be received from the exchange shop cannot be given under “Exchange by rarity”; only “Exchange by card (currency cards)” rules accept them. A pack completion reward card cannot be set as the card to receive."
           }
         }
       },
@@ -2459,6 +2490,12 @@
       "description": "Turn your favorite places and travel destinations into cards. Collect the places you want to visit.",
       "example": "Examples: great places you've been, dream destinations, local landmarks",
       "feature": "Gacha × Collection"
+    },
+    "coinExchange": {
+      "title": "Turn duplicates into coins for limited cards",
+      "description": "Use the exchange shop to turn duplicate cards into a \"Coin\" card, then trade the coins you saved up for a limited card. Every duplicate becomes a step toward the next goal.",
+      "example": "Examples: 1 common → 1 Coin, then 10 Coins → 1 limited card",
+      "feature": "Exchange shop × Collection"
     },
     "getStarted": {
       "title": "Getting started",

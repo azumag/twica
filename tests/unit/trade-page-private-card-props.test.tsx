@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/session", () => ({ getSession: mocks.getSession }));
+// The hub imports the exchange tab's query; the default tab never calls it.
+vi.mock("@/lib/card-exchange/entry", () => ({ listViewerExchangeShopStreamers: vi.fn() }));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound, redirect: mocks.redirect }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,

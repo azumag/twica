@@ -2,11 +2,9 @@
 // 公式交換所のルールの読み書き(配信者側。サーバー専用)。
 // 設計の正本: tasks/plans/card-exchange-shop.md §3.1 / §4.1.1 / §5.1 / §6.1。
 //
-// このファイルが担うのは次の3つ:
+// このファイルが担うのは次の2つ:
 //   1. 配信者の設定画面の初期値(getCardExchangeRuleSettings)
 //   2. 保存 API 用の差分更新(saveCardExchangeRules)
-//   3. カード編集画面の注記用の「交換所の入力に使っているカード」の一覧
-//      (listCardExchangeInputCardIds)
 //
 // 検証と差分の組み立ては validation.ts の純関数に任せ、ここは DB の現状を読んで
 // 渡すことと、決まった順序で書くことだけを行う。同じ規則は DB のトリガー・CHECK・
@@ -18,7 +16,7 @@
 // (trade-wanted-restrictions.ts と同じ理由)。
 // -----------------------------------------------------------------------------
 
-import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 
 import { RARITIES } from "@/lib/constants";
 import { getDb } from "@/lib/db/client";
@@ -51,7 +49,7 @@ export type CardExchangeSettingsCard = {
   name: string;
   rarity: string;
   isActive: boolean;
-  /** null = 発行上限なし。上限があるカードは交換に出せない(D1)。 */
+  /** null = 発行上限なし。上限は受け取りカードの在庫として働く(D2)。 */
   maxIssuanceCount: number | null;
   /** 上限があるカードの残り在庫(上限 - 現在の所有数。0 未満にはしない)。上限なしは null。 */
   remainingStock: number | null;
@@ -194,34 +192,6 @@ export async function getCardExchangeRuleSettings(
   }
 }
 
-/**
- * カード個別ルールの入力に使われているカード id。カード編集画面で、発行上限を付ける前に
- * 「交換所の入力に使われています」と注記するため(設計書 §3.1)。
- *
- * 注記だけの用途なので、失敗してもカード管理画面は落とさず、注記なしにする。
- */
-export async function listCardExchangeInputCardIds(streamerId: string): Promise<string[]> {
-  try {
-    const rows = await withDbRetry(
-      async () => {
-        const { db } = await getDb();
-        return db
-          .selectDistinct({ cardId: rulesTable.input_card_id })
-          .from(rulesTable)
-          .where(and(eq(rulesTable.streamer_id, streamerId), isNotNull(rulesTable.input_card_id)));
-      },
-      "card-exchange:input-card-ids",
-      { idempotent: true },
-    );
-    return rows.flatMap((row) => (row.cardId ? [row.cardId] : []));
-  } catch (error) {
-    if (!isPgMissingTableError(error)) {
-      logger.error("listCardExchangeInputCardIds failed", { error });
-    }
-    return [];
-  }
-}
-
 export type SaveCardExchangeRulesResult =
   /** 保存後のルール全件。新しい行にも id が付く。 */
   | { kind: "ok"; rules: CardExchangeStoredRule[] }
@@ -273,7 +243,7 @@ export async function saveCardExchangeRules(input: {
         // この配信者のカードに限って読む。ここに無いカードを指す行は、他配信者のカードと
         // 存在しないカードを区別せずに拒否される。
         const cards = await tx
-          .select({ id: cardsTable.id, maxIssuanceCount: cardsTable.max_issuance_count })
+          .select({ id: cardsTable.id })
           .from(cardsTable)
           .where(eq(cardsTable.streamer_id, streamerId));
         const rewardCardIds = await selectCompletionRewardCardIds(tx, streamerId);
@@ -282,13 +252,7 @@ export async function saveCardExchangeRules(input: {
           existingRules,
           rarities: new Set(rarityList(streamer?.customRarities)),
           cards: new Map(
-            cards.map((card) => [
-              card.id,
-              {
-                hasIssuanceLimit: card.maxIssuanceCount !== null,
-                isCompletionReward: rewardCardIds.has(card.id),
-              },
-            ]),
+            cards.map((card) => [card.id, { isCompletionReward: rewardCardIds.has(card.id) }]),
           ),
         });
         if (!planned.ok) return { kind: "invalid", failure: planned };

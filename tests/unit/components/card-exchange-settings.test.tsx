@@ -108,13 +108,14 @@ describe("CardExchangeSettings", () => {
     expect(sentRules(1)[0]).not.toHaveProperty("id");
   });
 
-  it("excludes capped, same-as-output and completion reward cards from the choices", () => {
+  it("offers capped cards as input and excludes same-as-output and completion reward cards", () => {
     renderSettings();
     fireEvent.click(screen.getByRole("button", { name: ja.addCardRule }));
     const row = rows()[1];
     fireEvent.change(select(row, ja.outputCard), { target: { value: "card-coin" } });
 
-    expect(optionValues(select(row, ja.inputCard))).toEqual(["", "card-reward", "card-plain"]);
+    // card-prize has an issuance limit and is still offered as an input.
+    expect(optionValues(select(row, ja.inputCard))).toEqual(["", "card-prize", "card-reward", "card-plain"]);
     expect(optionValues(select(row, ja.outputCard))).toEqual(["", "card-coin", "card-prize", "card-plain"]);
   });
 
@@ -152,7 +153,6 @@ describe("CardExchangeSettings", () => {
 
     expect(within(rarityRow).getByText(ja.warnings.unknownRarity)).toBeInTheDocument();
     expect(select(rarityRow, ja.inputRarity)).toHaveValue("gone");
-    expect(within(cardRow).getByText(ja.warnings.cappedInput)).toBeInTheDocument();
     expect(within(cardRow).getByText(ja.warnings.rewardOutput)).toBeInTheDocument();
     expect(select(cardRow, ja.inputCard)).toHaveValue("card-prize");
     expect(select(cardRow, ja.outputCard)).toHaveValue("card-reward");

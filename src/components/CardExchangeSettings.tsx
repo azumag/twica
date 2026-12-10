@@ -29,7 +29,7 @@ import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
  *     変えたら id を外して送る(= 削除して追加)。元の値に戻せば id も戻る。
  *   - 行は1本の配列で持ち、その順のまま送る。サーバーが返す ruleIndex / cycle は
  *     この配列の位置なので、表示を2つの小見出しに分けるのは描画のときだけにする。
- *   - 選択肢から外す条件(発行上限・コンプ報酬など)に、いま選んでいる値が後から
+ *   - 選択肢から外す条件(コンプ報酬など)に、いま選んでいる値が後から
  *     当てはまった場合も、選択肢には残して警告を出す(消すと空欄に見えるため)。
  */
 
@@ -205,8 +205,6 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
         return t("errors.selfLoop");
       case "EXCHANGE_RULE_UNKNOWN_RARITY":
         return t("errors.unknownRarity");
-      case "EXCHANGE_RULE_INPUT_CAPPED":
-        return t("errors.inputCapped");
       case "EXCHANGE_RULE_REWARD_OUTPUT":
         return t("errors.rewardOutput");
       // いずれも、画面を開いた後で別の操作がルールやカードを変えたときに起こる。
@@ -269,12 +267,6 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
     if (row.ruleType === "rarity" && row.inputRarity && !rarities.includes(row.inputRarity)) {
       notes.push({ key: "unknown-rarity", text: t("warnings.unknownRarity") });
     }
-    if (row.ruleType === "card") {
-      const input = cardById.get(row.inputCardId);
-      if (input && input.maxIssuanceCount !== null) {
-        notes.push({ key: "capped-input", text: t("warnings.cappedInput") });
-      }
-    }
     const output = cardById.get(row.outputCardId);
     if (!output) return notes;
     if (output.isCompletionReward) {
@@ -335,11 +327,9 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
   const renderRow = (row: Row) => {
     const invalid = invalidRowKeys.has(row.key);
     const notes = rowNotes(row);
-    // 受け取りと同じカードは入力にできず(自己ループ)、発行上限付きは交換に出せない(D1)。
+    // 受け取りと同じカードは入力にできない(自己ループ)。
     const inputChoices = cards.filter(
-      (card) =>
-        card.id === row.inputCardId
-        || (card.maxIssuanceCount === null && card.id !== row.outputCardId),
+      (card) => card.id === row.inputCardId || card.id !== row.outputCardId,
     );
     // コンプ報酬カードは受け取りにできない。
     const outputChoices = cards.filter(

@@ -27,7 +27,18 @@ const streamerSteps = [
 const tips = ["tip1", "tip2", "tip3", "tip4", "tip5", "tip6"] as const;
 // 公式交換所の説明(tasks/plans/card-exchange-shop.md §6.4)。トレードとの違いと、
 // 通貨カードを使った2段階交換の例。キーはメッセージの guidePage.exchange.* と対応する。
-const exchangePoints = ["point1", "point2", "point3", "point4"] as const;
+// point6〜7 は交換できないケース(受け取りカードの在庫切れ・交換所で受け取れるカードは
+// レアリティでの交換に出せない)、point8 は配信者の設定場所。
+// (point5 は撤廃した「発行上限付きは出せない」で、欠番。)
+const exchangePoints = [
+  "point1",
+  "point2",
+  "point3",
+  "point4",
+  "point6",
+  "point7",
+  "point8",
+] as const;
 const exchangeExampleSteps = ["example1", "example2"] as const;
 
 // サブ手順（ステップ内の番号付き操作列）を持つステップと、その substep キー。

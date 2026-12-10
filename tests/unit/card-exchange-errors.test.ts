@@ -13,10 +13,15 @@ import {
 
 // 公式交換所のエラー対応表(設計 tasks/plans/card-exchange-shop.md §5.1 / §7 / §8)。
 
-const migration = readFileSync(
-  join(process.cwd(), 'db/planetscale/migrations/20261210000000_add_card_exchange_shop.sql'),
-  'utf8',
-)
+function readMigration(name: string): string {
+  return readFileSync(join(process.cwd(), 'db/planetscale/migrations', name), 'utf8')
+}
+
+// execute_card_exchange の最新の定義を持つ migration。
+// ルール保存トリガーは初期 migration に定義されており、2ファイルを結合すると旧 RPC の
+// INPUT_UNAVAILABLE まで抽出されてしまうため、RPC 用とトリガー用で分けて読み込む。
+const rpcMigration = readMigration('20261210120000_allow_capped_card_exchange_input.sql')
+const triggerMigration = readMigration('20261210000000_add_card_exchange_shop.sql')
 
 describe('交換 RPC のエラー', () => {
   it('コードと HTTP ステータスの対応を固定する', () => {
@@ -34,11 +39,14 @@ describe('交換 RPC のエラー', () => {
     })
   })
 
-  it('既知コードの集合は、migration の RPC が返すコードと一致する', () => {
+  it('既知コードの集合は、migration の RPC が返すコードと、旧 RPC 互換のコードに一致する', () => {
     const returned = new Set(
-      [...migration.matchAll(/'error',\s*'([A-Z_]+)'/g)].map((match) => match[1]),
+      [...rpcMigration.matchAll(/'error',\s*'([A-Z_]+)'/g)].map((match) => match[1]),
     )
-    expect([...CARD_EXCHANGE_RPC_ERRORS].sort()).toEqual([...returned].sort())
+    // INPUT_UNAVAILABLE は現在の RPC は返さないが、アプリが migration より先に出た間は
+    // 旧 RPC が返すので、対応表に残している。
+    expect(returned.has('INPUT_UNAVAILABLE')).toBe(false)
+    expect([...CARD_EXCHANGE_RPC_ERRORS].sort()).toEqual([...returned, 'INPUT_UNAVAILABLE'].sort())
   })
 
   it('RAISE されるコード・未知の値・プロトタイプ上の名前は既知にしない', () => {
@@ -66,7 +74,6 @@ describe('ルール保存のエラー', () => {
       EXCHANGE_RULE_DUPLICATE: 400,
       EXCHANGE_RULE_SELF_LOOP: 400,
       EXCHANGE_RULE_UNKNOWN_RARITY: 400,
-      EXCHANGE_RULE_INPUT_CAPPED: 400,
       EXCHANGE_RULE_REWARD_OUTPUT: 400,
       EXCHANGE_RULE_IMMUTABLE: 400,
       EXCHANGE_RULE_CYCLE: 400,
@@ -91,7 +98,7 @@ describe('ルール保存のエラー', () => {
 
   it('migration のトリガーが投げる SQLSTATE とメッセージを、すべて同じコードへ変換する', () => {
     const raised = [
-      ...migration.matchAll(/ERRCODE = '(P\d{4})', MESSAGE = '([A-Z_]+)'/g),
+      ...triggerMigration.matchAll(/ERRCODE = '(P\d{4})', MESSAGE = '([A-Z_]+)'/g),
     ].map((match) => [match[1], match[2]])
     expect(raised).toHaveLength(4)
     for (const [sqlState, message] of raised) {

@@ -197,8 +197,7 @@ export async function getCardExchangeShop(
             ruleType: "card",
             inputRarity: null,
             inputCard: toCardView(input),
-            // D1: 保存後に発行上限が付いた入力は使えない。
-            available: outputAllowed && input.maxIssuanceCount === null,
+            available: outputAllowed,
           });
         } else {
           rules.push({
@@ -229,13 +228,9 @@ export async function getCardExchangeShop(
         inputRarities.map((rarity) => [
           rarity,
           ownedRows
-            // §3.2 の条件 1〜3。拘束(条件 4)は availableCount に反映済み。
-            .filter(
-              (card) =>
-                card.rarity === rarity
-                && card.maxIssuanceCount === null
-                && !allOutputIds.has(card.id),
-            )
+            // §3.2 の条件(同じレアリティ・どのルールの受け取りカードでもない)。
+            // 拘束の条件は availableCount に反映済み。発行上限の有無は問わない。
+            .filter((card) => card.rarity === rarity && !allOutputIds.has(card.id))
             .map((card) => ({
               ...toCardView(card),
               cardId: card.id,
@@ -248,13 +243,12 @@ export async function getCardExchangeShop(
       const eligibleByCard: Record<string, CardExchangeCopyCounts> = Object.fromEntries(
         inputCardIds.map((cardId) => {
           const owned = ownedByCardId.get(cardId);
-          const capped = cardById.get(cardId)?.maxIssuanceCount != null;
           return [
             cardId,
             {
               cardId,
               ownedCount: owned?.ownedCount ?? 0,
-              availableCount: capped ? 0 : (owned?.availableCount ?? 0),
+              availableCount: owned?.availableCount ?? 0,
             },
           ];
         }),
