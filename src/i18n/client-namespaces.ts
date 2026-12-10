@@ -94,15 +94,18 @@ export const DASHBOARD_CLIENT_NAMESPACES = [
 
 /**
  * /collection/** subtree: Header + DashboardNav chrome, collection progress /
- * pack completion widgets and the streamer collection screens.
+ * pack completion widgets, the streamer collection screens and the card
+ * exchange shop (/collection/[streamerId]/exchange).
  */
 export const COLLECTION_CLIENT_NAMESPACES = [
   "auth",
+  "cardExchange",
   "collectionProgress",
   "common",
   "maintenance",
   "navigation",
   "packCompletionReward",
+  "rarity",
   "streamerCollection",
 ] as const;
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { CARD_EXCHANGE_UI_VISIBLE } from "@/lib/constants";
 import { getSession } from "@/lib/session";
 import PublicFooter from "@/components/PublicFooter";
 
@@ -24,6 +25,10 @@ const streamerSteps = [
   "step6",
 ] as const;
 const tips = ["tip1", "tip2", "tip3", "tip4", "tip5", "tip6"] as const;
+// 公式交換所の説明(tasks/plans/card-exchange-shop.md §6.4)。トレードとの違いと、
+// 通貨カードを使った2段階交換の例。キーはメッセージの guidePage.exchange.* と対応する。
+const exchangePoints = ["point1", "point2", "point3", "point4"] as const;
+const exchangeExampleSteps = ["example1", "example2"] as const;
 
 // サブ手順（ステップ内の番号付き操作列）を持つステップと、その substep キー。
 // 番号付き手順を description 内の "1. 2. 3." というテキストで表すと、スクリーン
@@ -96,6 +101,33 @@ export default async function GuidePage() {
 
           <StepList scope="streamer" steps={streamerSteps} t={t} />
         </section>
+
+        {/* 公式交換所。入口を公開するまで(CARD_EXCHANGE_UI_VISIBLE=false)は、
+            使えない機能の説明を出さない(§6.3 の段階公開)。 */}
+        {CARD_EXCHANGE_UI_VISIBLE && (
+          <section id="exchange" className="mb-12 scroll-mt-8">
+            <h2 className="mb-6 text-2xl font-semibold text-purple-400">
+              {t("exchange.title")}
+            </h2>
+            <div className="rounded-xl bg-gray-800 p-6 text-gray-400">
+              <p>{t("exchange.intro")}</p>
+              <ul className="mt-4 list-disc space-y-2 pl-6">
+                {exchangePoints.map((point) => (
+                  <li key={point}>{t(`exchange.${point}`)}</li>
+                ))}
+              </ul>
+              <h3 className="mt-6 text-lg font-semibold text-white">
+                {t("exchange.exampleTitle")}
+              </h3>
+              <ol className="mt-3 list-decimal space-y-2 pl-6">
+                {exchangeExampleSteps.map((step) => (
+                  <li key={step}>{t(`exchange.${step}`)}</li>
+                ))}
+              </ol>
+              <p className="mt-3">{t("exchange.exampleNote")}</p>
+            </div>
+          </section>
+        )}
 
         {/* Tips section */}
         {/* ヒントセクション */}

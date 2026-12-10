@@ -517,8 +517,14 @@ async function withTradeAuctionSchemaFallback<T>(
  * `withoutAuctions` (deploy window) renders the pre-auction rule, which is the
  * partial unique index predicate of idx_trade_offers_open_user_card
  * (regardless of the offerer).
+ *
+ * Exported for the official card exchange shop (src/lib/card-exchange/viewer.ts),
+ * which must count free copies with exactly the same rule as the trade screens
+ * and execute_card_exchange (tasks/plans/card-exchange-shop.md §5.2). The shop
+ * always passes withoutAuctions=false: its migration (20261210) comes after the
+ * auction one, so trade_copy_locked() exists whenever the shop's tables do.
  */
-function copyLockedExpr(userCardIdExpr: SQL, withoutAuctions: boolean) {
+export function copyLockedExpr(userCardIdExpr: SQL, withoutAuctions: boolean) {
   if (withoutAuctions) {
     return sql<boolean>`EXISTS (
       SELECT 1

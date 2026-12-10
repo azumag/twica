@@ -1100,6 +1100,89 @@
         "stale": "A rule or card was changed elsewhere. Please reload the page",
         "conflict": "Saving collided with another change. Please save again"
       }
+    },
+    "shop": {
+      "entryButton": "Exchange shop",
+      "title": "{streamerName}'s exchange shop",
+      "description": "Trade in your cards for other cards at the rates set by the streamer. Exchanges cannot be undone.",
+      "backToCollection": "← Back to collection",
+      "tabs": {
+        "label": "Exchange shop views",
+        "exchange": "Exchange",
+        "history": "History"
+      },
+      "loading": "Loading...",
+      "loadFailed": "Could not load the exchange shop",
+      "retry": "Reload",
+      "preparing": "This streamer's exchange shop is not ready yet",
+      "rarityHeading": "Exchange by rarity",
+      "cardHeading": "Exchange a specific card",
+      "rarityAvailable": "{rarity}: {count} available to exchange",
+      "cardOwned": "Owned: {owned} ({available} available to exchange)",
+      "cardCounts": "Owned {owned}, {available} available",
+      "quantity": "×{count}",
+      "stockRemaining": "{count} left",
+      "soldOut": "Out of stock",
+      "notAccepting": "This exchange is not being accepted right now",
+      "choose": "Choose this exchange",
+      "close": "Close",
+      "noEligible": "You have no cards you can exchange",
+      "selectDuplicates": "Select all duplicates",
+      "selectAll": "Select all",
+      "clear": "Clear selection",
+      "increase": "Add one {name}",
+      "decrease": "Remove one {name}",
+      "selectedCount": "Selected copies of {name}",
+      "summary": "Selected {total} = sets: {sets} → You receive: {name} ×{received}",
+      "needMore": "Select {count} more for the next set",
+      "limit": "One exchange can give up to {items} cards and receive up to {outputs} cards",
+      "stockShort": "Not enough stock of the card you would receive ({count} left)",
+      "sets": "Sets",
+      "increaseSets": "Increase sets",
+      "decreaseSets": "Decrease sets",
+      "max": "Max",
+      "cardSummary": "{input} ×{inputCount} → {output} ×{outputCount}",
+      "exchange": "Exchange",
+      "result": "You received {name} ×{count}",
+      "viewNext": "See exchanges that use {name}"
+    },
+    "confirm": {
+      "title": "Confirm exchange",
+      "vanishingHeading": "Cards you will no longer have",
+      "vanishingNote": "They will no longer count toward your collection or pack completion",
+      "lockedOnlyHeading": "Cards where only listed or bid copies remain",
+      "lockedOnlyNote": "Only the copies used in listings or bids remain (you lose them if those trades complete)",
+      "giveHeading": "You give",
+      "receiveHeading": "You receive",
+      "item": "{name} ×{count}",
+      "irreversible": "This exchange cannot be undone",
+      "cancel": "Cancel",
+      "submit": "Exchange",
+      "submitting": "Exchanging..."
+    },
+    "history": {
+      "loading": "Loading...",
+      "empty": "You have not made any exchanges yet",
+      "loadFailed": "Could not load your exchange history",
+      "retry": "Reload",
+      "more": "Load more",
+      "received": "Received",
+      "gave": "Given",
+      "item": "{name} ×{count}"
+    },
+    "errors": {
+      "notAccepting": "This exchange is not being accepted right now",
+      "ruleChanged": "The exchange rate has changed. Please check the details",
+      "invalidQuantity": "Please check the quantities",
+      "invalidSelection": "Your selection includes a card that cannot be exchanged",
+      "inputUnavailable": "This card cannot be exchanged right now",
+      "notEnoughCopies": "You do not have enough copies available to exchange",
+      "soldOut": "Not enough stock of the card you would receive ({count} left)",
+      "busy": "The server is busy. Please try again",
+      "rateLimited": "Too many requests. Please wait a moment and try again",
+      "unauthorized": "Your login has expired. Please log in again",
+      "unavailable": "The exchange shop is not ready yet. Please try again later",
+      "unknown": "We could not confirm the result. Sending it again will not exchange twice"
     }
   },
   "channelPointSettings": {
@@ -1493,6 +1576,18 @@
       "tip4": "Make sure EventSub status shows \"Connected\" before starting your stream.",
       "tip5": "If you see \"Channel Points are not currently available on Twitch for this channel\", confirm that monetization onboarding and Channel Points are set up in your Twitch Creator Dashboard, then try \"Recheck\".",
       "tip6": "If streamer menu items do not appear after you enable streamer features, log out and log back in to refresh your session."
+    },
+    "exchange": {
+      "title": "Exchange shop",
+      "intro": "In the exchange shop you can trade in your cards for other cards at the rates set by the streamer. If a streamer has set one up, you can open it from that streamer's page in your collection.",
+      "point1": "Unlike trading, you do not need a partner. The exchange completes immediately when you meet the requirements.",
+      "point2": "The streamer decides the rate: how many of which cards you give, and what you get.",
+      "point3": "Exchanges cannot be undone. The cards you give are removed from your collection.",
+      "point4": "You can even give your last copy of a card. Copies used in listings or bids cannot be exchanged. Check the confirmation screen for cards you will no longer have.",
+      "exampleTitle": "Example: a two-step exchange with a currency card",
+      "example1": "Exchange one duplicate common card for one \"Coin\" card.",
+      "example2": "Exchange 10 \"Coin\" cards for one limited card.",
+      "exampleNote": "Each step is a separate exchange. What you can exchange depends on the streamer's settings."
     }
   },
   "aboutPage": {

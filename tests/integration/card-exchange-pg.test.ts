@@ -4,8 +4,9 @@
 // card_exchange_rules (20261210000000_add_card_exchange_shop.sql) against a
 // database with the PlanetScale baseline + every migration applied.
 // Design: tasks/plans/card-exchange-shop.md §8. The RPC and triggers are called
-// with SQL directly; the last describe block drives the streamer-side data layer
-// (src/lib/card-exchange/streamer-rules.ts) against the same database.
+// with SQL directly; the last tests drive the data layers against the same
+// database: streamer side (src/lib/card-exchange/streamer-rules.ts) and viewer
+// side (viewer.ts / exchange.ts / history.ts).
 // Scenarios that need two connections interleaving are in
 // tests/fixtures/card-exchange-concurrency.sh.
 //
@@ -22,12 +23,22 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { executeCardExchange } from "@/lib/card-exchange/exchange";
+import {
+  listCardExchangeHistory,
+  parseCardExchangeHistoryCursor,
+} from "@/lib/card-exchange/history";
 import {
   getCardExchangeRuleSettings,
   listCardExchangeInputCardIds,
   saveCardExchangeRules,
 } from "@/lib/card-exchange/streamer-rules";
-import type { CardExchangeRuleDraft } from "@/lib/card-exchange/validation";
+import type {
+  CardExchangeRequest,
+  CardExchangeRuleDraft,
+  CardExchangeRuleTerms,
+} from "@/lib/card-exchange/validation";
+import { getCardExchangeShop } from "@/lib/card-exchange/viewer";
 import * as schema from "@/lib/db/schema";
 
 const url = process.env.CARD_EXCHANGE_TEST_DATABASE_URL;
@@ -36,7 +47,7 @@ const sql = url ? postgres(url, { max: 4, onnotice: () => {} }) : null;
 // (src/lib/db/client.ts: fetch_types false).
 const appSql = url ? postgres(url, { max: 2, onnotice: () => {}, fetch_types: false }) : null;
 
-const appHandle = vi.hoisted(() => ({ current: null as null | { db: unknown } }));
+const appHandle = vi.hoisted(() => ({ current: null as null | { db: unknown; sql: unknown } }));
 vi.mock("@/lib/db/client", () => ({
   getDb: async () => {
     if (!appHandle.current) throw new Error("CARD_EXCHANGE_TEST_DATABASE_URL handle not initialised");
@@ -46,7 +57,7 @@ vi.mock("@/lib/db/client", () => ({
 vi.mock("@/lib/db/retry", () => ({
   withDbRetry: async (fn: () => Promise<unknown>) => fn(),
 }));
-if (appSql) appHandle.current = { db: drizzle(appSql, { schema }) };
+if (appSql) appHandle.current = { db: drizzle(appSql, { schema }), sql: appSql };
 
 const PREFIX = "cx-it-";
 
@@ -880,5 +891,158 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
     expect(byId.get(plain)).toMatchObject({
       isActive: true, maxIssuanceCount: null, remainingStock: null,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Viewer-side data layer (the three /api/card-exchange routes)
+  // ---------------------------------------------------------------------------
+  /** What POST .../exchanges passes on after parsing the body. */
+  const requestFor = (
+    { id, ...terms }: Rule,
+    items: Array<[cardId: string, quantity: number]>,
+  ): CardExchangeRequest => ({
+    ruleId: id,
+    expected: terms as CardExchangeRuleTerms,
+    items: items.map(([cardId, quantity]) => ({ cardId, quantity })),
+    requestId: randomUUID(),
+  });
+
+  it("shop: lists enabled rules and only the copies the RPC would accept", async () => {
+    const channel = await newChannel();
+    const p = await newCard(channel, { name: "P" });
+    const q = await newCard(channel, { name: "Q" });
+    const capped = await newCard(channel, { name: "Capped", max: 10 });
+    const disabledOutput = await newCard(channel, { name: "Disabled output" });
+    // The currency card is common too, but as an output it never feeds a rarity rule.
+    const coin = await newCard(channel, { name: "Coin", active: false });
+    const z = await newCard(channel, { name: "Z", rarity: "legendary", max: 5 });
+    const toCoin = await rarityRule(channel, "common", 2, coin, 1);
+    const toZ = await cardRule(channel, coin, 3, z, 1);
+    await rarityRule(channel, "epic", 1, disabledOutput, 1, false);
+    // Only there to be asked for by the listing below.
+    const wanted = await newCard(channel, { name: "W", rarity: "rare" });
+
+    const viewer = await newViewer();
+    const [listed] = await giveCopies(viewer.id, p, 3);
+    await giveCopies(viewer.id, q, 1);
+    await giveCopies(viewer.id, capped, 1);
+    await giveCopies(viewer.id, disabledOutput, 1);
+    await giveCopies(viewer.id, coin, 4);
+    await giveCopies((await newViewer()).id, z, 2);
+    await sql!`
+      INSERT INTO trade_offers (
+        offerer_user_id, offered_user_card_id, offered_card_id, offered_streamer_id,
+        wanted_card_id, wanted_streamer_id, offered_card_snapshot, wanted_card_snapshot
+      ) VALUES (
+        ${viewer.id}, ${listed}, ${p}, ${channel}, ${wanted}, ${channel},
+        '{"name":"P","rarity":"common","imageUrl":null}'::jsonb,
+        '{"name":"W","rarity":"rare","imageUrl":null}'::jsonb
+      )`;
+
+    const shop = await getCardExchangeShop(channel, viewer.twitch);
+
+    expect(shop.rules).toMatchObject([
+      { id: toCoin.id, ruleType: "rarity", available: true, outputCard: { id: coin, remainingStock: null } },
+      { id: toZ.id, ruleType: "card", available: true, inputCard: { id: coin }, outputCard: { id: z, remainingStock: 3 } },
+    ]);
+    expect(shop.rules).toHaveLength(2);
+    expect(
+      shop.eligibleByRarity.common.map((card) => [card.cardId, card.ownedCount, card.availableCount]),
+    ).toEqual([[p, 3, 2], [q, 1, 1]]);
+    expect(Object.keys(shop.eligibleByRarity)).toEqual(["common"]);
+    expect(shop.eligibleByCard).toEqual({
+      [coin]: { cardId: coin, ownedCount: 4, availableCount: 4 },
+    });
+    expect(shop.outputUsage).toEqual({ [coin]: [toZ.id] });
+
+    // A viewer who owns nothing (or has no users row yet) still sees the rules.
+    const stranger = await getCardExchangeShop(channel, `${PREFIX}nobody-${randomUUID()}`);
+    expect(stranger.rules).toHaveLength(2);
+    expect(stranger.eligibleByRarity.common).toEqual([]);
+    expect(stranger.eligibleByCard[coin]).toEqual({ cardId: coin, ownedCount: 0, availableCount: 0 });
+  });
+
+  it("execute: binds the item arrays with the production client and replays the same requestId", async () => {
+    const channel = await newChannel();
+    const a = await newCard(channel, { name: "A" });
+    const b = await newCard(channel, { name: "B" });
+    const x = await newCard(channel, { name: "X", rarity: "rare" });
+    const rule = await rarityRule(channel, "common", 3, x, 1);
+    const viewer = await newViewer();
+    await giveCopies(viewer.id, a, 2);
+    await giveCopies(viewer.id, b, 2);
+    const request = requestFor(rule, [[a, 2], [b, 1]]);
+
+    // The path's streamer must own the rule.
+    await expect(
+      executeCardExchange({ twitchUserId: viewer.twitch, streamerId: await newChannel(), request }),
+    ).resolves.toEqual({ kind: "rejected", code: "RULE_NOT_FOUND" });
+    expect(await countCopies(viewer.id, a)).toBe(2);
+
+    const input = { twitchUserId: viewer.twitch, streamerId: channel, request };
+    const first = await executeCardExchange(input);
+    expect(first).toMatchObject({
+      kind: "ok",
+      result: { sets: 1, grantedCount: 1, outputCard: { id: x, name: "X" }, idempotentReplay: false },
+    });
+    expect(await countCopies(viewer.id, a)).toBe(0);
+    expect(await countCopies(viewer.id, b)).toBe(1);
+
+    const replay = await executeCardExchange(input);
+    expect(replay).toMatchObject({ kind: "ok", result: { idempotentReplay: true } });
+    expect(await countCopies(viewer.id, x)).toBe(1);
+  });
+
+  it("history: pages by (created_at, id) without skipping rows a microsecond apart", async () => {
+    const channel = await newChannel();
+    const a = await newCard(channel, { name: "A" });
+    const x = await newCard(channel, { name: "X", rarity: "rare" });
+    const rule = await cardRule(channel, a, 1, x, 2);
+    const viewer = await newViewer();
+    const other = await newViewer();
+    await giveCopies(viewer.id, a, 23);
+    await giveCopies(other.id, a, 1);
+    const ids: string[] = [];
+    for (let i = 0; i < 23; i += 1) {
+      const result = await exchange(viewer.twitch, rule, [[a, 1]]);
+      ids.push(result.transactionId as string);
+    }
+    await exchange(other.twitch, rule, [[a, 1]]);
+    // Pairs share a timestamp (id breaks the tie) and neighbouring pairs differ by 1µs.
+    // With 23 rows the newest is alone, so the 20th and 21st rows are a pair: the
+    // page boundary falls inside a tie.
+    for (const [i, id] of ids.entries()) {
+      await sql!`
+        UPDATE card_exchange_transactions
+        SET created_at = '2026-01-01T00:00:00Z'::timestamptz
+          + ${Math.floor(i / 2)}::int * interval '1 microsecond'
+        WHERE id = ${id}`;
+    }
+    const expected = await sql!`
+      SELECT id FROM card_exchange_transactions
+      WHERE user_id = ${viewer.id} ORDER BY created_at DESC, id DESC`;
+
+    const input = { twitchUserId: viewer.twitch, streamerId: channel };
+    const first = await listCardExchangeHistory({ ...input, cursor: null });
+    expect(first.entries).toHaveLength(20);
+    expect(first.entries[0]).toMatchObject({
+      createdAt: "2026-01-01T00:00:00.000011Z",
+      sets: 1,
+      receivedCount: 2,
+      outputCard: { id: x, name: "X" },
+      consumedItems: [{ cardId: a, name: "A", quantity: 1 }],
+    });
+    expect(first.entries[19].createdAt).toBe("2026-01-01T00:00:00.000001Z");
+    const cursor = parseCardExchangeHistoryCursor(first.nextCursor!);
+    expect(cursor).not.toBeNull();
+    const second = await listCardExchangeHistory({ ...input, cursor });
+    expect(second.nextCursor).toBeNull();
+    expect([...first.entries, ...second.entries].map((entry) => entry.id))
+      .toEqual(expected.map((row) => row.id));
+
+    // Nothing from another streamer's shop.
+    await expect(
+      listCardExchangeHistory({ twitchUserId: viewer.twitch, streamerId: await newChannel(), cursor: null }),
+    ).resolves.toEqual({ entries: [], nextCursor: null });
   });
 });
