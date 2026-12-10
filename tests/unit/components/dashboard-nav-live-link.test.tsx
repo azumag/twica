@@ -66,6 +66,7 @@ describe("DashboardNav trade link (#2078)", () => {
       "/dashboard/stats",
       "/dashboard/collection",
       "/trade",
+      "/guide/features",
       "/dashboard/inquiries",
       "/live",
     ]);
@@ -119,6 +120,8 @@ describe("DashboardNav trade link (#2078)", () => {
     // 後から同じ位置の項目を差し込む。/live が最後の補助導線である順序は維持する。
     const hrefs = sidebarHrefs();
     expect(hrefs).toContain("/dashboard/inquiries");
+    expect(hrefs).toContain("/guide/features");
+    expect(hrefs.indexOf("/guide/features")).toBeLessThan(hrefs.indexOf("/dashboard/inquiries"));
     expect(hrefs.indexOf("/dashboard/inquiries")).toBeLessThan(hrefs.indexOf("/live"));
     expect(hrefs.at(-1)).toBe("/live");
   });
@@ -133,6 +136,17 @@ describe("DashboardNav trade link (#2078)", () => {
     expect(screen.getByRole("link", { name: tradeLabel })).not.toHaveAttribute(
       "aria-current",
     );
+  });
+});
+
+describe("DashboardNav features link", () => {
+  it("shows the public feature list to users who are neither streamers nor supporters", () => {
+    // 公開ページなので streamerOnly / supporterOnly を付けない。
+    renderNav(false, false);
+
+    expect(
+      screen.getByRole("link", { name: jaMessages.navigation.features }),
+    ).toHaveAttribute("href", "/guide/features");
   });
 });
 

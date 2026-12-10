@@ -810,7 +810,7 @@ describe("trade guide page", () => {
 });
 
 /**
- * TwiCa でできること一覧（/guide/features）。
+ * TwiCa の機能一覧（/guide/features）。
  * ページ側の配列とメッセージの1対1対応、上限値を文言へ直書きせず実定数から差し込むこと、
  * 文言が引用する画面上のラベルが実画面と一致すること、導線（フッター・/guide）を固定する。
  * 描画結果（目次・アンカー・プレースホルダーの解決）は tests/unit/features-guide-page.test.tsx が担う。
@@ -871,8 +871,8 @@ describe("features guide page", () => {
     expect(frameSource).not.toContain("next/navigation");
     expect(frameSource).toContain('import PublicFooter from "@/components/PublicFooter"');
     expect(frameSource).toContain("<PublicFooter />");
-    expect(jaMessages.featuresPage.title).toBe("TwiCaでできること一覧");
-    expect(enMessages.featuresPage.title).toBe("What You Can Do with TwiCa");
+    expect(jaMessages.featuresPage.title).toBe("TwiCaの機能一覧");
+    expect(enMessages.featuresPage.title).toBe("TwiCa Features");
   });
 
   it("gives every category its own static URL and 404s for anything else", () => {

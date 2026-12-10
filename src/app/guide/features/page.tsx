@@ -7,7 +7,7 @@ import FeaturesLegacyHashRedirect from "@/components/FeaturesLegacyHashRedirect"
 import { featureSections, placeholderValues } from "@/lib/features-guide";
 
 export const metadata: Metadata = {
-  title: "What You Can Do with TwiCa - TwiCa",
+  title: "TwiCa Features - TwiCa",
   description:
     "A reference of TwiCa features: card packs, guaranteed rarity slots, custom rarities, issue limits, album view, trading and support benefits.",
 };
