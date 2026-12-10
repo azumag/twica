@@ -52,6 +52,15 @@ describe("FAQ page", () => {
     expect(enMessages.faqPage.title).toBe("FAQ");
   });
 
+  it("links the about page support button to FANBOX only", () => {
+    const source = readSource("src/app/about/page.tsx");
+
+    expect(source).toContain('href="https://azumag.fanbox.cc/"');
+    expect(source).not.toContain("ofuse.me");
+    expect(jaMessages.aboutPage.support.button).toBe("FANBOXで支援する");
+    expect(enMessages.aboutPage.support.button).toBe("Support on FANBOX");
+  });
+
   it("adds a localized usage ideas route (#852)", () => {
     const source = readSource("src/app/usages/page.tsx");
 
