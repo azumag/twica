@@ -1941,7 +1941,8 @@
     "support": {
       "title": "Support",
       "description": "If you'd like to support TwiCa's development and operations, your contribution would be greatly appreciated.",
-      "button": "Support on OFUSE"
+      "button": "Support on OFUSE",
+      "fanboxButton": "Support on FANBOX"
     },
     "about": {
       "title": "About TwiCa",
