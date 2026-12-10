@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
 /**
@@ -113,6 +113,12 @@ import FeatureSectionPage, {
   generateMetadata,
   generateStaticParams,
 } from "@/app/guide/features/[section]/page";
+import {
+  MAX_CARD_EXCHANGE_ITEMS,
+  MAX_CARD_EXCHANGE_OUTPUTS,
+  MAX_CARD_EXCHANGE_QUANTITY,
+  MAX_CARD_EXCHANGE_RULES,
+} from "@/lib/card-exchange/constants";
 import { MAX_ISSUANCE_COUNT_CAP } from "@/lib/card-issuance";
 import { ALBUM_GRID_SIZE_MAX, ALBUM_GRID_SIZE_MIN } from "@/lib/collection-album";
 import { MAX_CARD_PACK_NAMES, MAX_CUSTOM_RARITIES } from "@/lib/constants";
@@ -459,5 +465,80 @@ describe("/guide/features routing and header", () => {
   it("exports static English metadata like the other public help pages", () => {
     expect(metadata.title).toBe("What You Can Do with TwiCa - TwiCa");
     expect(metadata.description).toBeTruthy();
+  });
+});
+
+describe("/guide/features exchange section (CARD_EXCHANGE_UI_VISIBLE)", () => {
+  // featureSections はモジュールの読み込み時に決まるので、定数を差し替えてから読み込み直す。
+  // 実際の定数の値（公開前は false）に依存せず、両方の状態を検査する。
+  async function loadWithExchangeVisible(visible: boolean) {
+    vi.resetModules();
+    vi.doMock("@/lib/constants", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@/lib/constants")>()),
+      CARD_EXCHANGE_UI_VISIBLE: visible,
+    }));
+    const { featureSections: sections } = await import("@/lib/features-guide");
+    return {
+      keys: sections.map(({ key }) => key),
+      indexPage: await import("@/app/guide/features/page"),
+      sectionPage: await import("@/app/guide/features/[section]/page"),
+    };
+  }
+
+  afterEach(() => {
+    vi.doUnmock("@/lib/constants");
+    vi.resetModules();
+  });
+
+  it.each(["ja", "en"] as const)("renders the section between collection and trade when visible (%s)", async (locale) => {
+    mocks.locale.current = locale;
+    const page = readMessages(locale).featuresPage;
+    const { keys, indexPage, sectionPage } = await loadWithExchangeVisible(true);
+
+    expect(keys.slice(keys.indexOf("collection"), keys.indexOf("trade") + 1)).toEqual([
+      "collection",
+      "exchange",
+      "trade",
+    ]);
+    expect(sectionPage.generateStaticParams()).toContainEqual({ section: "exchange" });
+
+    const overview = render((await expandServer(await indexPage.default())) as ReactElement);
+    expect(overview.container.querySelector('main ol a[href="/guide/features/exchange"]')).toHaveTextContent(
+      page.sections.exchange.title,
+    );
+    overview.unmount();
+
+    const element = await sectionPage.default({ params: Promise.resolve({ section: "exchange" }) });
+    const { container } = render((await expandServer(element)) as ReactElement);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(page.sections.exchange.title);
+    expect([...container.querySelectorAll("article")].map((article) => article.id)).toEqual([
+      "exchange-overview",
+      "exchange-settings",
+      "exchange-restrictions",
+    ]);
+    expect(container.textContent).not.toMatch(/\{\w+|<\/?b>/);
+    const settings = container.querySelector("#exchange-settings")?.textContent ?? "";
+    for (const limit of [
+      MAX_CARD_EXCHANGE_RULES,
+      MAX_CARD_EXCHANGE_QUANTITY,
+      MAX_CARD_EXCHANGE_ITEMS,
+      MAX_CARD_EXCHANGE_OUTPUTS,
+    ]) {
+      expect(settings).toContain(String(limit));
+    }
+    expect(container.querySelector('a[rel="prev"]')).toHaveAttribute("href", "/guide/features/collection");
+    expect(container.querySelector('a[rel="next"]')).toHaveAttribute("href", "/guide/features/trade");
+  });
+
+  it("leaves the section out of the overview, the static paths and its URL when not visible", async () => {
+    const { keys, indexPage, sectionPage } = await loadWithExchangeVisible(false);
+
+    expect(keys).not.toContain("exchange");
+    expect(sectionPage.generateStaticParams()).not.toContainEqual({ section: "exchange" });
+    const { container } = render((await expandServer(await indexPage.default())) as ReactElement);
+    expect(container.querySelector('a[href^="/guide/features/exchange"]')).toBeNull();
+    const params = Promise.resolve({ section: "exchange" });
+    expect(await sectionPage.generateMetadata({ params })).toEqual({});
+    await expect(sectionPage.default({ params })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });
