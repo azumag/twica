@@ -106,6 +106,13 @@ describe("MyTrades auction tab (#1791)", () => {
     expect(url.searchParams.get("role")).toBe("selling");
   });
 
+  it("selling: shows how many copies a multi-copy auction lists", async () => {
+    auctions.selling = [makeAuction({ isOwnAuction: true, myBid: undefined, offeredQuantity: 6 })];
+    await openAuctionTab();
+    const row = (await screen.findByText("Auction Dragon")).closest("li")!;
+    expect(within(row).getByText(trJa("quantityBadge", { count: 6 }))).toBeInTheDocument();
+  });
+
   it("bidding: shows the own bid with its state and links to the bid card's channel", async () => {
     auctions.bidding = [
       makeAuction({ id: "a-active", myBid: makeBid({ bidStreamerId: "s-9" }) }),

@@ -14,6 +14,10 @@
 #   「オークション適用済み環境での実態」を参照値として残す（#954 が production / preview
 #   双方の実測を行ったのと同じ理由。昇格後の本番に近い状態が見える）。
 #
+#   複数枚出品（20261211000000、tasks/plans/trade-multi-copy-listing.md §2.7）の追加分:
+#   open な通常出品・オークションについて、追加コピーの所有者不一致・コピー行なし・
+#   出品枚数と追加コピー件数の不一致も数える（出力は同じく件数のみ）。
+#
 # 安全設計（db-readonly-check-trade-quantity.yml と同じ構え）:
 #   - トリガは workflow_dispatch のみ。push / schedule / pull_request では動かない。
 #   - **対象 Environment を preview に固定**する。読み取り専用の観測は preview だけを対象とし、
@@ -112,6 +116,11 @@ jobs:
       # この SQL は production 用 (db-readonly-check-trade-offer-ownership-production.yml) と
       # **同一**に保つ。片方だけ直すと、環境ごとの実測根拠が乖離するため、一致は契約テスト
       # （tests/unit/db-readonly-check-trade-offer-ownership-workflow.test.ts）が固定する。
+      # 20261211000000（出品側の複数枚指定）以降は、追加コピー（trade_offer_extra_copies /
+      # trade_auction_extra_copies）についても同じ観測をし、出品枚数と追加コピーの件数が
+      # 合わない行（不変条件 offered_quantity = 1 + 子行の件数 の破れ）も数える。
+      # オークションは status = 'open' だけで絞る（拘束中かどうかは時刻に依存するため）。
+      # 正常なら追加した件数はすべて 0。
       - name: Count open offers no longer owned by the offerer (read-only)
         run: |
           psql -X -v ON_ERROR_STOP=1 -d "$DATABASE_URL" <<'SQL'
@@ -140,4 +149,51 @@ jobs:
           FROM public.trade_offers o
           WHERE o.status = 'open'
             AND NOT EXISTS (SELECT 1 FROM public.user_cards uc WHERE uc.id = o.offered_user_card_id);
+
+          \echo ==== 複数枚出品の対象テーブルの存在（20261211000000 の適用前は NULL になり、以降の集計は失敗する＝観測不能） ====
+          SELECT to_regclass('public.trade_offer_extra_copies') AS trade_offer_extra_copies_table,
+                 to_regclass('public.trade_auctions') AS trade_auctions_table,
+                 to_regclass('public.trade_auction_extra_copies') AS trade_auction_extra_copies_table;
+
+          \echo ==== 複数枚出品: open 出品の追加コピーのうち現在の所有者が出品者で無いもの ====
+          SELECT count(*) AS open_offer_extra_copies_owner_mismatch
+          FROM public.trade_offer_extra_copies e
+          JOIN public.trade_offers o ON o.id = e.offer_id
+          JOIN public.user_cards uc ON uc.id = e.user_card_id
+          WHERE o.status = 'open'
+            AND uc.user_id <> o.offerer_user_id;
+
+          \echo ==== 複数枚出品: open 出品の追加コピーのうちコピー行が存在しないもの ====
+          SELECT count(*) AS open_offer_extra_copies_missing_copy
+          FROM public.trade_offer_extra_copies e
+          JOIN public.trade_offers o ON o.id = e.offer_id
+          WHERE o.status = 'open'
+            AND NOT EXISTS (SELECT 1 FROM public.user_cards uc WHERE uc.id = e.user_card_id);
+
+          \echo ==== 複数枚出品: open 出品のうち出品枚数と追加コピーの件数が合わないもの ====
+          SELECT count(*) AS open_offers_quantity_inconsistent
+          FROM public.trade_offers o
+          WHERE o.status = 'open'
+            AND o.offered_quantity <> 1 + (SELECT count(*) FROM public.trade_offer_extra_copies e WHERE e.offer_id = o.id);
+
+          \echo ==== 複数枚出品: open オークションの追加コピーのうち現在の所有者が出品者で無いもの ====
+          SELECT count(*) AS open_auction_extra_copies_owner_mismatch
+          FROM public.trade_auction_extra_copies e
+          JOIN public.trade_auctions a ON a.id = e.auction_id
+          JOIN public.user_cards uc ON uc.id = e.user_card_id
+          WHERE a.status = 'open'
+            AND uc.user_id <> a.seller_user_id;
+
+          \echo ==== 複数枚出品: open オークションの追加コピーのうちコピー行が存在しないもの ====
+          SELECT count(*) AS open_auction_extra_copies_missing_copy
+          FROM public.trade_auction_extra_copies e
+          JOIN public.trade_auctions a ON a.id = e.auction_id
+          WHERE a.status = 'open'
+            AND NOT EXISTS (SELECT 1 FROM public.user_cards uc WHERE uc.id = e.user_card_id);
+
+          \echo ==== 複数枚出品: open オークションのうち出品枚数と追加コピーの件数が合わないもの ====
+          SELECT count(*) AS open_auctions_quantity_inconsistent
+          FROM public.trade_auctions a
+          WHERE a.status = 'open'
+            AND a.offered_quantity <> 1 + (SELECT count(*) FROM public.trade_auction_extra_copies e WHERE e.auction_id = a.id);
           SQL

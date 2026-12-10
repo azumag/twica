@@ -72,9 +72,14 @@ export default function TradeAcceptModal({
     setErrorText(null);
     const result = await postTradeJson<{ success: true }>(
       `/api/trades/${offer.id}/accept`,
-      // The quantity shown in this dialog: the server transfers only if it
-      // still equals the offer's wanted_quantity (#1789 compare-and-set).
-      { requestId, wantedQuantity: offer.wantedQuantity },
+      // The quantities shown in this dialog: the server transfers only if they
+      // still equal the offer's wanted_quantity / offered_quantity (#1789
+      // compare-and-set).
+      {
+        requestId,
+        wantedQuantity: offer.wantedQuantity,
+        offeredQuantity: offer.offeredQuantity,
+      },
     );
     if (result.ok) {
       onCompleted();
@@ -109,7 +114,7 @@ export default function TradeAcceptModal({
           </h2>
           <p className="mb-2 text-center text-sm text-gray-300">{t("confirmModalReceivedLabel")}</p>
           <div className="flex justify-center">
-            <TradeCardSummary card={receive} size="lg" />
+            <TradeCardSummary card={receive} quantity={offer.offeredQuantity} size="lg" />
           </div>
           <p className="mt-4 text-center text-xs text-gray-400">{t("collectionDelayNotice")}</p>
           <div className="mt-5 flex justify-center">
@@ -144,12 +149,19 @@ export default function TradeAcceptModal({
               ⇄
             </span>
             <div className="min-w-0 flex-1">
-              <TradeCardSummary card={receive} label={t("confirmModalReceiveLabel")} />
+              <TradeCardSummary
+                card={receive}
+                quantity={offer.offeredQuantity}
+                label={t("confirmModalReceiveLabel")}
+              />
             </div>
           </div>
           <p id={warningId} className="mt-4 rounded-lg border border-yellow-600/60 bg-yellow-900/30 p-3 text-sm text-yellow-100">
             {/* Singular / plural wording lives in the message as an ICU plural. */}
-            {t("confirmModalWarning", { count: offer.wantedQuantity })}
+            {t("confirmModalWarning", {
+              count: offer.wantedQuantity,
+              receiveCount: offer.offeredQuantity,
+            })}
           </p>
           {errorText && (
             <p role="alert" className="mt-3 rounded-lg bg-red-900/40 p-3 text-sm text-red-200">

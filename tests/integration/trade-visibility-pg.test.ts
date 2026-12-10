@@ -724,7 +724,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       const { createTradeOffer } = await import("@/lib/trade");
       await expect(createTradeOffer({
         twitchUserId: TW.V,
-        offeredUserCardId: UC.V_PRIV_B,
+        offered: { kind: "copy", userCardId: UC.V_PRIV_B },
         wantedCardId: C.PRIV_A,
         requestId: req(1),
       })).resolves.toEqual({ kind: "error", code: "TRADE_WANTED_CARD_UNAVAILABLE" });
@@ -732,14 +732,14 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       // 行自体が出ない（未所持カードはトレード不可）。
       await expect(createTradeOffer({
         twitchUserId: TW.V,
-        offeredUserCardId: UC.V_PRIV_B,
+        offered: { kind: "copy", userCardId: UC.V_PRIV_B },
         wantedCardId: C.MASTER_OFF_B,
         requestId: req(2),
       })).resolves.toEqual({ kind: "error", code: "TRADE_WANTED_CARD_UNAVAILABLE" });
       // inactive wanted card
       await expect(createTradeOffer({
         twitchUserId: TW.V,
-        offeredUserCardId: UC.V_PUB_B,
+        offered: { kind: "copy", userCardId: UC.V_PUB_B },
         wantedCardId: C.PUB_INACTIVE,
         requestId: req(3),
       })).resolves.toEqual({ kind: "error", code: "TRADE_WANTED_CARD_UNAVAILABLE" });
@@ -749,28 +749,28 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       const { createTradeOffer } = await import("@/lib/trade");
       await expect(createTradeOffer({
         twitchUserId: "trade-vis-unknown",
-        offeredUserCardId: UC.V_PUB_B,
+        offered: { kind: "copy", userCardId: UC.V_PUB_B },
         wantedCardId: C.PUB_A,
         requestId: req(10),
       })).resolves.toEqual({ kind: "error", code: "TRADE_CARD_NOT_OWNED" });
       // V's copy offered by O.
       await expect(createTradeOffer({
         twitchUserId: TW.O,
-        offeredUserCardId: UC.V_PUB_B,
+        offered: { kind: "copy", userCardId: UC.V_PUB_B },
         wantedCardId: C.PUB_A,
         requestId: req(11),
       })).resolves.toEqual({ kind: "error", code: "TRADE_CARD_NOT_OWNED" });
       // Same card on both sides is rejected before the wanted-card checks.
       await expect(createTradeOffer({
         twitchUserId: TW.O,
-        offeredUserCardId: UC.O_PUB_A2,
+        offered: { kind: "copy", userCardId: UC.O_PUB_A2 },
         wantedCardId: C.PUB_A,
         requestId: req(12),
       })).resolves.toEqual({ kind: "error", code: "TRADE_SAME_CARD" });
       // O_PUB_A2 is already the offered copy of PUB_WANT_INACTIVE.
       await expect(createTradeOffer({
         twitchUserId: TW.O,
-        offeredUserCardId: UC.O_PUB_A2,
+        offered: { kind: "copy", userCardId: UC.O_PUB_A2 },
         wantedCardId: C.PUB_B,
         requestId: req(13),
       })).resolves.toEqual({ kind: "error", code: "TRADE_CARD_ALREADY_LISTED" });
@@ -782,7 +782,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       try {
         await expect(createTradeOffer({
           twitchUserId: TW.O,
-          offeredUserCardId: spare,
+          offered: { kind: "copy", userCardId: spare },
           wantedCardId: C.PUB_A,
           requestId: req(14),
         })).resolves.toEqual({ kind: "error", code: "TRADE_OFFER_LIMIT" });
@@ -795,7 +795,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       const { cancelTradeOffer, createTradeOffer } = await import("@/lib/trade");
       const created = await createTradeOffer({
         twitchUserId: TW.V,
-        offeredUserCardId: UC.V_PRIV_B,
+        offered: { kind: "copy", userCardId: UC.V_PRIV_B },
         wantedCardId: C.PRIV_C,
         requestId: req(20),
       });
@@ -819,7 +819,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       const { createTradeOffer } = await import("@/lib/trade");
       await expect(createTradeOffer({
         twitchUserId: TW.O,
-        offeredUserCardId: UC.O_PUB_INACTIVE,
+        offered: { kind: "copy", userCardId: UC.O_PUB_INACTIVE },
         wantedCardId: C.PUB_B,
         requestId: req(4),
       })).resolves.toEqual({ kind: "error", code: "TRADE_OFFERED_CARD_INACTIVE" });
@@ -829,7 +829,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       const { createTradeOffer } = await import("@/lib/trade");
       const owned = await createTradeOffer({
         twitchUserId: TW.V,
-        offeredUserCardId: UC.V_PRIV_B,
+        offered: { kind: "copy", userCardId: UC.V_PRIV_B },
         wantedCardId: C.PRIV_C,
         requestId: req(5),
       });
@@ -837,7 +837,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
 
       const pub = await createTradeOffer({
         twitchUserId: TW.V,
-        offeredUserCardId: UC.V_NOCROSS_A,
+        offered: { kind: "copy", userCardId: UC.V_NOCROSS_A },
         wantedCardId: C.PUB_B,
         requestId: req(6),
       });
@@ -851,7 +851,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       try {
         const replay = await createTradeOffer({
           twitchUserId: TW.V,
-          offeredUserCardId: UC.V_PRIV_B,
+          offered: { kind: "copy", userCardId: UC.V_PRIV_B },
           wantedCardId: C.PRIV_C,
           requestId: req(5),
         });
@@ -1274,7 +1274,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       ) => {
         const result = await createTradeOffer({
           twitchUserId,
-          offeredUserCardId,
+          offered: { kind: "copy", userCardId: offeredUserCardId },
           wantedCardId,
           wantedQuantity,
           requestId,
@@ -1447,7 +1447,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       for (const [i, ucid] of extraA.entries()) {
         const result = await createTradeOffer({
           twitchUserId: TW.QO,
-          offeredUserCardId: ucid,
+          offered: { kind: "copy", userCardId: ucid },
           wantedCardId: QC.B,
           wantedQuantity: 3,
           requestId: req(41 + i),
@@ -1547,7 +1547,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       const { createTradeOffer, cancelTradeOffer, listWantableCards } = await import("@/lib/trade");
       const created = await createTradeOffer({
         twitchUserId: TW.WO,
-        offeredUserCardId: WUC.O_GIVE1,
+        offered: { kind: "copy", userCardId: WUC.O_GIVE1 },
         wantedCardId: WC.RARE,
         requestId: req(1),
       });
@@ -1555,7 +1555,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       offerIds.rare = created.offer.id;
       const coin = await createTradeOffer({
         twitchUserId: TW.WO,
-        offeredUserCardId: WUC.O_GIVE2,
+        offered: { kind: "copy", userCardId: WUC.O_GIVE2 },
         wantedCardId: WC.COIN,
         requestId: req(2),
       });
@@ -1567,14 +1567,14 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       // Wanting RARE is refused (the server check is authoritative)...
       await expect(createTradeOffer({
         twitchUserId: TW.WO,
-        offeredUserCardId: WUC.O_GIVE3,
+        offered: { kind: "copy", userCardId: WUC.O_GIVE3 },
         wantedCardId: WC.RARE,
         requestId: req(3),
       })).resolves.toEqual({ kind: "error", code: "TRADE_WANTED_CARD_NOT_WANTABLE" });
       // ...but an earlier create of the same request still replays.
       await expect(createTradeOffer({
         twitchUserId: TW.WO,
-        offeredUserCardId: WUC.O_GIVE1,
+        offered: { kind: "copy", userCardId: WUC.O_GIVE1 },
         wantedCardId: WC.RARE,
         requestId: req(1),
       })).resolves.toMatchObject({ kind: "ok", idempotentReplay: true, offer: { id: offerIds.rare } });
@@ -1582,7 +1582,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       // Giving a RARE copy is not restricted.
       const give = await createTradeOffer({
         twitchUserId: TW.WV,
-        offeredUserCardId: WUC.V_RARE2,
+        offered: { kind: "copy", userCardId: WUC.V_RARE2 },
         wantedCardId: WC.GIVE,
         requestId: req(4),
       });
@@ -1747,7 +1747,7 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
         expect(mine.offers.find((offer) => offer.id === offerIds.coin)?.tradeable).toBe(true);
         await expect(createTradeOffer({
           twitchUserId: TW.WO,
-          offeredUserCardId: WUC.O_GIVE3,
+          offered: { kind: "copy", userCardId: WUC.O_GIVE3 },
           wantedCardId: WC.COIN,
           wantedQuantity: 2,
           requestId: req(31),

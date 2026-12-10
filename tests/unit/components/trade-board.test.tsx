@@ -24,6 +24,7 @@ function makeOffer(overrides: Partial<TradeOfferDto> = {}): TradeOfferDto {
     offeredStreamerId: "s-1",
     wantedCardId: "card-wanted",
     wantedStreamerId: "s-1",
+    offeredQuantity: 1,
     wantedQuantity: 1,
     offeredCard: { name: "Offered Dragon", rarity: "epic", imageUrl: null, collectionNumber: null },
     wantedCard: { name: "Wanted Slime", rarity: "common", imageUrl: null, collectionNumber: null },
@@ -682,6 +683,22 @@ describe("TradeOfferRow wanted quantity (#1789)", () => {
   });
 });
 
+describe("TradeOfferRow offered quantity (multi-copy listing)", () => {
+  it("shows the ×N badge on the card the acceptor receives, not on the one they give", () => {
+    renderRow(makeOffer({ offeredQuantity: 5, canAccept: "yes" }));
+    const receive = screen.getByText(ja.receiveLabel).parentElement!;
+    expect(receive).toHaveTextContent("Offered Dragon");
+    expect(receive).toHaveTextContent(withCount(ja.quantityBadge, 5));
+    expect(screen.getByText(ja.giveLabel).parentElement).not.toHaveTextContent("×");
+  });
+
+  it("shows the ×N badge on the give side of my own offer", () => {
+    renderRow(makeOffer({ isOwnOffer: true, canAccept: undefined, offeredQuantity: 5 }));
+    expect(screen.getByText(ja.myTradesGive).parentElement).toHaveTextContent(withCount(ja.quantityBadge, 5));
+    expect(screen.getByText(ja.myTradesWant).parentElement).not.toHaveTextContent("×");
+  });
+});
+
 describe("TradeBoard wanted quantity (#1789)", () => {
   beforeEach(() => {
     clearTradeListCache();
@@ -714,7 +731,7 @@ describe("TradeBoard wanted quantity (#1789)", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: ja.acceptButton }));
     const dialog = screen.getByRole("dialog", { name: ja.confirmModalTitle });
-    expect(within(dialog).getByText(trJa("confirmModalWarning", { count: 3 }))).toBeInTheDocument();
+    expect(within(dialog).getByText(trJa("confirmModalWarning", { count: 3, receiveCount: 1 }))).toBeInTheDocument();
     expect(within(dialog).getByText(withCount(ja.quantityBadge, 3))).toBeInTheDocument();
   });
 

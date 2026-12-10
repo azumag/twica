@@ -807,7 +807,7 @@
     "confirmModalTitle": "この取引を成立させますか？",
     "confirmModalGiveLabel": "渡す",
     "confirmModalReceiveLabel": "もらう",
-    "confirmModalWarning": "渡すカードはあなたの最も古い{count}枚が選ばれます。取引は取り消せません。",
+    "confirmModalWarning": "渡すカードはあなたの最も古い{count}枚が選ばれます。{receiveCount, plural, =1 {} other {受け取るカードは#枚です。}}取引は取り消せません。",
     "confirmModalCancelButton": "キャンセル",
     "confirmModalSubmitButton": "交換する",
     "confirmModalSubmitting": "交換中...",
@@ -843,7 +843,8 @@
     "errorTradeBidCardUnavailable": "このカードは入札に使えません",
     "errorTradeBidCardNotWantable": "このカードは配信者の設定によりトレードの対価に使えません",
     "errorTradeBidCardNotAllowedForOffered": "このカードは配信者の設定により、この出品カードへの入札に使えません",
-    "errorTradeNotEnoughCards": "入札に使える手持ちが足りません（出品中・入札中のカードは使えません）",
+    "errorTradeNotEnoughCards": "使える手持ちが足りません（出品中・入札中のカードは使えません）",
+    "errorTradeAuctionQuantityMismatch": "表示が古くなっています。再読み込みしてください",
     "errorUnauthorized": "ログインが必要です。ページを再読み込みしてログインし直してください",
     "errorRateLimited": "操作が多すぎます。しばらくしてから再試行してください",
     "errorGeneric": "エラーが発生しました。時間をおいて再試行してください",
@@ -858,6 +859,11 @@
     "createStep1ListedBadge": "出品中",
     "quantityBadge": "×{count}",
     "createStep1ListedCount": "出品中 {count}枚",
+    "createStep1QuantityLabel": "渡す枚数",
+    "createStep1QuantityDecrease": "渡す枚数を1枚減らす",
+    "createStep1QuantityIncrease": "渡す枚数を1枚増やす",
+    "createStep1QuantityMax": "最大",
+    "createStep1QuantityHint": "{max}枚まで",
     "createStep1Empty": "このチャネルの交換に出せるカードを持っていません",
     "createStep2Title": "2. 欲しいカードを選ぶ",
     "createStep2QuantityLabel": "欲しい枚数",
@@ -870,8 +876,7 @@
     "createStep2UnrevealedNotice": "この配信者は未所持カードを公開していないため、あなたが持っているカードのみ指定できます",
     "createStep2NumberOnlyNotice": "このコレクションでは未所持カードの名前が公開されていないため、表示番号（#N）で選びます",
     "createConfirmTitle": "3. 確認",
-    "createConfirmSummary": "渡す {offeredCard} ⇄ 欲しい {wantedCard} で出品します",
-    "createConfirmSummaryMultiple": "渡す {offeredCard} ⇄ 欲しい {wantedCard} ×{count} で出品します",
+    "createConfirmSummary": "渡す {offeredCard}{offeredCount, plural, =1 {} other { ×#}} ⇄ 欲しい {wantedCard}{wantedCount, plural, =1 {} other { ×#}} で出品します",
     "createConfirmPending": "渡すカードと欲しいカードを選んでください",
     "createSubmitButton": "出品する",
     "createSubmitting": "出品中...",
@@ -963,13 +968,13 @@
     "auctionSettleButton": "この入札で成立させる",
     "auctionSettleSubmitting": "成立中...",
     "auctionSettleConfirmTitle": "この入札で成立させますか？",
-    "auctionSettleConfirmWarning": "出品カードとこの入札のカードを交換します。ほかの入札は解放されます。取引は取り消せません。",
+    "auctionSettleConfirmWarning": "出品カード{count, plural, =1 {} other { ×#}}とこの入札のカードを交換します。ほかの入札は解放されます。取引は取り消せません。",
     "auctionSettleConfirmButton": "成立させる",
     "auctionSettleSuccess": "オークションが成立しました",
     "auctionCancelButton": "オークションを取り消す",
     "auctionCancelSubmitting": "取り消し中...",
     "auctionCancelConfirmTitle": "このオークションを取り消しますか？",
-    "auctionCancelConfirmWarning": "出品カードは手元に戻り、このオークションは一覧から消えます。",
+    "auctionCancelConfirmWarning": "出品カード{count, plural, =1 {} other { ×#}}は手元に戻り、このオークションは一覧から消えます。",
     "auctionCancelConfirmButton": "取り消す",
     "auctionCancelSuccess": "オークションを取り消しました",
     "auctionCancelHasBidsHelp": "入札があるため取り消せません。締切後に入札を選んで成立させてください。",
@@ -1012,7 +1017,7 @@
     "createAuctionDuration3d": "3日",
     "createAuctionDuration7d": "7日",
     "createAuctionRulesNotice": "期限後72時間以内に入札を1件選んで成立させます。入札が1件でもあると取り消せません。入札が無いまま期限が来ると流札になり、カードは手元に戻ります。",
-    "createAuctionConfirmSummary": "{offeredCard} を期限 {duration} のオークションに出品します",
+    "createAuctionConfirmSummary": "{offeredCard}{count, plural, =1 {} other { ×#}} を期限 {duration} のオークションに出品します",
     "createAuctionConfirmPending": "出品するカードと期限を選んでください",
     "createAuctionSubmitButton": "オークションに出品する",
     "myTradesTabAuction": "オークション",
@@ -2095,8 +2100,8 @@
           "description": "「2. 出品するカードのコレクション」で渡すカードのコレクションを、「3. 求めるカードのコレクション」でもらうカードのコレクションを選びます。同じコレクションを選ぶと「チャネル内」、別のコレクションを選ぶと「クロスチャネル」の出品になります。"
         },
         "cards": {
-          "title": "カードと欲しい枚数を選ぶ",
-          "description": "「1. 渡すカードを選ぶ」で渡すカードを、「2. 欲しいカードを選ぶ」でもらうカードを選び、「欲しい枚数」を1〜{max}枚から選びます。"
+          "title": "カードと枚数を選ぶ",
+          "description": "「1. 渡すカードを選ぶ」で渡すカードと「渡す枚数」（1〜{maxOffered}枚）を、「2. 欲しいカードを選ぶ」でもらうカードを選び、「欲しい枚数」を1〜{max}枚から選びます。"
         },
         "confirm": {
           "title": "確認して出品する",
@@ -2106,7 +2111,7 @@
       "cancel": "成立する前なら、「マイトレード」の「出品中」から「キャンセル」できます。カードは手元に残ります。",
       "rules": {
         "summary": "くわしいルール",
-        "limit": "出品は、通常出品とオークションの合計で同時に最大{max}件までです。成立やキャンセルのほか、オークションがだれとも交換されずに終了したときも枠が空きます。",
+        "limit": "出品は、通常出品とオークションの合計で同時に最大{max}件までです。成立やキャンセルのほか、オークションがだれとも交換されずに終了したときも枠が空きます。出品の上限は件数で数えます（何枚まとめて出品しても1件）。",
         "locked": "出品中のカードは、ほかの出品や入札に使えません。出品が終わるか取り消すと、また使えます。「応じられなくなった出品」も、キャンセルするまでカードは使えません。",
         "crossTitle": "ほかのチャネルのカードと交換するとき",
         "inChannelCaption": "同じコレクションを選んだとき（そのチャネルのカードどうし）",
@@ -2129,7 +2134,7 @@
           "pixie": "ピクシー"
         },
         "bidding": {
-          "title": "ドラゴン1枚を、期間「{duration}」で出品",
+          "title": "ドラゴン{offered}枚を、期間「{duration}」で出品",
           "bidsLabel": "集まった入札"
         },
         "deadline": "締切",
@@ -2137,7 +2142,7 @@
           "title": "出品者が「{bid}」の入札を選ぶ"
         },
         "maxHours": "締切から{hours}時間以内",
-        "completed": "ドラゴン1枚と「{bid}」を交換します。選ばれなかった入札のカードは、また使えるようになります。",
+        "completed": "ドラゴン{offered}枚と「{bid}」を交換します。選ばれなかった入札のカードは、また使えるようになります。",
         "expired": "{hours}時間以内に選ばない、または入札が0件のときは、だれとも交換されずに終了します。",
         "caption": "締切まで入札が集まります。締切後、出品者が入札を1つ選ぶと交換されます。"
       },
@@ -2145,7 +2150,7 @@
         "title": "出品する人の手順",
         "create": {
           "title": "オークションに出品する",
-          "description": "「出品する」から「1. 出品の形式」で「オークション」を選び、「2. 出品するカードのコレクション」を選んでから、「1. 出品するカードを選ぶ」でカードを1枚、「2. 期限を選ぶ」で期限（{durations}）を選びます。"
+          "description": "「出品する」から「1. 出品の形式」で「オークション」を選び、「2. 出品するカードのコレクション」を選んでから、「1. 出品するカードを選ぶ」でカードと枚数（1〜{maxOffered}枚）、「2. 期限を選ぶ」で期限（{durations}）を選びます。"
         },
         "wait": {
           "title": "締切まで待つ",
@@ -2225,7 +2230,7 @@
       },
       "alreadyListed": {
         "question": "「このカードは既に出品中か入札中です」と表示された",
-        "reason": "同じ1枚のカードを、出品・オークション・入札に重ねて使うことはできません。",
+        "reason": "同じ1枚のカードを、出品・オークション・入札に重ねて使うことはできません。まとめて出品した場合は、出品した枚数のカードがすべて使えなくなります。",
         "action": "出品フォームは、同じカードを複数持っていれば空いているコピーを自動で使い、空きがないカードは選べません。ほかの出品や入札に先に使われた場合は、「マイトレード」を確認して、結果が出るのを待つか、「応じられなくなった出品」ならキャンセルします。"
       },
       "wantNotSelectable": {

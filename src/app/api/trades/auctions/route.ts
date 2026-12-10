@@ -13,6 +13,7 @@ import {
 import {
   authorizeTradeWrite,
   limitTradeRead,
+  parseTradeOfferedSelection,
   parseTradePage,
   readTradeJsonBody,
   tradeAuctionErrorResponse,
@@ -72,7 +73,10 @@ function isDurationHours(value: unknown): value is TradeAuctionDurationHours {
 }
 
 /**
- * POST /api/trades/auctions  { offeredUserCardId, durationHours: 24|72|168, requestId }
+ * POST /api/trades/auctions
+ *   { offeredCardId, offeredQuantity?: 1..200, durationHours: 24|72|168, requestId }
+ * The legacy `offeredUserCardId` (one copy) is still accepted instead of
+ * offeredCardId for browser bundles that predate multi-copy listing.
  *
  * `requestId` is required (idempotent replay of a retried create, same as
  * POST /api/trades). The RPC repeats every check under row locks.
@@ -85,16 +89,14 @@ export async function POST(request: NextRequest) {
     const parsed = await readTradeJsonBody(request);
     if (!parsed.ok) return parsed.response;
     const { body } = parsed;
-    // #2061: normalize client UUIDs (copy id / idempotency key) at the
+    // #2061: normalize client UUIDs (card / copy id, idempotency key) at the
     // boundary; the service and DB use the lowercase form.
-    const offeredUserCardId = normalizeCanonicalUuid(
-      typeof body.offeredUserCardId === "string" ? body.offeredUserCardId : "",
-    );
+    const offered = parseTradeOfferedSelection(body);
     const requestId = normalizeCanonicalUuid(
       typeof body.requestId === "string" ? body.requestId : "",
     );
     if (
-      !offeredUserCardId
+      !offered
       || !requestId
       || !isDurationHours(body.durationHours)
     ) {
@@ -103,7 +105,7 @@ export async function POST(request: NextRequest) {
 
     const result = await createTradeAuction({
       twitchUserId: auth.session.twitchUserId,
-      offeredUserCardId,
+      offered,
       durationHours: body.durationHours,
       requestId,
     });
@@ -114,6 +116,7 @@ export async function POST(request: NextRequest) {
       auctionId: result.auction.id,
       sellerTwitchUserId: auth.session.twitchUserId,
       durationHours: body.durationHours,
+      offeredQuantity: result.auction.offeredQuantity,
       idempotentReplay: result.idempotentReplay,
     });
     return NextResponse.json({ auction: result.auction, idempotentReplay: result.idempotentReplay });

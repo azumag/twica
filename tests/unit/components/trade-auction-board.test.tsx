@@ -68,6 +68,25 @@ describe("TradeAuctionBoard (#1791 board auction tab)", () => {
     );
   });
 
+  it("shows how many copies a multi-copy auction lists, and no badge for a single copy", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, {
+      auctions: [
+        makeAuction({ offeredQuantity: 4 }),
+        makeAuction({
+          id: "a-single",
+          offeredCard: { name: "Other Card", rarity: "rare", imageUrl: null, collectionNumber: null },
+          myBid: undefined,
+        }),
+      ],
+      hasMore: false,
+    }));
+    renderBoard();
+    const multi = (await screen.findByText("Auction Dragon")).closest("li")!;
+    expect(within(multi).getByText(trJa("quantityBadge", { count: 4 }))).toBeInTheDocument();
+    const single = screen.getByText("Other Card").closest("li")!;
+    expect(within(single).queryByText(/×/)).toBeNull();
+  });
+
   it("shows 'awaiting selection' instead of a countdown once the deadline passed", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, {
       auctions: [makeAuction({ phase: "selecting", bidCount: 1, endsAt: new Date(NOW - 1000).toISOString() })],

@@ -129,6 +129,7 @@ export default function MyTradeAuctions() {
                 <div className="min-w-0 flex-1">
                   <TradeCardSummary
                     card={auction.offeredCard}
+                    quantity={auction.offeredQuantity}
                     deleted={auction.offeredCardId === null}
                     label={t(role === "selling" ? "myTradesGive" : "auctionOfferedCardLabel")}
                     streamer={auction.offeredStreamer}

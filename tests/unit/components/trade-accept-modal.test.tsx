@@ -16,6 +16,7 @@ function makeOffer(overrides: Partial<TradeOfferDto> = {}): TradeOfferDto {
     offeredStreamerId: "s-1",
     wantedCardId: "card-wanted",
     wantedStreamerId: "s-1",
+    offeredQuantity: 1,
     wantedQuantity: 1,
     offeredCard: { name: "Offered Dragon", rarity: "epic", imageUrl: null, collectionNumber: null },
     wantedCard: { name: "Wanted Slime", rarity: "common", imageUrl: null, collectionNumber: null },
@@ -70,8 +71,8 @@ describe("TradeAcceptModal (#726 §6.4)", () => {
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(screen.getByText("Wanted Slime")).toBeInTheDocument();
     expect(screen.getByText("Offered Dragon")).toBeInTheDocument();
-    expect(screen.getByText(trJa("confirmModalWarning", { count: 1 }))).toBeInTheDocument();
-    expect(dialog).toHaveAccessibleDescription(trJa("confirmModalWarning", { count: 1 }));
+    expect(screen.getByText(trJa("confirmModalWarning", { count: 1, receiveCount: 1 }))).toBeInTheDocument();
+    expect(dialog).toHaveAccessibleDescription(trJa("confirmModalWarning", { count: 1, receiveCount: 1 }));
     expect(screen.getByText(ja.confirmModalGiveLabel)).toBeInTheDocument();
     expect(screen.getByText(ja.confirmModalReceiveLabel)).toBeInTheDocument();
   });
@@ -165,6 +166,7 @@ describe("TradeAcceptModal (#726 §6.4)", () => {
         body: JSON.stringify({
           requestId: "11111111-1111-4111-8111-111111111111",
           wantedQuantity: 1,
+          offeredQuantity: 1,
         }),
       }),
     );
@@ -230,21 +232,21 @@ describe("TradeAcceptModal wanted quantity (#1789)", () => {
 
   it("announces the number of copies in the warning, the description and a badge on the give side", () => {
     renderModal({ offer: makeOffer({ wantedQuantity: 3 }) });
-    const warning = trJa("confirmModalWarning", { count: 3 });
+    const warning = trJa("confirmModalWarning", { count: 3, receiveCount: 1 });
     const dialog = screen.getByRole("dialog", { name: ja.confirmModalTitle });
     expect(screen.getByText(warning)).toBeInTheDocument();
     expect(dialog).toHaveAccessibleDescription(warning);
-    expect(screen.queryByText(trJa("confirmModalWarning", { count: 1 }))).toBeNull();
+    expect(screen.queryByText(trJa("confirmModalWarning", { count: 1, receiveCount: 1 }))).toBeNull();
     const give = screen.getByText(ja.confirmModalGiveLabel).parentElement!;
     expect(give).toHaveTextContent("Wanted Slime");
     expect(give).toHaveTextContent(ja.quantityBadge.replace("{count}", "3"));
-    // The received card is always a single copy.
+    // A single offered copy gets no badge on the receive side.
     expect(screen.getByText(ja.confirmModalReceiveLabel).parentElement).not.toHaveTextContent("×");
   });
 
   it("keeps the single-copy warning and no badge for a 1:1 offer", () => {
     renderModal({ offer: makeOffer({ wantedQuantity: 1 }) });
-    expect(screen.getByText(trJa("confirmModalWarning", { count: 1 }))).toBeInTheDocument();
+    expect(screen.getByText(trJa("confirmModalWarning", { count: 1, receiveCount: 1 }))).toBeInTheDocument();
     expect(screen.getByText(ja.confirmModalGiveLabel).parentElement).not.toHaveTextContent("×");
   });
 
@@ -260,6 +262,33 @@ describe("TradeAcceptModal wanted quantity (#1789)", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       requestId: "11111111-1111-4111-8111-111111111111",
       wantedQuantity: 3,
+      offeredQuantity: 1,
     });
+  });
+});
+
+describe("TradeAcceptModal offered quantity (multi-copy listing)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows how many copies are received, posts that number and repeats it on success", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { success: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderModal({ offer: makeOffer({ offeredQuantity: 4 }) });
+
+    const badge = ja.quantityBadge.replace("{count}", "4");
+    expect(screen.getByText(ja.confirmModalReceiveLabel).parentElement).toHaveTextContent(badge);
+    expect(screen.getByText(ja.confirmModalGiveLabel).parentElement).not.toHaveTextContent("×");
+    expect(screen.getByText(trJa("confirmModalWarning", { count: 1, receiveCount: 4 }))).toHaveTextContent(
+      "受け取るカードは4枚です。",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: ja.confirmModalSubmitButton }));
+    await screen.findByRole("heading", { name: ja.confirmModalSuccess });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ offeredQuantity: 4 });
+    expect(screen.getByText(badge)).toBeInTheDocument();
   });
 });

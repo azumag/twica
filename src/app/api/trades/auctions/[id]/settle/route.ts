@@ -4,6 +4,7 @@ import { logger } from "@/lib/logger.server";
 import { settleTradeAuction } from "@/lib/trade-auction";
 import {
   authorizeTradeWrite,
+  parseTradeOfferedQuantity,
   readTradeJsonBody,
   tradeAuctionErrorResponse,
   tradeErrorResponse,
@@ -12,7 +13,10 @@ import {
 import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
 /**
- * POST /api/trades/auctions/[id]/settle  { bidId, requestId }
+ * POST /api/trades/auctions/[id]/settle  { bidId, requestId, offeredQuantity?: 1..200 }
+ *
+ * `offeredQuantity` is the number of copies the seller was shown as giving away
+ * (default 1); the RPC refuses to settle if the auction lists a different number.
  *
  * The seller picks the winning bid after the deadline and within the 72-hour
  * selection window. Ownership moves in one transaction; a retried POST with
@@ -44,7 +48,8 @@ export async function POST(
     const requestId = normalizeCanonicalUuid(
       typeof parsed.body.requestId === "string" ? parsed.body.requestId : "",
     );
-    if (!bidId || !requestId) {
+    const offeredQuantity = parseTradeOfferedQuantity(parsed.body.offeredQuantity);
+    if (!bidId || !requestId || offeredQuantity === null) {
       return tradeErrorResponse("INVALID_REQUEST", 400);
     }
 
@@ -53,6 +58,7 @@ export async function POST(
       auctionId: id,
       bidId,
       requestId,
+      expectedOfferedQuantity: offeredQuantity,
     });
     if (result.kind === "error") return tradeAuctionErrorResponse(result.code);
 
@@ -60,7 +66,10 @@ export async function POST(
       auctionId: result.auctionId,
       bidId: result.bidId,
       sellerTwitchUserId: auth.session.twitchUserId,
-      // Copy ids that moved: the seller's listed copy and the bid copies.
+      // Copies that moved. The listed side can be up to 200 copies, so only
+      // its count and representative id are logged (one log line must stay
+      // small); the bid side is at most 10 ids.
+      offeredQuantity: result.offeredQuantity,
       givenUserCardId: result.givenUserCardId,
       receivedUserCardIds: result.receivedUserCardIds,
       quantity: result.quantity,
@@ -72,6 +81,8 @@ export async function POST(
       auctionId: result.auctionId,
       bidId: result.bidId,
       givenUserCardId: result.givenUserCardId,
+      givenUserCardIds: result.givenUserCardIds,
+      offeredQuantity: result.offeredQuantity,
       receivedUserCardIds: result.receivedUserCardIds,
       quantity: result.quantity,
       completedAt: result.completedAt,

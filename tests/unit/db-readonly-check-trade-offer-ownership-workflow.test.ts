@@ -11,6 +11,9 @@ function read(path: string) {
  * open な trade_offers のうち「出品コピーの現在の所有者が出品者ではない」行の件数を
  * production / preview 双方で数え、昇格前の後処理要否を判断する
  * （production 側は production の DB secret を使う）。
+ * 20261211000000（出品側の複数枚指定）で、追加コピーの所有者不一致・コピー行なし・
+ * 出品枚数の不整合の件数を通常出品とオークションの両方について追加した
+ * （tasks/plans/trade-multi-copy-listing.md §2.7）。
  *
  * 「書き込み経路が無い」「main 以外の ref から production へ到達しない」「実行する SQL が
  * preview 側と同一である」に加え、観測 SQL の **全statement・順序・個数** と guard step
@@ -84,6 +87,9 @@ describe('db-readonly-check-trade-offer-ownership workflow contract (Issue #1851
    *   - statement 0: 観測時刻と実効読み取り専用フラグ
    *   - statement 1: 対象2テーブル（public.trade_offers / public.user_cards）の存在確認
    *   - statement 2–4: 件数集計（open 総数 / 出品コピーの所有者不一致 / 出品コピー行なし）
+   *   - statement 5: 複数枚出品の対象3テーブルの存在確認
+   *   - statement 6–8: 通常出品の追加コピー（所有者不一致 / コピー行なし / 出品枚数の不整合）
+   *   - statement 9–11: オークションの同じ3件数
    * 参照テーブルと出力列（件数・観測時刻・実効読み取り専用・テーブル存在のみ）は
    * この配列に含まれる statement だけに現れるため、ユーザー識別子
    * （offerer_user_id / user_id の値）や行データを出す statement を追加・置換する変更は
@@ -95,6 +101,13 @@ describe('db-readonly-check-trade-offer-ownership workflow contract (Issue #1851
     "SELECT count(*) AS open_offers FROM public.trade_offers WHERE status = 'open'",
     "SELECT count(*) AS open_offers_owner_mismatch FROM public.trade_offers o JOIN public.user_cards uc ON uc.id = o.offered_user_card_id WHERE o.status = 'open' AND uc.user_id <> o.offerer_user_id",
     "SELECT count(*) AS open_offers_missing_copy FROM public.trade_offers o WHERE o.status = 'open' AND NOT EXISTS (SELECT 1 FROM public.user_cards uc WHERE uc.id = o.offered_user_card_id)",
+    "SELECT to_regclass('public.trade_offer_extra_copies') AS trade_offer_extra_copies_table, to_regclass('public.trade_auctions') AS trade_auctions_table, to_regclass('public.trade_auction_extra_copies') AS trade_auction_extra_copies_table",
+    "SELECT count(*) AS open_offer_extra_copies_owner_mismatch FROM public.trade_offer_extra_copies e JOIN public.trade_offers o ON o.id = e.offer_id JOIN public.user_cards uc ON uc.id = e.user_card_id WHERE o.status = 'open' AND uc.user_id <> o.offerer_user_id",
+    "SELECT count(*) AS open_offer_extra_copies_missing_copy FROM public.trade_offer_extra_copies e JOIN public.trade_offers o ON o.id = e.offer_id WHERE o.status = 'open' AND NOT EXISTS (SELECT 1 FROM public.user_cards uc WHERE uc.id = e.user_card_id)",
+    "SELECT count(*) AS open_offers_quantity_inconsistent FROM public.trade_offers o WHERE o.status = 'open' AND o.offered_quantity <> 1 + (SELECT count(*) FROM public.trade_offer_extra_copies e WHERE e.offer_id = o.id)",
+    "SELECT count(*) AS open_auction_extra_copies_owner_mismatch FROM public.trade_auction_extra_copies e JOIN public.trade_auctions a ON a.id = e.auction_id JOIN public.user_cards uc ON uc.id = e.user_card_id WHERE a.status = 'open' AND uc.user_id <> a.seller_user_id",
+    "SELECT count(*) AS open_auction_extra_copies_missing_copy FROM public.trade_auction_extra_copies e JOIN public.trade_auctions a ON a.id = e.auction_id WHERE a.status = 'open' AND NOT EXISTS (SELECT 1 FROM public.user_cards uc WHERE uc.id = e.user_card_id)",
+    "SELECT count(*) AS open_auctions_quantity_inconsistent FROM public.trade_auctions a WHERE a.status = 'open' AND a.offered_quantity <> 1 + (SELECT count(*) FROM public.trade_auction_extra_copies e WHERE e.auction_id = a.id)",
   ]
 
   /**
@@ -131,7 +144,7 @@ describe('db-readonly-check-trade-offer-ownership workflow contract (Issue #1851
     const violations: string[] = []
 
     // (1) 観測SQLの網羅固定。alias セット・出力式・テーブル集合の個別固定と異なり、
-    //     許可した5 statement 以外の一切（未alias出力・別SELECTの追加を含む）を止める。
+    //     許可した statement 以外の一切（未alias出力・別SELECTの追加を含む）を止める。
     const statements = sqlStatements(text)
     const width = Math.max(statements.length, expectedObservationStatements.length)
     for (let i = 0; i < width; i++) {
@@ -289,8 +302,8 @@ describe('db-readonly-check-trade-offer-ownership workflow contract (Issue #1851
         'M4: 許可alias重複の別SELECT追加（SELECT now() AS observed_at FROM public.user_cards;）',
         (text) =>
           text.replace(
-            'AND NOT EXISTS (SELECT 1 FROM public.user_cards uc WHERE uc.id = o.offered_user_card_id);\n          SQL',
-            'AND NOT EXISTS (SELECT 1 FROM public.user_cards uc WHERE uc.id = o.offered_user_card_id);\n          SELECT now() AS observed_at FROM public.user_cards;\n          SQL',
+            'WHERE e.auction_id = a.id);\n          SQL',
+            'WHERE e.auction_id = a.id);\n          SELECT now() AS observed_at FROM public.user_cards;\n          SQL',
           ),
       ],
     ]

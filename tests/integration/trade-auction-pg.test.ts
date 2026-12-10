@@ -270,7 +270,7 @@ const trade = () => import("@/lib/trade");
 
 async function createAuction(twitch: string, userCardId: string, durationHours: 24 | 72 | 168 = 24) {
   const { createTradeAuction } = await svc();
-  return createTradeAuction({ twitchUserId: twitch, offeredUserCardId: userCardId, durationHours, requestId: randomUUID() });
+  return createTradeAuction({ twitchUserId: twitch, offered: { kind: "copy", userCardId: userCardId }, durationHours, requestId: randomUUID() });
 }
 
 async function createAuctionOk(twitch: string, userCardId: string) {
@@ -292,7 +292,7 @@ async function placeBidOk(twitch: string, auctionId: string, bidCardId: string, 
 
 async function createOffer(twitch: string, userCardId: string, wantedCardId: string, wantedQuantity = 1) {
   const { createTradeOffer } = await trade();
-  return createTradeOffer({ twitchUserId: twitch, offeredUserCardId: userCardId, wantedCardId, wantedQuantity, requestId: randomUUID() });
+  return createTradeOffer({ twitchUserId: twitch, offered: { kind: "copy", userCardId: userCardId }, wantedCardId, wantedQuantity, requestId: randomUUID() });
 }
 
 /** INSERT a regular offer directly (bypasses the app precheck → the trigger decides). */
@@ -824,9 +824,9 @@ describe.skipIf(!sql)("trade auctions on actual PostgreSQL", () => {
       await expect(createAuction(seller.twitch, offCopy))
         .resolves.toEqual({ kind: "error", code: "TRADE_DISABLED" });
       const { createTradeAuction } = await svc();
-      await expect(createTradeAuction({ twitchUserId: seller.twitch, offeredUserCardId: copy, durationHours: 12 as never, requestId: randomUUID() }))
+      await expect(createTradeAuction({ twitchUserId: seller.twitch, offered: { kind: "copy", userCardId: copy }, durationHours: 12 as never, requestId: randomUUID() }))
         .resolves.toEqual({ kind: "error", code: "INVALID_REQUEST" });
-      await expect(createTradeAuction({ twitchUserId: `${USER_PREFIX}nobody`, offeredUserCardId: copy, durationHours: 24, requestId: randomUUID() }))
+      await expect(createTradeAuction({ twitchUserId: `${USER_PREFIX}nobody`, offered: { kind: "copy", userCardId: copy }, durationHours: 24, requestId: randomUUID() }))
         .resolves.toEqual({ kind: "error", code: "UNAUTHORIZED" });
     });
 
@@ -835,7 +835,7 @@ describe.skipIf(!sql)("trade auctions on actual PostgreSQL", () => {
       const [copy] = await giveCopies(seller.id, C.A_MAIN, 1);
       const { createTradeAuction } = await svc();
       const requestId = randomUUID();
-      const created = await createTradeAuction({ twitchUserId: seller.twitch, offeredUserCardId: copy, durationHours: 168, requestId });
+      const created = await createTradeAuction({ twitchUserId: seller.twitch, offered: { kind: "copy", userCardId: copy }, durationHours: 168, requestId });
       if (created.kind !== "ok") throw new Error("create failed");
       const [row] = await sql!`
         SELECT extract(epoch FROM selection_deadline - ends_at)::int AS selection,
@@ -843,7 +843,7 @@ describe.skipIf(!sql)("trade auctions on actual PostgreSQL", () => {
         FROM trade_auctions WHERE id = ${created.auction.id}`;
       expect(row.selection).toBe(72 * 3600);
       expect(Math.abs(row.duration - 168 * 3600)).toBeLessThan(5);
-      await expect(createTradeAuction({ twitchUserId: seller.twitch, offeredUserCardId: copy, durationHours: 168, requestId }))
+      await expect(createTradeAuction({ twitchUserId: seller.twitch, offered: { kind: "copy", userCardId: copy }, durationHours: 168, requestId }))
         .resolves.toMatchObject({ kind: "ok", idempotentReplay: true, auction: { id: created.auction.id } });
     });
   });

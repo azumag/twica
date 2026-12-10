@@ -123,6 +123,7 @@ jobs:
               - 'src/app/api/streamer/settings/route.ts'
               - 'tests/integration/trade-auction-pg.test.ts'
               - 'tests/integration/trade-wanted-restriction-pg.test.ts'
+              - 'tests/integration/trade-multi-copy-pg.test.ts'
               # chat-outbox-watch.yml（Issue #1837 の滞留watchdog）の観測 SQL と
               # アラート判定を同じく実PG17で検証する。判定 block の変更でも実行する。
               - 'tests/fixtures/chat-outbox-watch-pg17.mjs'
@@ -765,6 +766,14 @@ jobs:
         env:
           TRADE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: npx vitest run tests/integration/trade-wanted-restriction-pg.test.ts
+
+      - name: Verify multi-copy trade listings against PostgreSQL
+        # 出品側の複数枚指定（20261211000000）: 作成・追加コピーの拘束・N対M の応諾と成立・
+        # 旧シグネチャの互換ラッパーを実 DB に対して検証する。TRADE_TEST_DATABASE_URL が
+        # 無いとスイート全体が skip されるため、test job の test:integration では実行されない。
+        env:
+          TRADE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: npx vitest run tests/integration/trade-multi-copy-pg.test.ts
 
       - name: Verify chat outbox attempt accounting against PostgreSQL
         env:

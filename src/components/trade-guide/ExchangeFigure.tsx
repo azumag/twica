@@ -29,8 +29,8 @@ type ExchangeFigureProps = {
  * figure also works with the images unseen (screen readers, text-only mode).
  *
  * Both sides are props, so the same figure serves "accept someone's listing" (you give
- * the copies they want, you get their one card) and "create a listing" (you give one
- * card, you want several copies).
+ * the copies they want, you get the copies they list) and "create a listing" (you give
+ * several copies of one card, you want several copies of another).
  */
 export default function ExchangeFigure({
   giveLabel,

@@ -176,6 +176,7 @@ const OFFER = {
   wanted_streamer_id: "50000000-0000-4000-8000-000000000001",
   offered_card_snapshot: { name: "Offer", rarity: "rare", imageUrl: "https://example.test/a.png" },
   wanted_card_snapshot: { name: "Want", rarity: "epic", imageUrl: "https://example.test/b.png" },
+  offered_quantity: 1,
   wanted_quantity: 1,
   is_cross_channel: false,
   status: "open",
@@ -311,7 +312,7 @@ describe("trade service (#723)", () => {
     const { createTradeOffer } = await import("@/lib/trade");
     const result = await createTradeOffer({
       twitchUserId: "viewer-1",
-      offeredUserCardId: OFFER.offered_user_card_id,
+      offered: { kind: "copy", userCardId: OFFER.offered_user_card_id },
       wantedCardId: OFFER.wanted_card_id!,
       requestId: OFFER.request_id!,
     });
@@ -332,7 +333,7 @@ describe("trade service (#723)", () => {
     const { createTradeOffer } = await import("@/lib/trade");
     const result = await createTradeOffer({
       twitchUserId: "viewer-1",
-      offeredUserCardId: OFFER.offered_user_card_id,
+      offered: { kind: "copy", userCardId: OFFER.offered_user_card_id },
       wantedCardId: OFFER.wanted_card_id!,
       requestId: OFFER.request_id!,
     });
@@ -371,7 +372,7 @@ describe("trade service (#723)", () => {
     const { createTradeOffer } = await import("@/lib/trade");
     await createTradeOffer({
       twitchUserId: "viewer-1",
-      offeredUserCardId: OFFER.offered_user_card_id,
+      offered: { kind: "copy", userCardId: OFFER.offered_user_card_id },
       wantedCardId: OFFER.wanted_card_id!,
       requestId: OFFER.request_id!,
     });
@@ -443,7 +444,7 @@ describe("trade service (#723)", () => {
     const { createTradeOffer } = await import("@/lib/trade");
     await expect(createTradeOffer({
       twitchUserId: "viewer-1",
-      offeredUserCardId: OFFER.offered_user_card_id,
+      offered: { kind: "copy", userCardId: OFFER.offered_user_card_id },
       wantedCardId: OFFER.wanted_card_id!,
       requestId: OFFER.request_id!,
     })).resolves.toEqual({ kind: "error", code });
@@ -509,7 +510,7 @@ describe("trade service (#723)", () => {
     const { createTradeOffer } = await import("@/lib/trade");
     const result = await createTradeOffer({
       twitchUserId: "viewer-1",
-      offeredUserCardId: OFFER.offered_user_card_id,
+      offered: { kind: "copy", userCardId: OFFER.offered_user_card_id },
       wantedCardId: OFFER.wanted_card_id!,
       requestId: OFFER.request_id!,
     });
@@ -533,7 +534,7 @@ describe("trade service (#723)", () => {
     const MASK_ERROR = new Error("image visibility SELECT failed");
     const input = {
       twitchUserId: "viewer-1",
-      offeredUserCardId: OFFER.offered_user_card_id,
+      offered: { kind: "copy" as const, userCardId: OFFER.offered_user_card_id },
       wantedCardId: OFFER.wanted_card_id!,
       requestId: OFFER.request_id!,
     };
@@ -1009,7 +1010,7 @@ describe("createTradeOffer visibility / is_active (#715 PR-C)", () => {
 
   const input = {
     twitchUserId: "viewer-1",
-    offeredUserCardId: OFFER.offered_user_card_id,
+    offered: { kind: "copy" as const, userCardId: OFFER.offered_user_card_id },
     wantedCardId: OFFER.wanted_card_id!,
     requestId: OFFER.request_id!,
   };
@@ -1562,7 +1563,7 @@ describe("trade wanted quantity (#1789)", () => {
   /** What Postgres raises while 20261011120000 is not applied yet. */
   const createInput = {
     twitchUserId: "viewer-1",
-    offeredUserCardId: OFFER.offered_user_card_id,
+    offered: { kind: "copy" as const, userCardId: OFFER.offered_user_card_id },
     wantedCardId: OFFER.wanted_card_id!,
     requestId: OFFER.request_id!,
   };
@@ -1735,7 +1736,7 @@ describe("trade wantable restriction (#1790)", () => {
   };
   const createInput = {
     twitchUserId: "viewer-1",
-    offeredUserCardId: OFFER.offered_user_card_id,
+    offered: { kind: "copy" as const, userCardId: OFFER.offered_user_card_id },
     wantedCardId: OFFER.wanted_card_id!,
     requestId: OFFER.request_id!,
   };
@@ -2003,7 +2004,7 @@ describe("trade copy locks / auction deploy window (#1791)", () => {
   }
   const createInput = {
     twitchUserId: "viewer-1",
-    offeredUserCardId: OFFER.offered_user_card_id,
+    offered: { kind: "copy" as const, userCardId: OFFER.offered_user_card_id },
     wantedCardId: OFFER.wanted_card_id!,
     requestId: OFFER.request_id!,
   };
@@ -2218,7 +2219,7 @@ describe("trade unowned card item visibility (follow-up of #2070)", () => {
 
   const createInput = {
     twitchUserId: "viewer-1",
-    offeredUserCardId: OFFER.offered_user_card_id,
+    offered: { kind: "copy" as const, userCardId: OFFER.offered_user_card_id },
     wantedCardId: OFFER.wanted_card_id!,
     requestId: OFFER.request_id!,
   };
@@ -2367,5 +2368,131 @@ describe("trade unowned card item visibility (follow-up of #2070)", () => {
       await expect(createTradeOffer(createInput)).rejects.toBe(other);
       expect(pg.selectCalls).toHaveLength(1);
     });
+  });
+});
+
+/**
+ * Multi-copy listing: a "card" selection goes through the create_trade_offer
+ * RPC (which locks and picks the copies) instead of the single-row INSERT. The
+ * copy-path tests above keep their own round-trip budget unchanged.
+ */
+describe("createTradeOffer with a card selection (multi-copy listing)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // 40P01 retry delay is jittered; pin it to 0 ms.
+    vi.spyOn(Math, "random").mockReturnValue(0);
+  });
+
+  const input = {
+    twitchUserId: "viewer-1",
+    offered: { kind: "card" as const, cardId: OFFER.offered_card_id, quantity: 3 },
+    wantedCardId: OFFER.wanted_card_id!,
+    requestId: OFFER.request_id!,
+  };
+  const STORED = { ...OFFER, offered_quantity: 3 };
+  /** The card selection joins no single copy; it counts the viewer's copies. */
+  const cardCheck = (overrides: Record<string, unknown> = {}) =>
+    checkRow({ offeredUserCardId: null, offeredOwnedCount: 5, offeredFreeCount: 5, ...overrides });
+  const rpcOk = (idempotentReplay = false) => [{
+    result: { success: true, offer: STORED, offeredUserCardIds: [STORED.offered_user_card_id], idempotentReplay },
+  }];
+  function prime(config: Parameters<typeof createDbMock>[0], sqlMock: ReturnType<typeof vi.fn>) {
+    const pg = createDbMock(config);
+    vi.mocked(getDb).mockResolvedValue({ db: pg.db, sql: sqlMock } as never);
+    return pg;
+  }
+
+  it("calls the RPC with the card and quantity, reads the row back and never INSERTs", async () => {
+    const sqlMock = vi.fn().mockResolvedValue(rpcOk());
+    const pg = prime({ selects: [{ rows: [cardCheck()] }, { rows: [STORED] }] }, sqlMock);
+
+    const { createTradeOffer } = await import("@/lib/trade");
+    await expect(createTradeOffer({ ...input, wantedQuantity: 2 })).resolves.toEqual(maskedOk(STORED, false));
+
+    expect(pg.insertCalls).toHaveLength(0);
+    expect(sqlMock).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = sqlMock.mock.calls[0] as [readonly string[], ...unknown[]];
+    expect(strings.join("?")).toContain("public.create_trade_offer(");
+    expect(values).toEqual(["viewer-1", OFFER.offered_card_id, 3, OFFER.wanted_card_id, 2, OFFER.request_id]);
+    // check + read-back + image mask go through withDbRetry; the RPC does not.
+    expect(roundTrips()).toBe(3);
+  });
+
+  it.each([
+    // Owning no copy is answered before anything about the card (here: that it
+    // is inactive) so it cannot be probed.
+    ["no copy owned", { offeredOwnedCount: 0, offeredFreeCount: 0, offeredIsActive: false }, "TRADE_CARD_NOT_OWNED"],
+    ["fewer free copies than requested", { offeredFreeCount: 2 }, "TRADE_NOT_ENOUGH_CARDS"],
+    ["inactive card", { offeredIsActive: false }, "TRADE_OFFERED_CARD_INACTIVE"],
+  ])("answers %s without calling the RPC", async (_label, overrides, code) => {
+    const sqlMock = vi.fn();
+    prime({ selects: [{ rows: [cardCheck(overrides)] }] }, sqlMock);
+
+    const { createTradeOffer } = await import("@/lib/trade");
+    await expect(createTradeOffer(input)).resolves.toEqual({ kind: "error", code });
+    expect(sqlMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["NOT_ENOUGH_CARDS", "TRADE_NOT_ENOUGH_CARDS"],
+    ["OFFER_LIMIT", "TRADE_OFFER_LIMIT"],
+    ["CARD_NOT_OWNED", "TRADE_CARD_NOT_OWNED"],
+    ["OFFERED_CARD_INACTIVE", "TRADE_OFFERED_CARD_INACTIVE"],
+    ["SAME_CARD", "TRADE_SAME_CARD"],
+    ["WANTED_CARD_UNAVAILABLE", "TRADE_WANTED_CARD_UNAVAILABLE"],
+    ["INVALID_QUANTITY", "INVALID_REQUEST"],
+  ])("maps the RPC error %s to %s", async (error, code) => {
+    const sqlMock = vi.fn().mockResolvedValue([{ result: { success: false, error } }]);
+    prime({ selects: [{ rows: [cardCheck()] }] }, sqlMock);
+
+    const { createTradeOffer } = await import("@/lib/trade");
+    await expect(createTradeOffer(input)).resolves.toEqual({ kind: "error", code });
+  });
+
+  it.each([
+    ["an unknown error", { success: false, error: "SOMETHING_NEW" }],
+    ["a success without an offer row", { success: true }],
+  ])("throws on %s instead of reporting success", async (_label, result) => {
+    const sqlMock = vi.fn().mockResolvedValue([{ result }]);
+    prime({ selects: [{ rows: [cardCheck()] }] }, sqlMock);
+
+    const { createTradeOffer } = await import("@/lib/trade");
+    await expect(createTradeOffer(input)).rejects.toThrow("create_trade_offer returned");
+  });
+
+  it("retries a deadlock (40P01) once with the same requestId", async () => {
+    const sqlMock = vi.fn().mockRejectedValueOnce({ code: "40P01" }).mockResolvedValueOnce(rpcOk(true));
+    prime({ selects: [{ rows: [cardCheck()] }, { rows: [STORED] }] }, sqlMock);
+
+    const { createTradeOffer } = await import("@/lib/trade");
+    await expect(createTradeOffer(input)).resolves.toEqual(maskedOk(STORED, true));
+    expect(sqlMock).toHaveBeenCalledTimes(2);
+    expect(sqlMock.mock.calls[1].slice(1)).toEqual(sqlMock.mock.calls[0].slice(1));
+  });
+
+  it("answers TRADE_BUSY when the retry deadlocks too", async () => {
+    const sqlMock = vi.fn().mockRejectedValue({ code: "40P01" });
+    prime({ selects: [{ rows: [cardCheck()] }] }, sqlMock);
+
+    const { createTradeOffer } = await import("@/lib/trade");
+    await expect(createTradeOffer(input)).resolves.toEqual({ kind: "error", code: "TRADE_BUSY" });
+    expect(sqlMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("still reports the committed offer, names and images blanked, when the read-back fails", async () => {
+    const sqlMock = vi.fn().mockResolvedValue(rpcOk());
+    prime({ selects: [{ rows: [cardCheck()] }, { error: new Error("read-back failed") }] }, sqlMock);
+
+    const { createTradeOffer } = await import("@/lib/trade");
+    const result = await createTradeOffer(input);
+
+    expect(result).toMatchObject({
+      kind: "ok",
+      idempotentReplay: false,
+      offer: { id: STORED.id, offered_quantity: 3 },
+      offeredCard: { name: "", imageUrl: null },
+      wantedCard: { name: "", imageUrl: null },
+    });
+    expect(JSON.stringify(result)).not.toContain("example.test");
   });
 });

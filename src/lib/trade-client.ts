@@ -43,6 +43,7 @@ export type TradeErrorMessageKey =
   | "errorTradeBidCardNotWantable"
   | "errorTradeBidCardNotAllowedForOffered"
   | "errorTradeNotEnoughCards"
+  | "errorTradeAuctionQuantityMismatch"
   | "errorUnauthorized"
   | "errorRateLimited"
   | "errorGeneric"
@@ -97,6 +98,7 @@ export const TRADE_ERROR_MESSAGE_KEYS: Record<TradeApiErrorCode, TradeErrorMessa
   TRADE_BID_CARD_NOT_WANTABLE: "errorTradeBidCardNotWantable",
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: "errorTradeBidCardNotAllowedForOffered",
   TRADE_NOT_ENOUGH_CARDS: "errorTradeNotEnoughCards",
+  TRADE_AUCTION_QUANTITY_MISMATCH: "errorTradeAuctionQuantityMismatch",
 };
 
 function isKnownTradeErrorCode(code: unknown): code is TradeApiErrorCode {
@@ -295,8 +297,10 @@ export function tradeCreatePath(streamerId: string, scope: "in_channel" | "cross
     : tradeCreateFlowPath({ kind: "offer", give: streamerId, want: streamerId });
 }
 
-/** One side of a trade row as the viewer sees it (card + deleted snapshot). */
-/** `quantity`: copies on this side (the offered side is always 1, #1789). */
+/**
+ * One side of a trade row as the viewer sees it (card + deleted snapshot).
+ * `quantity`: copies on this side (offeredQuantity / wantedQuantity).
+ */
 type ViewerTradeSide = { card: TradeOfferDto["offeredCard"]; deleted: boolean; quantity: number };
 
 /**
@@ -314,7 +318,11 @@ export function viewerSides(offer: TradeOfferDto): {
   get: ViewerTradeSide;
   partner: TradeOfferDto["offerer"];
 } {
-  const offeredSide = { card: offer.offeredCard, deleted: offer.offeredCardId === null, quantity: 1 };
+  const offeredSide = {
+    card: offer.offeredCard,
+    deleted: offer.offeredCardId === null,
+    quantity: offer.offeredQuantity,
+  };
   const wantedSide = {
     card: offer.wantedCard,
     deleted: offer.wantedCardId === null,

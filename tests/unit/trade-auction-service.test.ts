@@ -136,10 +136,12 @@ describe("RPC result mapping", () => {
     ["TRADE_DISABLED", "TRADE_DISABLED"],
     ["OFFER_LIMIT", "TRADE_OFFER_LIMIT"],
     ["CARD_ALREADY_LISTED", "TRADE_CARD_ALREADY_LISTED"],
+    // Only the card form can ask for more copies than the seller has free.
+    ["NOT_ENOUGH_CARDS", "TRADE_NOT_ENOUGH_CARDS"],
   ])("create: %s → %s", async (error, code) => {
     prime({ rpc: [rpc({ success: false, error })] });
     const { createTradeAuction } = await import("@/lib/trade-auction");
-    await expect(createTradeAuction({ twitchUserId: "s", offeredUserCardId: COPY_ID, durationHours: 24, requestId: REQUEST_ID }))
+    await expect(createTradeAuction({ twitchUserId: "s", offered: { kind: "copy", userCardId: COPY_ID }, durationHours: 24, requestId: REQUEST_ID }))
       .resolves.toEqual({ kind: "error", code });
   });
 
@@ -154,6 +156,7 @@ describe("RPC result mapping", () => {
     ["NOT_ENOUGH_CARDS", "TRADE_NOT_ENOUGH_CARDS"],
     ["REQUEST_ID_CONFLICT", "INVALID_REQUEST"],
     ["INVALID_QUANTITY", "INVALID_REQUEST"],
+    ["QUANTITY_MISMATCH", "TRADE_AUCTION_QUANTITY_MISMATCH"],
   ])("bid: %s → %s", async (error, code) => {
     prime({ selects: [{ rows: [visibleRow] }], rpc: [rpc({ success: false, error })] });
     const { placeTradeAuctionBid } = await import("@/lib/trade-auction");
@@ -185,6 +188,7 @@ describe("RPC result mapping", () => {
     ["AUCTION_BID_INVALID", "TRADE_AUCTION_BID_INVALID"],
     ["BID_CARD_NOT_WANTABLE", "TRADE_BID_CARD_NOT_WANTABLE"],
     ["TRADE_DISABLED", "TRADE_DISABLED"],
+    ["QUANTITY_MISMATCH", "TRADE_AUCTION_QUANTITY_MISMATCH"],
   ])("settle: %s → %s", async (error, code) => {
     prime({ rpc: [rpc({ success: false, error })] });
     const { settleTradeAuction } = await import("@/lib/trade-auction");
@@ -199,7 +203,7 @@ describe("RPC result mapping", () => {
     prime({ rpc: [rpc(null)] });
     await expect(cancelTradeAuction({ twitchUserId: "s", auctionId: AUCTION_ID })).rejects.toThrow(/invalid response/);
     prime({ rpc: [rpc({ success: true, auction: { id: "not-a-uuid" } })] });
-    await expect(createTradeAuction({ twitchUserId: "s", offeredUserCardId: COPY_ID, durationHours: 24, requestId: REQUEST_ID }))
+    await expect(createTradeAuction({ twitchUserId: "s", offered: { kind: "copy", userCardId: COPY_ID }, durationHours: 24, requestId: REQUEST_ID }))
       .rejects.toThrow(/invalid auction id/);
   });
 
@@ -219,6 +223,7 @@ describe("RPC result mapping", () => {
     prime({
       rpc: [rpc({
         success: true, auctionId: AUCTION_ID, bidId: BID_ID, givenUserCardId: COPY_ID,
+        givenUserCardIds: [COPY_ID, BID_CARD_ID, SELLER_ID], offeredQuantity: 3,
         receivedUserCardIds: [CARD_ID, REQUEST_ID], quantity: 2, completedAt: "t", idempotentReplay: true,
       })],
     });
@@ -226,17 +231,67 @@ describe("RPC result mapping", () => {
     await expect(settleTradeAuction({ twitchUserId: "s", auctionId: AUCTION_ID, bidId: BID_ID, requestId: REQUEST_ID }))
       .resolves.toEqual({
         kind: "ok", auctionId: AUCTION_ID, bidId: BID_ID, givenUserCardId: COPY_ID,
+        givenUserCardIds: [COPY_ID, BID_CARD_ID, SELLER_ID], offeredQuantity: 3,
         receivedUserCardIds: [CARD_ID, REQUEST_ID], quantity: 2, completedAt: "t", idempotentReplay: true,
       });
+  });
+
+  // The listed side is checked like the received side: a response that does not
+  // account for every offered copy must never be reported as a completed trade.
+  it.each([
+    ["fewer offered copies than offeredQuantity", { givenUserCardIds: [COPY_ID], offeredQuantity: 2 }, /offered copy mismatch/],
+    ["a list without the representative copy", { givenUserCardIds: [BID_CARD_ID], offeredQuantity: 1 }, /offered copy mismatch/],
+    ["a non-uuid offered copy", { givenUserCardIds: [COPY_ID, "x"], offeredQuantity: 2 }, /invalid given user card id/],
+    ["no offered copy list", { offeredQuantity: 1 }, /offered copy mismatch/],
+  ])("settle: %s is a contract violation", async (_label, offeredSide, message) => {
+    prime({
+      rpc: [rpc({
+        success: true, auctionId: AUCTION_ID, bidId: BID_ID, givenUserCardId: COPY_ID,
+        receivedUserCardIds: [CARD_ID], quantity: 1, completedAt: "t", idempotentReplay: false, ...offeredSide,
+      })],
+    });
+    const { settleTradeAuction } = await import("@/lib/trade-auction");
+    await expect(settleTradeAuction({ twitchUserId: "s", auctionId: AUCTION_ID, bidId: BID_ID, requestId: REQUEST_ID }))
+      .rejects.toThrow(message);
   });
 
   it("passes typed arguments to the RPC", async () => {
     const pg = prime({ rpc: [rpc({ success: true, auction: { id: AUCTION_ID, ends_at: "e", selection_deadline: "s", status: "open" }, idempotentReplay: false })] });
     const { createTradeAuction } = await import("@/lib/trade-auction");
-    await createTradeAuction({ twitchUserId: "s", offeredUserCardId: COPY_ID, durationHours: 168, requestId: REQUEST_ID });
+    await createTradeAuction({ twitchUserId: "s", offered: { kind: "copy", userCardId: COPY_ID }, durationHours: 168, requestId: REQUEST_ID });
     expect(pg.rpcCalls[0].text).toContain("public.create_trade_auction(");
     expect(pg.rpcCalls[0].text).toContain("::integer");
     expect(pg.rpcCalls[0].values).toEqual(["s", COPY_ID, 168, REQUEST_ID]);
+  });
+
+  it("card form: calls the five-argument create RPC and returns the stored offered quantity", async () => {
+    const pg = prime({ rpc: [rpc({ success: true, auction: { id: AUCTION_ID, ends_at: "e", selection_deadline: "s", status: "open", offered_quantity: 7 }, idempotentReplay: false })] });
+    const { createTradeAuction } = await import("@/lib/trade-auction");
+    await expect(createTradeAuction({
+      twitchUserId: "s", offered: { kind: "card", cardId: CARD_ID, quantity: 7 }, durationHours: 24, requestId: REQUEST_ID,
+    })).resolves.toMatchObject({ kind: "ok", auction: { id: AUCTION_ID, offeredQuantity: 7 } });
+    expect(pg.rpcCalls[0].text).toContain("public.create_trade_auction(");
+    expect(pg.rpcCalls[0].text).toContain("::smallint");
+    expect(pg.rpcCalls[0].values).toEqual(["s", CARD_ID, 7, 24, REQUEST_ID]);
+  });
+
+  // A caller that omits the shown quantity (a bundle from before multi-copy
+  // listing) is treated as having seen 1, so the RPC rejects it for a listing of
+  // 2 or more instead of silently trading more than the user agreed to.
+  it.each([
+    ["omitted", undefined, 1],
+    ["shown on screen", 7, 7],
+  ])("bid and settle: the offered quantity %s is the last RPC argument", async (_label, shown, sent) => {
+    const { placeTradeAuctionBid, settleTradeAuction } = await import("@/lib/trade-auction");
+    let pg = prime({ selects: [{ rows: [visibleRow] }], rpc: [rpc(okBidResult)] });
+    await placeTradeAuctionBid({ ...bidInput, expectedOfferedQuantity: shown });
+    expect(pg.rpcCalls[0].values).toEqual(["viewer", AUCTION_ID, CARD_ID, 2, REQUEST_ID, sent]);
+
+    pg = prime({ rpc: [rpc({ success: false, error: "QUANTITY_MISMATCH" })] });
+    await settleTradeAuction({
+      twitchUserId: "s", auctionId: AUCTION_ID, bidId: BID_ID, requestId: REQUEST_ID, expectedOfferedQuantity: shown,
+    });
+    expect(pg.rpcCalls[0].values).toEqual(["s", AUCTION_ID, BID_ID, REQUEST_ID, sent]);
   });
 });
 
@@ -345,11 +400,11 @@ describe("40P01 and the deploy window", () => {
   it("a missing RPC (42883) is TRADE_AUCTION_UNAVAILABLE; an unrelated 42883 is not", async () => {
     const { createTradeAuction } = await import("@/lib/trade-auction");
     prime({ rpc: [{ error: missingRpc("create_trade_auction(text, uuid, integer, uuid)") }] });
-    await expect(createTradeAuction({ twitchUserId: "s", offeredUserCardId: COPY_ID, durationHours: 24, requestId: REQUEST_ID }))
+    await expect(createTradeAuction({ twitchUserId: "s", offered: { kind: "copy", userCardId: COPY_ID }, durationHours: 24, requestId: REQUEST_ID }))
       .resolves.toEqual({ kind: "error", code: "TRADE_AUCTION_UNAVAILABLE" });
     const unrelated = missingRpc("something_else(uuid)");
     prime({ rpc: [{ error: unrelated }] });
-    await expect(createTradeAuction({ twitchUserId: "s", offeredUserCardId: COPY_ID, durationHours: 24, requestId: REQUEST_ID }))
+    await expect(createTradeAuction({ twitchUserId: "s", offered: { kind: "copy", userCardId: COPY_ID }, durationHours: 24, requestId: REQUEST_ID }))
       .rejects.toBe(unrelated);
   });
 
@@ -423,6 +478,7 @@ const auctionRow = (overrides: Record<string, unknown> = {}) => ({
     offered_card_id: CARD_ID,
     offered_streamer_id: AUCTION_ID,
     offered_card_snapshot: { name: "Main", rarity: "rare", imageUrl: null },
+    offered_quantity: 3,
     ends_at: "2026-10-18T00:00:00Z",
     selection_deadline: "2026-10-21T00:00:00Z",
     status: "open",
@@ -464,6 +520,8 @@ describe("read DTOs", () => {
     const result = await listTradeAuctions({ streamerId: AUCTION_ID, scope: "in_channel", page: 1, twitchUserId: "v" });
     const [own, bidder, anonymous] = result.auctions;
     expect(own).toMatchObject({ isOwnAuction: true, offeredUserCardId: COPY_ID, bidCount: 3 });
+    // The listed quantity is public: bidders must see how many copies they bid on.
+    expect([own, bidder, anonymous].map((auction) => auction.offeredQuantity)).toEqual([3, 3, 3]);
     expect(own).not.toHaveProperty("myBid");
     expect(bidder).not.toHaveProperty("offeredUserCardId");
     expect(bidder.myBid).toMatchObject({ id: BID_ID, quantity: 2, state: "released", settleable: true });

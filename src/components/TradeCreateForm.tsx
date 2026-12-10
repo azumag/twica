@@ -89,6 +89,12 @@ interface TradeCreateFormProps {
    */
   maxWantedQuantity: number;
   /**
+   * Upper bound of the offered quantity (TRADE_MAX_OFFERED_QUANTITY), passed
+   * from the server page for the same reason. The input is further limited to
+   * the number of free copies the viewer has of the chosen card.
+   */
+  maxOfferedQuantity: number;
+  /**
    * Step 1 selection carried over from the flow URL (?offered=<cardId>).
    * Ignored unless it is a listable card of this viewer.
    */
@@ -103,15 +109,17 @@ type OwnedCardGroup = {
   imageUrl: string | null;
   ownedCount: number;
   listedCount: number;
-  /** Copy to list: the oldest copy that is not already in an open offer. */
-  availableUserCardId: string | null;
+  /**
+   * Copies not locked by an open offer, auction or bid: how many can be listed.
+   * Which copies are listed is decided by the server (oldest first, the same
+   * rule the accept RPC uses for the acceptor's payment).
+   */
+  freeCount: number;
 };
 
 /**
- * Groups copies by card. The server returns one row per copy ordered by
- * rarity/name and obtained_at ASC, so the first unlisted copy of a group is
- * the oldest one — the same "oldest copy first" rule the accept RPC uses for
- * the acceptor's payment, which keeps the behaviour predictable for users.
+ * Groups copies by card (the server returns one row per copy ordered by
+ * rarity/name) and counts the listable ones.
  * Duplicates (×N, N ≥ 2) with a listable copy are sorted first as the
  * recommended cards to trade away (§6.5); otherwise server order is kept.
  */
@@ -127,21 +135,32 @@ function groupOwnedCopies(copies: TradeableOwnedCopy[]): OwnedCardGroup[] {
         imageUrl: copy.imageUrl,
         ownedCount: copy.ownedCount,
         listedCount: 0,
-        availableUserCardId: null,
+        freeCount: 0,
       };
       groups.set(copy.cardId, group);
     }
     if (copy.isListed) {
       group.listedCount += 1;
-    } else if (!group.availableUserCardId) {
-      group.availableUserCardId = copy.userCardId;
+    } else {
+      group.freeCount += 1;
     }
   }
   const list = [...groups.values()];
   const recommended = (group: OwnedCardGroup) =>
-    group.ownedCount > 1 && group.availableUserCardId !== null ? 0 : 1;
+    group.ownedCount > 1 && group.freeCount > 0 ? 0 : 1;
   // Array.prototype.sort is stable, so ties keep the server's rarity order.
   return list.sort((a, b) => recommended(a) - recommended(b));
+}
+
+/**
+ * Normalizes the typed offered quantity into 1..max. The input keeps the raw
+ * text while the viewer types (so it can be emptied and retyped); this value is
+ * what the summary shows and what is sent.
+ */
+function clampOfferedQuantity(draft: string, max: number): number {
+  const value = Math.round(Number(draft));
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(Math.max(value, 1), max);
 }
 
 /**
@@ -149,13 +168,13 @@ function groupOwnedCopies(copies: TradeableOwnedCopy[]): OwnedCardGroup[] {
  *
  * The page has already decided the listing kind, the collection to give and
  * (for an offer) the collection to ask from, so this form only handles the
- * cards: Step 1 chooses the copy to give, Step 2 chooses the wanted card and
- * quantity. The kind is a fixed prop rather than a switch, and the counterpart
+ * cards: Step 1 chooses the card to give and how many copies of it, Step 2
+ * chooses the wanted card and quantity. The kind is a fixed prop rather than a switch, and the counterpart
  * channel is never selected here — the wanted catalogue passed by the page is
  * already the chosen channel's.
  *
- * Auctions (#1791, design §6): Step 1 is the same copy choice (the same lock
- * rule applies: `isListed` covers offers, auctions and bids), Step 2 is the
+ * Auctions (#1791, design §6): Step 1 is the same card and quantity choice (the
+ * same lock rule applies: `isListed` covers offers, auctions and bids), Step 2 is the
  * deadline (24 hours / 3 days / 7 days) instead of a wanted card, and the
  * POST goes to /api/trades/auctions.
  */
@@ -167,6 +186,7 @@ export default function TradeCreateForm({
   wantableRevealsUnownedNames,
   allowedWantedByOfferedCardId,
   maxWantedQuantity,
+  maxOfferedQuantity,
   initialOfferedCardId = null,
 }: TradeCreateFormProps) {
   const t = useTranslations("trade");
@@ -177,10 +197,12 @@ export default function TradeCreateForm({
   const writeBlocked = maintenanceMode !== "off";
   const groups = useMemo(() => groupOwnedCopies(ownedCopies), [ownedCopies]);
   const [offeredCardId, setOfferedCardId] = useState<string | null>(() =>
-    groups.some((group) => group.cardId === initialOfferedCardId && group.availableUserCardId !== null)
+    groups.some((group) => group.cardId === initialOfferedCardId && group.freeCount > 0)
       ? initialOfferedCardId
       : null,
   );
+  const [offeredQuantityDraft, setOfferedQuantityDraft] = useState("1");
+  const offeredQuantityId = useId();
   // No default deadline: the viewer picks one explicitly, because it decides
   // how long the card (and every bid) stays locked.
   const [durationHours, setDurationHours] = useState<AuctionDurationHours | null>(null);
@@ -189,10 +211,10 @@ export default function TradeCreateForm({
   const [wantedQuantity, setWantedQuantity] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
-  // requestId is bound to the exact selection (offered copy + wanted card +
-  // wanted quantity). Retrying the same selection reuses it (idempotent replay
-  // of a create the server may already have committed); changing any of them
-  // creates a new key, because replaying an old key would return the OLD
+  // requestId is bound to the exact selection (offered card + quantity +
+  // wanted card + quantity). Retrying the same selection reuses it (idempotent
+  // replay of a create the server may already have committed); changing any of
+  // them creates a new key, because replaying an old key would return the OLD
   // offer instead of creating the newly selected one.
   const requestIdRef = useRef<{ selection: string; id: string } | null>(null);
 
@@ -211,7 +233,14 @@ export default function TradeCreateForm({
     [wantableCards, allowedForOffered],
   );
   const wanted = choiceCards.find((card) => card.cardId === wantedCardId) ?? null;
-  const offeredUserCardId = offered?.availableUserCardId ?? null;
+  // False also when a refresh left the chosen card without a free copy.
+  const canOffer = offered !== null && offered.freeCount > 0;
+  const offeredMax = Math.max(1, Math.min(offered?.freeCount ?? 1, maxOfferedQuantity));
+  const offeredQuantity = clampOfferedQuantity(offeredQuantityDraft, offeredMax);
+  const chooseOfferedQuantity = (value: number) => {
+    setOfferedQuantityDraft(String(value));
+    setErrorText(null);
+  };
   // 未所持カードが選択肢に含まれるか。名前が非公開でも未所持カードは
   // #N で選べる（C3a）ため、「全候補が所持済み」のときに #N の案内を出さない
   // よう、フラグだけでなく実データも見る。
@@ -228,31 +257,44 @@ export default function TradeCreateForm({
 
   const isAuction = kind === "auction";
   const canSubmit = isAuction
-    ? Boolean(offeredUserCardId && durationHours !== null)
-    : Boolean(offeredUserCardId && wanted);
+    ? canOffer && durationHours !== null
+    : Boolean(canOffer && wanted);
+
+  /**
+   * The server found fewer free copies than requested (they were locked after
+   * this page was rendered). Re-render the page so the free counts are current,
+   * and start the quantity over so the viewer picks it against the new maximum.
+   */
+  const reloadIfNotEnoughCards = (code: string | undefined) => {
+    if (code !== "TRADE_NOT_ENOUGH_CARDS") return;
+    setOfferedQuantityDraft("1");
+    router.refresh();
+  };
 
   /**
    * Auction listing (POST /api/trades/auctions). The requestId is bound to
-   * "auction:<copy>:<hours>" the same way as the offer selection, so a retry
-   * of the same choice replays a committed create and a different choice
-   * never replays the old auction.
+   * "auction:<card>:<quantity>:<hours>" the same way as the offer selection, so
+   * a retry of the same choice replays a committed create and a different
+   * choice never replays the old auction.
    */
   const submitAuction = async () => {
-    if (!offeredUserCardId || durationHours === null || submitting) return;
+    if (!offered || !canOffer || durationHours === null || submitting) return;
     if (writeBlocked) {
       setErrorText(tMaintenance("writeDisabled"));
       return;
     }
     setSubmitting(true);
     setErrorText(null);
-    const requestId = requestIdFor(`auction:${offeredUserCardId}:${durationHours}`);
+    setOfferedQuantityDraft(String(offeredQuantity));
+    const requestId = requestIdFor(`auction:${offered.cardId}:${offeredQuantity}:${durationHours}`);
     const result = await postTradeJson("/api/trades/auctions", {
-      offeredUserCardId,
+      offeredCardId: offered.cardId,
+      offeredQuantity,
       durationHours,
       requestId,
     });
     if (result.ok) {
-      // The listed copy is now locked: every cached list (offer boards'
+      // The listed copies are now locked: every cached list (offer boards'
       // canAccept, auction lists) may be stale.
       clearTradeListCache();
       // #2080: land on the hub instead of the old board. The hub remounts
@@ -267,6 +309,7 @@ export default function TradeCreateForm({
         ?? t(result.networkError ? "errorNetwork" : tradeErrorMessageKey(result.code)),
     );
     setSubmitting(false);
+    reloadIfNotEnoughCards(result.code);
   };
 
   const submit = async () => {
@@ -274,16 +317,24 @@ export default function TradeCreateForm({
       await submitAuction();
       return;
     }
-    if (!offeredUserCardId || !wanted || submitting) return;
+    if (!offered || !canOffer || !wanted || submitting) return;
     if (writeBlocked) {
       setErrorText(tMaintenance("writeDisabled"));
       return;
     }
     setSubmitting(true);
     setErrorText(null);
-    const requestId = requestIdFor(`${offeredUserCardId}:${wanted.cardId}:${wantedQuantity}`);
+    setOfferedQuantityDraft(String(offeredQuantity));
+    const requestId = requestIdFor(
+      `${offered.cardId}:${offeredQuantity}:${wanted.cardId}:${wantedQuantity}`,
+    );
+    // The card form (offeredCardId + offeredQuantity): the server picks which
+    // copies to list. There is no response check for the offered quantity,
+    // because a server that predates it rejects this body with 400 instead of
+    // listing a different number.
     const result = await postTradeJson<{ tradeOffer?: { wantedQuantity?: unknown } }>("/api/trades", {
-      offeredUserCardId,
+      offeredCardId: offered.cardId,
+      offeredQuantity,
       wantedCardId: wanted.cardId,
       wantedQuantity,
       requestId,
@@ -322,7 +373,11 @@ export default function TradeCreateForm({
         ?? t(result.networkError ? "errorNetwork" : tradeErrorMessageKey(result.code)),
     );
     setSubmitting(false);
+    reloadIfNotEnoughCards(result.code);
   };
+
+  const stepperButtonClass =
+    "shrink-0 whitespace-nowrap rounded-lg border border-gray-600 bg-gray-800 px-3 py-2 text-white hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-gray-800";
 
   const tileBase =
     "flex w-full items-center rounded-xl border p-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400";
@@ -343,7 +398,7 @@ export default function TradeCreateForm({
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {groups.map((group) => {
-              const selectable = group.availableUserCardId !== null;
+              const selectable = group.freeCount > 0;
               const selected = group.cardId === offeredCardId;
               return (
                 <li key={group.cardId}>
@@ -352,6 +407,9 @@ export default function TradeCreateForm({
                     disabled={!selectable || submitting}
                     aria-pressed={selected}
                     onClick={() => {
+                      // The quantity belongs to the card: start over at 1 when
+                      // another card is chosen, keep it on a repeated click.
+                      if (group.cardId !== offeredCardId) setOfferedQuantityDraft("1");
                       setOfferedCardId(group.cardId);
                       // The same card cannot be wanted (TRADE_SAME_CARD).
                       if (wantedCardId === group.cardId) setWantedCardId(null);
@@ -389,6 +447,63 @@ export default function TradeCreateForm({
               );
             })}
           </ul>
+        )}
+        {canOffer && (
+          // A number input (not a <select> like the wanted quantity below):
+          // up to maxOfferedQuantity (200) options would be unusable. The
+          // wanted quantity stays a select because it is at most 10.
+          <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2 text-sm text-gray-200">
+            <label htmlFor={offeredQuantityId} className="shrink-0 whitespace-nowrap">
+              {t("createStep1QuantityLabel")}
+            </label>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                aria-label={t("createStep1QuantityDecrease")}
+                disabled={submitting || offeredQuantity <= 1}
+                onClick={() => chooseOfferedQuantity(offeredQuantity - 1)}
+                className={stepperButtonClass}
+              >
+                −
+              </button>
+              <input
+                id={offeredQuantityId}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={offeredMax}
+                step={1}
+                value={offeredQuantityDraft}
+                disabled={submitting}
+                onChange={(event) => {
+                  setOfferedQuantityDraft(event.target.value);
+                  setErrorText(null);
+                }}
+                onBlur={() => setOfferedQuantityDraft(String(offeredQuantity))}
+                className="w-20 shrink-0 rounded-lg border border-gray-600 bg-gray-800 px-3 py-2 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+              />
+              <button
+                type="button"
+                aria-label={t("createStep1QuantityIncrease")}
+                disabled={submitting || offeredQuantity >= offeredMax}
+                onClick={() => chooseOfferedQuantity(offeredQuantity + 1)}
+                className={stepperButtonClass}
+              >
+                ＋
+              </button>
+              <button
+                type="button"
+                disabled={submitting || offeredQuantity >= offeredMax}
+                onClick={() => chooseOfferedQuantity(offeredMax)}
+                className={stepperButtonClass}
+              >
+                {t("createStep1QuantityMax")}
+              </button>
+            </div>
+            <span className="whitespace-nowrap text-gray-400">
+              {t("createStep1QuantityHint", { max: offeredMax })}
+            </span>
+          </div>
         )}
       </section>
 
@@ -479,9 +594,10 @@ export default function TradeCreateForm({
             />
           )}
           {choiceCards.length > 0 && (
-            // A native <select> (1..max) instead of a free number input:
-            // no parsing/clamping of typed text, and every value offered
-            // is one the API accepts. Options include the unit in their
+            // The wanted quantity (at most 10) is a native <select>: no
+            // parsing/clamping of typed text, and every value offered is one
+            // the API accepts. (The offered quantity above goes up to 200, so
+            // it is a number input instead.) Options include the unit in their
             // text so assistive technology need not interpret the ×N badge.
             <label className="mt-4 flex min-w-0 flex-wrap items-center gap-2 text-sm text-gray-200">
               <span className="shrink-0 whitespace-nowrap">
@@ -515,23 +631,20 @@ export default function TradeCreateForm({
           {/* 確認文へ名前を埋め込む箇所は共通ヘルパーを通す。欲しいカードは名前が
               非公開だと name が "" で来るため、そのまま埋め込むと空欄になる。 */}
           {isAuction
-            ? offered && durationHours !== null
+            ? offered && canOffer && durationHours !== null
               ? t("createAuctionConfirmSummary", {
                   offeredCard: cardLabel(offered),
+                  count: offeredQuantity,
                   duration: t(DURATION_LABEL_KEYS[durationHours]),
                 })
               : t("createAuctionConfirmPending")
-            : offered && wanted
-            ? wantedQuantity > 1
-              ? t("createConfirmSummaryMultiple", {
-                  offeredCard: cardLabel(offered),
-                  wantedCard: cardLabel(wanted),
-                  count: wantedQuantity,
-                })
-              : t("createConfirmSummary", {
-                  offeredCard: cardLabel(offered),
-                  wantedCard: cardLabel(wanted),
-                })
+            : offered && canOffer && wanted
+            ? t("createConfirmSummary", {
+                offeredCard: cardLabel(offered),
+                offeredCount: offeredQuantity,
+                wantedCard: cardLabel(wanted),
+                wantedCount: wantedQuantity,
+              })
             : t("createConfirmPending")}
         </p>
         <p className="mt-2 text-xs text-gray-400">{t("createLimitNotice")}</p>

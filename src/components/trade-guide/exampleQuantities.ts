@@ -12,9 +12,15 @@
 export const EXAMPLE_ACCEPT_GIVE = 2;
 export const EXAMPLE_ACCEPT_GET = 1;
 
-/** Creating a listing: you give EXAMPLE_OFFER_GIVE card and want EXAMPLE_OFFER_WANT copies. */
-export const EXAMPLE_OFFER_GIVE = 1;
+/**
+ * Creating a listing: you give EXAMPLE_OFFER_GIVE copies and want EXAMPLE_OFFER_WANT
+ * copies. Both are more than 1 so the example shows that either side can be multiple.
+ */
+export const EXAMPLE_OFFER_GIVE = 2;
 export const EXAMPLE_OFFER_WANT = 3;
+
+/** The auction example: this many copies of one card are put up in a single auction. */
+export const EXAMPLE_AUCTION_OFFERED = 2;
 
 /** The auction example: the card is listed for this many hours (one of the real durations). */
 export const EXAMPLE_AUCTION_DURATION_HOURS = 72;

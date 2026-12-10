@@ -40,6 +40,7 @@ vi.mock("@/lib/trade", () => ({
   // The page passes this constant to the create form (#1789); the real module
   // pulls in the DB layer, so the value is mirrored here.
   TRADE_MAX_WANTED_QUANTITY: 10,
+  TRADE_MAX_OFFERED_QUANTITY: 200,
   getTradeBoardStreamer: mocks.getTradeBoardStreamer,
   listWantableCards: mocks.listWantableCards,
   listTradeableOwnedCopies: mocks.listTradeableOwnedCopies,

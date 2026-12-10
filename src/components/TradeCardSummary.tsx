@@ -37,8 +37,9 @@ interface TradeCardSummaryProps {
   streamer?: TradeCardStreamer | null;
   size?: "sm" | "lg";
   /**
-   * Copies exchanged on this side (#1789). Only the wanted side of an offer
-   * can be > 1; a "×N" badge is shown then, so a multi-copy offer is never
+   * Copies exchanged on this side: the offered quantity of an offer / auction,
+   * the wanted quantity of an offer (#1789), or the quantity of a bid. A "×N"
+   * badge is shown when it is more than 1, so a multi-copy trade is never
    * mistaken for a 1:1 trade.
    */
   quantity?: number;
