@@ -19,7 +19,9 @@ import {
   getStorageBonusBytes,
   reserveStorageUsage,
 } from './storage-db';
-import { getPlanStorageBytes } from './plan';
+import { getPlanStorageBytes, getUserPlanSnapshot } from './plan';
+import { PLAN_STORAGE_BONUS } from './plan-constants';
+import { sha256Prefix } from './crypto-utils';
 
 export interface StorageUsage {
   userUsage: number;
@@ -82,6 +84,57 @@ export async function getStorageUsage(userPrefix?: string, twitchUserId?: string
       globalLimitBytes: UPLOAD_CONFIG.GLOBAL_STORAGE_LIMIT,
       planOverLimit: false,
     };
+  }
+}
+
+/**
+ * Get storage usage for dashboard display without revalidating Twitch state.
+ * ダッシュボード表示専用に、Twitch 状態の再検証を伴わないストレージ使用量を取得
+ *
+ * 通常の getStorageUsage() は getPlanStorageBytes() 経由で getUserPlan() を使い、
+ * サブスクキャッシュ期限切れ時には Twitch OAuth/Helix API まで同期的に待つ。
+ * アップロード可否や容量予約では最新性が必要なためその挙動を維持する一方、
+ * ダッシュボードの警告表示は「前回確認済みのプラン状態」で十分であり、
+ * 外部 API 障害・遅延で最初の UI を遅らせるべきではない。
+ *
+ * そのためここでは getUserPlanSnapshot()（DB に保存済みのライセンス/サブスク
+ * 状態だけを見る cached helper）からプランを引く。表示専用であり、失敗しても
+ * アップロード可否へ影響させないよう、例外時は fail-closed な使用量ではなく
+ * null を返して警告バナー自体を省略する。
+ *
+ * @param twitchUserId - Twitch ユーザーID
+ * @returns 表示用のストレージ使用量。取得失敗時は null
+ */
+export async function getStorageUsageForDisplay(twitchUserId: string): Promise<StorageUsage | null> {
+  try {
+    // sha256Prefix はユーザーのストレージ prefix と同じ規約で計算する。
+    // 既存のアップロード経路と一致させることで、表示使用量と実際の課金対象がずれない。
+    // Web Crypto だけの短い変換なので先に確定し、以降の3系統（使用量・キャンペーン
+    // ボーナス・保存済みプラン）は独立したDB読み取りとして並列化する。
+    const prefix = await sha256Prefix(twitchUserId);
+    const [actualDbUsage, bonusBytes, plan] = await Promise.all([
+      getStorageUsageFromDB(prefix),
+      getStorageBonusBytes(twitchUserId),
+      getUserPlanSnapshot(twitchUserId),
+    ]);
+    const planBytes = PLAN_STORAGE_BONUS[plan];
+    const effectiveLimit = UPLOAD_CONFIG.USER_STORAGE_LIMIT + bonusBytes + planBytes;
+
+    return {
+      userUsage: actualDbUsage.userUsage,
+      globalUsage: actualDbUsage.globalUsage,
+      userLimitReached: actualDbUsage.userUsage >= effectiveLimit,
+      globalLimitReached: actualDbUsage.globalLimitReached,
+      userLimitBytes: effectiveLimit,
+      globalLimitBytes: UPLOAD_CONFIG.GLOBAL_STORAGE_LIMIT,
+      planOverLimit: actualDbUsage.userUsage > effectiveLimit,
+    };
+  } catch (error) {
+    // 表示専用の警告が原因でダッシュボード本文まで落とさない。アップロード経路は
+    // 引き続き getStorageUsage() の fail-closed 挙動を使うため、ここでの null は
+    // 「容量不明でも保存を許可する」意味を持たない。
+    logger.warn('[StorageUsage] Failed to get display storage usage:', error);
+    return null;
   }
 }
 

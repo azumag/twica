@@ -4,7 +4,7 @@
 
 同一リポジトリの `preview` から `main` へ昇格する PR では、PR 本文の最初の `## このリリースで変わること` セクションを、人間向けリリース要約の正本として扱う。
 
-`.github/workflows/notify-discord-main-merge.yml` は、このセクションを HTML コメント除去・リンク表記のサニタイズ後に Discord 通知へ再利用する。昇格 PR の validate job は、同セクションに意味のある本文が存在することを確認する。
+`.github/workflows/notify-discord-main-merge.yml` の `validate-promotion-summary` job は、同セクションに意味のある本文が存在することをマージ前に確認する。マージ後は `.github/workflows/notify-discord-on-push.yml` が、このセクションを HTML コメント除去・リンク表記のサニタイズ後に Discord 通知へ再利用する。
 
 ## 実差分との関係
 
@@ -16,7 +16,7 @@
 
 `preview` にマージされた機能 PR や `main` に直接マージされた PR でも通知 workflow 自体は動作するが、同一リポジトリの `preview → main` だけを canonical な昇格経路として扱う。
 
-- `preview` へマージする機能 PR には、同じ workflow から未リリースの preview 配備として通知する。これは昇格要約の契約外であり、通知本文はサニタイズした PR タイトル（対象セクションがある場合だけその本文）を使う。この通知の有効化は、workflow が既定ブランチ `main` に載ってからになる（`docs/discord-main-merge-notification.md` 参照）。
+- `preview` へマージする機能 PR には、push 通知 workflow から未リリースの preview 配備として通知する。これは昇格要約の契約外であり、通知本文はサニタイズした PR タイトル（対象セクションがある場合だけその本文）を使う。preview 向け通知は workflow が `preview` ブランチに載った時点、main 向け通知は workflow が `main` ブランチに載った時点で有効になる（`docs/discord-main-merge-notification.md` 参照）。
 - 同一リポジトリからの direct-to-main PR は、対象セクションがあれば利用し、無ければ PR タイトルへフォールバックする。
 - fork 由来 PR は PR 本文を通知入力として信頼せず、PR タイトルへフォールバックする。
 

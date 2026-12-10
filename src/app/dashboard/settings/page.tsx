@@ -169,6 +169,12 @@ export default async function SettingsPage({
         // 列未デプロイのデプロイ窓では実行時に undefined になり得るため `?? null` でフォールバック。
         defaultPackName: streamerData.streamer.default_card_pack_name ?? null,
       }}
+      guaranteeContext={{
+        customRarities: streamerData.streamer.custom_rarities ?? [],
+        rarityWeights: streamerData.streamer.rarity_weights ?? null,
+        rarityWeightsScope: streamerData.streamer.rarity_weights_scope ?? null,
+        packRarityWeights: streamerData.streamer.pack_rarity_weights ?? null,
+      }}
       initialModeHint={hasAdvancedSettingsInUse ? "advanced" : "simple"}
       initialSectionId={requestedSection}
     />

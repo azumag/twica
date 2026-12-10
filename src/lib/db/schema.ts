@@ -575,6 +575,31 @@ export const streamerAdditionalGachaRewardsWithPackNames = pgTable('streamer_add
 })
 
 /**
+ * 確定枠（guaranteed_rarities / guaranteed_count, 20261130120000）まで含む追加報酬の定義。
+ *
+ * 本体・WithPackNames に列を足さない理由は WithPackNames と同じ: 追加報酬の `.insert()` /
+ * 引数なし `.returning()` は定義の全列を列挙するため、足すと migration 未適用のデプロイ窓で
+ * 確定と無関係な作成・更新まで 42703 になる。この定義は次の経路だけが使う。
+ *   - 読み取り（GET・bootstrap・EventSub 抽選）: 最初にこの定義で SELECT し、確定列の 42703
+ *     なら従来チェイン（確定列なし）へ落として `[] / 0` を補う。
+ *   - 書き込み: 確定が有効（guaranteed_count > 0）な POST / PUT、および PUT の draw_count 変更時の
+ *     保証解除・切り詰め。確定列の 42703 は 503（設定の黙った欠落を防ぐ。保証なしの保存は
+ *     この定義を使わず従来経路のまま続行する）。
+ *
+ * reward_pack_names も含めるのは、確定列を持つ DB には必ず先行 migration（20261108120000）
+ * の列もあるため（migration は順に適用される）。定義を1つに保ち、フォールバックの組み合わせ
+ * 爆発を避ける。
+ */
+export const streamerAdditionalGachaRewardsWithGuarantee = pgTable('streamer_additional_gacha_rewards', {
+  ...additionalGachaRewardBaseColumns(),
+  reward_pack_names: jsonb('reward_pack_names').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  // 20261130120000: 確定枠の対象レアリティ群（[] = 確定なし）。要素の存在検証はアプリ層。
+  guaranteed_rarities: jsonb('guaranteed_rarities').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  // 20261130120000: N連の末尾に適用する確定枚数（0 = 確定なし。CHECK: <= draw_count <= 15）。
+  guaranteed_count: integer('guaranteed_count').notNull().default(0),
+})
+
+/**
  * Issue #2005 (任意2): collection_name 列欠落窓（#393 フォールバック）の
  * INSERT 再試行用の縮退定義。`.insert()` は values に無い列も `default` として
  * 列挙するため、payload からキーを delete するだけでは列を剥がせない。

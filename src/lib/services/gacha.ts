@@ -21,6 +21,7 @@ import {
   gachaHistory,
   gachaHistoryEventTombstones,
   streamerAdditionalGachaRewards,
+  streamerAdditionalGachaRewardsWithGuarantee,
   streamerAdditionalGachaRewardsWithPackNames,
   streamerEventSubGachaRead,
   streamers,
@@ -28,6 +29,11 @@ import {
 } from '@/lib/db/schema'
 import { CARD_ISSUANCE_MESSAGES } from '@/lib/card-issuance'
 import { resolveEffectiveRewardPackNames } from '@/lib/validation/collection-name'
+import {
+  GUARANTEE_COLUMN_NAMES,
+  normalizeStoredGuaranteedCount,
+  normalizeStoredGuaranteedRarities,
+} from '@/lib/validation/gacha-guarantee'
 import { buildPackScopePredicate } from '@/lib/collections/pack-scope'
 import { computeEffectiveWeights, resolveRarityWeightsForPool } from '@/lib/rarity-weight-calculator'
 
@@ -262,6 +268,14 @@ export interface ExecuteGachaParams {
    */
   collectionNames?: readonly string[]
   /**
+   * レアリティ確定枠: この1枠だけ、指定レアリティのカードから抽選する（N連の末尾
+   * guaranteed_count 枠に executeGachaDraws が付ける）。空/未指定は通常抽選。
+   * 確定プール（availableCards のうち該当レアリティ）が空・選択不能（重み0等）・
+   * limit_reached で尽きた場合は、ガチャを失敗させず通常プールへフォールバックして
+   * logger.warn に残す（視聴者はポイントを消費済みで、カードを渡せない方が被害が大きい）。
+   */
+  guaranteedRarities?: readonly string[]
+  /**
    * Issue #579 (#576 フェーズ2): パック内レアリティ自動配分に使う配信者の
    * 重み設定。collectionName が未指定の場合や手動モードの場合は無視され、
    * 従来どおり drop_rate ベースの抽選になる。
@@ -356,6 +370,15 @@ interface ExecuteGachaDrawsParams {
    */
   collectionNames?: readonly string[]
   /**
+   * レアリティ確定枠（追加報酬の guaranteed_rarities / guaranteed_count）。count>0 かつ
+   * rarities が非空のとき、N連の末尾 count 枠（index >= drawCount - count）だけに確定
+   * フィルタを渡す。「末尾」にするのは、EventSub 再送による resumeFromIndex > 0 の
+   * 途中再開でも、各 index が確定枠かどうかが index と drawCount だけで決まり、
+   * 状態を持たず冪等に再現できるため（先頭側に置くと再開位置によって枠数が食い違う）。
+   * null/undefined/count=0 は確定なし。単発（drawCount<=1）では無視する。
+   */
+  guarantee?: { rarities: readonly string[]; count: number } | null
+  /**
    * Issue #579 (#576 フェーズ2): 各ドローに同じ重み設定を forward する
    * (複数枚ドローでも同じレアリティ配分を一貫して適用するため)。
    */
@@ -426,6 +449,7 @@ export class GachaService {
         rewardCost,
         collectionName,
         collectionNames,
+        guaranteedRarities,
         weightsConfig,
         rewardId,
         chatOutbox,
@@ -625,6 +649,12 @@ export class GachaService {
       // かけ続けることを防ぐため。プールが尽きた場合、または再試行上限に
       // 達した場合のみ soldOut を返す。
       //
+      // #2130: 再試行上限は確定プールと通常プールで別カウントにする。共有
+      // カウンタだと、確定プール(ユニークカード=上限到達しやすい)での
+      // limit_reached が通常プールの再試行余地を食い、通常プールに選べる
+      // カードが残っていても soldOut になり得た。確定プール側が上限に達した
+      // 場合は soldOut ではなく通常プールへの縮退(既存の warnGuaranteeFallback
+      // と同じ方針)とし、通常プールは独自の上限まで再試行する。
       // Issue #1300: previousCardIdInput は「取得済みの値」または「並列起動
       // 済みの未解決Promise」のどちらでもありうる。消費点はこの先の
       // selectCardFromPool のみなので、ここに来た時点(=早期returnを全て
@@ -633,9 +663,58 @@ export class GachaService {
       const previousCardId = await Promise.resolve(previousCardIdInput)
       const MAX_LIMIT_REACHED_RETRIES = 5
       let pool = availableCards
+      // プール別の limit_reached 回数。どちらのプールで選ばれたカードが
+      // limit_reached になったかでインクリメント先を分ける。
+      let guaranteedLimitReachedCount = 0
+      let normalLimitReachedCount = 0
+      // 確定プールの再試行上限に達したら true。以降の試行は通常プールのみ
+      // から選ぶ(確定プールに残カードがあっても選ばない)。
+      let guaranteeRetriesExhausted = false
 
-      for (let attempt = 1; ; attempt += 1) {
-        const selectedCard = this.selectCardFromPool(pool, resolvedRarityWeights, previousCardId)
+      // レアリティ確定枠: 確定プールは「現在の pool のうち該当レアリティ」を毎回導出する。
+      // limit_reached で外したカードは pool から消えるので、確定プールと通常プールの
+      // 両方から同時に除外され、通常プールへフォールバックしたときに売り切れ済みの
+      // カードを選び直すことがない（別々に管理すると片方に残って再選択しうる）。
+      const guaranteedRaritySet = new Set(guaranteedRarities ?? [])
+      let guaranteeFallbackLogged = false
+      const warnGuaranteeFallback = (reason: string) => {
+        // 1回の抽選でフォールバック理由を何度も出さない（再試行で同じ理由が続くため）。
+        if (guaranteeFallbackLogged) return
+        guaranteeFallbackLogged = true
+        logger.warn('Guaranteed rarity draw fell back to the normal pool', {
+          reason,
+          streamerId,
+          eventId,
+          guaranteedRarities: [...guaranteedRaritySet],
+        })
+      }
+
+      for (;;) {
+        let selectedCard: GachaCard | null = null
+        // この試行で確定プールから選ばれたか。limit_reached 時にどちらの
+        // 再試行カウンタを進めるかの判定に使う。
+        let selectedFromGuaranteedPool = false
+        if (!guaranteeRetriesExhausted && guaranteedRaritySet.size > 0) {
+          const guaranteedPool = pool.filter((card) => guaranteedRaritySet.has(card.rarity))
+          if (guaranteedPool.length === 0) {
+            // 該当レアリティのカードが無い（パック内に存在しない・全て売り切れ・
+            // 削除済みカスタムレアリティなど）。
+            warnGuaranteeFallback('guaranteed pool is empty')
+          } else {
+            // 重みの解決・自動配分・反復抑制は通常抽選と同じ selectCardFromPool を、
+            // 確定プールだけに対して使う（自動モードでは確定プール内の存在レアリティ間で
+            // 重みが再正規化される）。重み合計0などで null なら通常プールへ進む。
+            selectedCard = this.selectCardFromPool(guaranteedPool, resolvedRarityWeights, previousCardId)
+            if (!selectedCard) {
+              warnGuaranteeFallback('guaranteed pool has no selectable weight')
+            } else {
+              selectedFromGuaranteedPool = true
+            }
+          }
+        }
+        if (!selectedCard) {
+          selectedCard = this.selectCardFromPool(pool, resolvedRarityWeights, previousCardId)
+        }
 
         if (!selectedCard) {
           return err('Failed to select card')
@@ -705,8 +784,23 @@ export class GachaService {
 
         if (rpcResult?.limit_reached) {
           pool = pool.filter((card) => card.id !== selectedCard.id)
-          if (attempt >= MAX_LIMIT_REACHED_RETRIES || pool.length === 0) {
+          if (pool.length === 0) {
             return err(CARD_ISSUANCE_MESSAGES.soldOut)
+          }
+          if (selectedFromGuaranteedPool) {
+            guaranteedLimitReachedCount += 1
+            if (guaranteedLimitReachedCount >= MAX_LIMIT_REACHED_RETRIES) {
+              // 確定プールの limit_reached が上限まで続いた場合は、soldOut に
+              // せず通常プールへ縮退する（既存のフォールバック方針と同じ）。
+              // 通常プール側の再試行カウンタは別枠なので、まだ再試行できる。
+              guaranteeRetriesExhausted = true
+              warnGuaranteeFallback('guaranteed pool retries exhausted')
+            }
+          } else {
+            normalLimitReachedCount += 1
+            if (normalLimitReachedCount >= MAX_LIMIT_REACHED_RETRIES) {
+              return err(CARD_ISSUANCE_MESSAGES.soldOut)
+            }
           }
           continue
         }
@@ -1232,9 +1326,15 @@ export class GachaService {
       rewardCost,
       collectionName,
       collectionNames,
+      guarantee,
       weightsConfig,
       rewardId,
     } = params
+    // 確定枠の枚数。drawCount を超える分は無視し、単発は確定なし（ExecuteGachaDrawsParams 参照）。
+    const guaranteedSlots =
+      guarantee && drawCount > 1 && guarantee.rarities.length > 0
+        ? Math.min(Math.max(guarantee.count, 0), drawCount)
+        : 0
     const cards: GachaCard[] = []
     let firstResult: GachaResult | null = null
     let persistedBatchCards: GachaCard[] | null = null
@@ -1293,6 +1393,8 @@ export class GachaService {
         rewardCost: drawRewardCost,
         collectionName,
         collectionNames,
+        guaranteedRarities:
+          guarantee && index >= drawCount - guaranteedSlots ? guarantee.rarities : undefined,
         weightsConfig,
         rewardId,
         chatOutbox: eventId
@@ -1548,7 +1650,8 @@ export class GachaService {
       const executeAndAttachStreamer = async (
         drawCount = 1,
         collectionName?: string | null,
-        collectionNames?: readonly string[]
+        collectionNames?: readonly string[],
+        guarantee?: { rarities: readonly string[]; count: number } | null
       ): Promise<Result<GachaResult>> => {
         const scope = collectionNames ? toDrawScope(collectionNames) : { collectionName, collectionNames: undefined }
         const result = await this.executeGachaDraws({
@@ -1560,6 +1663,7 @@ export class GachaService {
           rewardCost: event.reward.cost,
           collectionName: scope.collectionName,
           collectionNames: scope.collectionNames,
+          guarantee,
           weightsConfig: {
             rarityWeightsScope: streamer.rarity_weights_scope,
             rarityWeights: streamer.rarity_weights,
@@ -1613,51 +1717,85 @@ export class GachaService {
         // Issue #1994: 複数パック割り当て。列欠落フォールバック時は [] 補完
         // （= 旧単一列を読む）。
         reward_pack_names: unknown
+        // レアリティ確定枠。列欠落フォールバック時は []（= 確定なし）/ 0 補完。
+        guaranteed_rarities: unknown
+        guaranteed_count: unknown
       } | null
       let additionalError: GachaReadDriverError | null
-      try {
+      const additionalRewardWhere = and(
+        eq(streamerAdditionalGachaRewards.streamer_id, streamer.id),
+        eq(streamerAdditionalGachaRewards.reward_id, event.reward.id),
+      )
+      // 読み取りの縮退チェイン（新しい列の定義ほど先に試す）:
+      //   1. 確定列まで含む全列（通常はここで成功。EventSub のホットパスなので追加往復なし）
+      //   2. 確定列が未デプロイ（42703 で列名が確定列）: reward_pack_names までの定義 + 確定なし補完
+      //   3. reward_pack_names が未デプロイ（1 か 2 の失敗列名）: 本体定義の旧単一列のみ +
+      //      確定なし・パック空補完
+      // 各段の判定は「その段で失敗した列名」に限る（isPgMissingNamedColumnError）。接続断など
+      // 列欠落以外のエラーは握りつぶさず additionalError へ畳む（従来と同じ）。
+      const readAdditionalReward = async () => {
+        try {
+          const rows = await withDbRetry(async () => {
+            const { db } = await getDb()
+            return db.select({
+              id: streamerAdditionalGachaRewardsWithGuarantee.id,
+              draw_count: streamerAdditionalGachaRewardsWithGuarantee.draw_count,
+              is_raid_limited: streamerAdditionalGachaRewardsWithGuarantee.is_raid_limited,
+              collection_name: streamerAdditionalGachaRewardsWithGuarantee.collection_name,
+              reward_pack_names: streamerAdditionalGachaRewardsWithGuarantee.reward_pack_names,
+              guaranteed_rarities: streamerAdditionalGachaRewardsWithGuarantee.guaranteed_rarities,
+              guaranteed_count: streamerAdditionalGachaRewardsWithGuarantee.guaranteed_count,
+            }).from(streamerAdditionalGachaRewardsWithGuarantee).where(additionalRewardWhere).limit(1)
+          }, 'gacha:executeGachaForEventSub:additionalReward', { idempotent: true })
+          return rows[0] ?? null
+        } catch (error) {
+          const missingGuarantee = isPgMissingNamedColumnError(error, GUARANTEE_COLUMN_NAMES)
+          // PostgreSQL は SELECT 列のうち最初に見つけた欠落列だけを報告する。reward_pack_names は
+          // 確定列より前に並べているので、両方未デプロイならこちらが先に報告される。
+          const missingPackNames = isPgMissingNamedColumnError(error, ['reward_pack_names'])
+          if (!missingGuarantee && !missingPackNames) {
+            throw error
+          }
+          if (missingGuarantee) {
+            // 確定列だけ未デプロイ: パック列までの定義で再読込し、確定なしを補う。
+            try {
+              const rows = await withDbRetry(async () => {
+                const { db } = await getDb()
+                return db.select({
+                  id: streamerAdditionalGachaRewardsWithPackNames.id,
+                  draw_count: streamerAdditionalGachaRewardsWithPackNames.draw_count,
+                  is_raid_limited: streamerAdditionalGachaRewardsWithPackNames.is_raid_limited,
+                  collection_name: streamerAdditionalGachaRewardsWithPackNames.collection_name,
+                  reward_pack_names: streamerAdditionalGachaRewardsWithPackNames.reward_pack_names,
+                }).from(streamerAdditionalGachaRewardsWithPackNames).where(additionalRewardWhere).limit(1)
+              }, 'gacha:executeGachaForEventSub:additionalReward(no guarantee)', { idempotent: true })
+              return rows[0] ? { ...rows[0], guaranteed_rarities: [], guaranteed_count: 0 } : null
+            } catch (packNamesError) {
+              // Issue #1994: reward_pack_names 列も未デプロイなら、新列を除いた
+              // 本体定義で再試行し旧単一列だけで動作する（メイン報酬と同じ規約）。
+              if (!isPgMissingNamedColumnError(packNamesError, ['reward_pack_names'])) {
+                throw packNamesError
+              }
+            }
+          }
+        }
         const rows = await withDbRetry(async () => {
           const { db } = await getDb()
           return db.select({
-            id: streamerAdditionalGachaRewardsWithPackNames.id,
-            draw_count: streamerAdditionalGachaRewardsWithPackNames.draw_count,
-            is_raid_limited: streamerAdditionalGachaRewardsWithPackNames.is_raid_limited,
-            collection_name: streamerAdditionalGachaRewardsWithPackNames.collection_name,
-            reward_pack_names: streamerAdditionalGachaRewardsWithPackNames.reward_pack_names,
-          }).from(streamerAdditionalGachaRewardsWithPackNames).where(and(
-            eq(streamerAdditionalGachaRewards.streamer_id, streamer.id),
-            eq(streamerAdditionalGachaRewards.reward_id, event.reward.id),
-          )).limit(1)
-        }, 'gacha:executeGachaForEventSub:additionalReward', { idempotent: true })
-        additionalReward = rows[0] ?? null
+            id: streamerAdditionalGachaRewards.id,
+            draw_count: streamerAdditionalGachaRewards.draw_count,
+            is_raid_limited: streamerAdditionalGachaRewards.is_raid_limited,
+            collection_name: streamerAdditionalGachaRewards.collection_name,
+          }).from(streamerAdditionalGachaRewards).where(additionalRewardWhere).limit(1)
+        }, 'gacha:executeGachaForEventSub:additionalReward(no pack_names)', { idempotent: true })
+        return rows[0] ? { ...rows[0], reward_pack_names: [], guaranteed_rarities: [], guaranteed_count: 0 } : null
+      }
+      try {
+        additionalReward = await readAdditionalReward()
         additionalError = null
       } catch (error) {
-        // Issue #1994: reward_pack_names 列のみ未デプロイなら、新列を除いた
-        // 本体定義で再試行し旧単一列だけで動作する（メイン報酬と同じ規約）。
-        if (isPgMissingNamedColumnError(error, ['reward_pack_names'])) {
-          try {
-            const rows = await withDbRetry(async () => {
-              const { db } = await getDb()
-              return db.select({
-                id: streamerAdditionalGachaRewards.id,
-                draw_count: streamerAdditionalGachaRewards.draw_count,
-                is_raid_limited: streamerAdditionalGachaRewards.is_raid_limited,
-                collection_name: streamerAdditionalGachaRewards.collection_name,
-              }).from(streamerAdditionalGachaRewards).where(and(
-                eq(streamerAdditionalGachaRewards.streamer_id, streamer.id),
-                eq(streamerAdditionalGachaRewards.reward_id, event.reward.id),
-              )).limit(1)
-            }, 'gacha:executeGachaForEventSub:additionalReward(no pack_names)', { idempotent: true })
-            additionalReward = rows[0] ? { ...rows[0], reward_pack_names: [] } : null
-            additionalError = null
-          } catch (fallbackError) {
-            additionalReward = null
-            additionalError = normalizePgReadError(fallbackError)
-          }
-        } else {
-          additionalReward = null
-          additionalError = normalizePgReadError(error)
-        }
+        additionalReward = null
+        additionalError = normalizePgReadError(error)
       }
 
       // Deploy-window fallback: only the collection_name column is missing.
@@ -1699,9 +1837,17 @@ export class GachaService {
           additionalReward.reward_pack_names,
           additionalReward.collection_name,
         )
-        logger.info(`Gacha triggered by additional reward: rewardId=${event.reward.id}, streamerId=${streamer.id}, drawCount=${drawCount}, raidLimited=${Boolean(additionalReward.is_raid_limited)}, packNames=${effectiveNames.length > 0 ? effectiveNames.join('|') : 'all'}`)
+        // レアリティ確定枠。DB の CHECK が count<=draw_count / N連のみを保証するが、
+        // 読み取り側でも drawCount の範囲へ丸める（executeGachaDraws が最終的に clamp する）。
+        const guaranteeRarities = normalizeStoredGuaranteedRarities(additionalReward.guaranteed_rarities)
+        const guaranteeCount = normalizeStoredGuaranteedCount(additionalReward.guaranteed_count)
+        const guarantee =
+          drawCount > 1 && guaranteeCount > 0 && guaranteeRarities.length > 0
+            ? { rarities: guaranteeRarities, count: Math.min(guaranteeCount, drawCount) }
+            : null
+        logger.info(`Gacha triggered by additional reward: rewardId=${event.reward.id}, streamerId=${streamer.id}, drawCount=${drawCount}, raidLimited=${Boolean(additionalReward.is_raid_limited)}, packNames=${effectiveNames.length > 0 ? effectiveNames.join('|') : 'all'}${guarantee ? `, guarantee=${guarantee.count}x[${guarantee.rarities.join('|')}]` : ''}`)
         // Issue #393/#1994: 追加報酬に紐付くパック（単一 or 和集合）で抽選対象を絞る
-        return await executeAndAttachStreamer(drawCount, undefined, effectiveNames)
+        return await executeAndAttachStreamer(drawCount, undefined, effectiveNames, guarantee)
       }
 
       return err('Reward ID mismatch')

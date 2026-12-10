@@ -67,8 +67,11 @@ export const metadata: Metadata = {
 //   「だれとも交換されずに終了」、使えなくなったカードは「また使える」。
 //   配信者向けの設定だけ、画面どおり「求めるカード」を引用する。
 //
-// このページは /guide（本番ではトレード入口がまだ非表示）からはリンクしない。
-// トレード画面共通の layout（src/app/trade/layout.tsx）にだけ「使い方」リンクを置く。
+// トレードは公開済みの機能（CARD_TRADE_UI_VISIBLE = true）。このページへの導線は2つだけ:
+//   - トレード画面（TradeGuideLink。/trade 系の各ページ）の「使い方」リンク
+//   - 機能リファレンス /guide/features の「カードトレード」セクション
+// /guide・フッター・トップページからは直接リンクしない（案内は /guide/features に集約し、
+// 手順とルールの詳細は重複して書かず、このページへ誘導する）。
 
 // 冒頭の「どれを使う？」3択（messages: choose.<key>.{title,description}）。
 // badge は対応するセクション見出しの文字と同じ。
