@@ -11,6 +11,7 @@ export const metadata: Metadata = {
 
 /**
  * リリースノートページ
+ * 2026年12月: カードトレード・交換所、確定枠、コレクション表示、配信演出・チャット通知
  * 2026年8月: チャネル・ランキング公開、画像取り込み、ガチャ/Twitch連携、運用保全
  * 2026年7月: カードパック初リリース・支援特典の拡充・内部安定性向上
  * 2026年3月〜6月: v1.31.0以降のカード管理・ガチャ体験・セキュリティ改善
@@ -51,6 +52,284 @@ export default async function ReleasesPage() {
           <h1 className="mb-10 text-3xl font-bold text-white">
             TwiCa リリースノート
           </h1>
+
+          {/*
+            2026年12月 - 8月以降の4か月分。途中経過ではなく掲載時点の画面で使える内容を、
+            利用者の目的別にまとめる。入口を非表示にしている機能（重複カードのバッジ設定）や、
+            後から作り直した旧仕様は載せない。支援特典が必要な項目はその旨を本文に明記する。
+          */}
+          <div className="mb-16">
+            <div className="mb-8">
+              <div className="mb-2 inline-block rounded-full bg-emerald-700 px-3 py-1 text-sm font-medium text-white">
+                2026年12月アップデート
+              </div>
+              <p className="mt-2 text-sm text-gray-500">2026-12-11</p>
+            </div>
+
+            <p className="mb-10 leading-relaxed text-gray-400">
+              8月のリリースノート以降の主な変更をまとめました。
+              視聴者どうしでカードを交換できるトレードとオークション、
+              配信者が決めたレートでカードを交換できる交換所を追加しています。
+              レアリティ確定枠、パックコンプリート報酬、アルバム表示など、
+              ガチャとコレクションの楽しみ方も広がりました。
+            </p>
+
+            <section className="mb-10">
+              <h2 className="mb-6 border-b border-gray-700 pb-3 text-2xl font-bold text-white">
+                カードの交換
+              </h2>
+
+              <div className="space-y-6">
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    カードトレードとオークション
+                  </h3>
+                  <p className="text-gray-400">
+                    視聴者どうしでカードを交換できるようになりました。
+                    出品して応じてもらう通常のトレードと、入札の中から出品者が選ぶオークションがあります。
+                    渡すカードは、同じ種類を200枚までまとめて出品できます。
+                  </p>
+                  <p className="mt-3 text-gray-400">
+                    配信者がユーザー設定の「配信者向け設定」でトレードを許可すると利用できます（初期状態はオフです）。
+                    別のチャネルのカードとの交換は、双方の配信者が許可している場合にできます。
+                    出品で「求めるカード」に指定できるカードを、配信者が限定することもできます。
+                    手順は
+                    <Link
+                      href="/guide/trade"
+                      className="mx-1 font-medium text-emerald-300 underline decoration-emerald-500/60 underline-offset-4 hover:text-emerald-200"
+                    >
+                      トレードの使い方ガイド
+                    </Link>
+                    で確認できます。
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    交換所
+                  </h3>
+                  <p className="text-gray-400">
+                    手持ちのカードを、配信者が決めたレートで別のカードに交換できるようになりました。
+                    交換相手を探す必要はなく、条件がそろえばその場で成立します。
+                    成立した交換は取り消せません。
+                  </p>
+                  <p className="mt-3 text-gray-400">
+                    配信者が交換ルールを用意すると、コレクションの配信者別ページや、
+                    トレードページの「交換所」タブから利用できます。
+                    詳しくは
+                    <Link
+                      href="/guide/features/exchange"
+                      className="mx-1 font-medium text-emerald-300 underline decoration-emerald-500/60 underline-offset-4 hover:text-emerald-200"
+                    >
+                      交換所の説明
+                    </Link>
+                    をご覧ください。
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="mb-10">
+              <h2 className="mb-6 border-b border-gray-700 pb-3 text-2xl font-bold text-white">
+                ガチャと引き換え
+              </h2>
+
+              <div className="space-y-6">
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    レアリティ確定枠
+                  </h3>
+                  <p className="text-gray-400">
+                    複数連ガチャの最後の何枠かを、選んだレアリティから確定で排出できるようになりました
+                    （例: 最後の1枠はエピック以上）。
+                    配信設定の「引き換え」にある「追加の引き換え設定」で指定します。
+                    対象のカードが売り切れなどで選べない場合、その枠は通常の抽選になります。
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    引き換えごとのカードパック設定
+                  </h3>
+                  <p className="text-gray-400">
+                    追加の引き換えは、登録した後でもカードパックと排出枚数を変更できるようになりました。
+                  </p>
+                  <p className="mt-3 text-gray-400">
+                    支援特典では、1つの引き換えに複数のカードパックを指定して、
+                    まとめた中から抽選できます。特典の内容は
+                    <Link
+                      href="/plans"
+                      className="mx-1 font-medium text-emerald-300 underline decoration-emerald-500/60 underline-offset-4 hover:text-emerald-200"
+                    >
+                      支援特典ページ
+                    </Link>
+                    で確認できます。
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    抽選の改善
+                  </h3>
+                  <p className="text-gray-400">
+                    設定した排出率を保ったまま、直前に出たカードが続けて出にくくなりました。
+                  </p>
+                  <p className="mt-3 text-gray-400">
+                    パックを指定してレアリティの自動配分を使う場合に、カードの枚数が多いと
+                    実際の排出率が設定からずれることがあった不具合も修正しました。
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="mb-10">
+              <h2 className="mb-6 border-b border-gray-700 pb-3 text-2xl font-bold text-white">
+                コレクション
+              </h2>
+
+              <div className="space-y-6">
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    パックコンプリート報酬
+                  </h3>
+                  <p className="text-gray-400">
+                    パックのカードをすべて集めた視聴者に、配信者が選んだ報酬カードを自動で付与できるようになりました。
+                    カード管理の「パック管理」で設定します。
+                    報酬には、ガチャで排出されない（配布停止中の）カードを指定します。
+                  </p>
+                  <p className="mt-3 text-gray-400">
+                    支援特典がなくても、デフォルトパックのみには報酬を設定できます。
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    アルバム表示とマイコレクションの整理
+                  </h3>
+                  <p className="text-gray-400">
+                    コレクションページに、カード画像だけを3×3などの決まった並びで見られる
+                    アルバム表示を追加しました。並びの大きさは配信者が設定できます。
+                  </p>
+                  <p className="mt-3 text-gray-400">
+                    マイコレクションでは、配信者を「最近獲得した順」「配信者名順」「コンプ率順」で
+                    並び替えたり、一覧から非表示にしたりできます。非表示にしてもカードはなくなりません。
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    未所持カードの公開範囲
+                  </h3>
+                  <p className="text-gray-400">
+                    未所持カードを見せる場合に、名前・画像・説明を項目ごとに公開・非公開にできるようになりました。
+                    名前を非公開にしたカードは、「#1」のような表示番号で表示されます。
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="mb-10">
+              <h2 className="mb-6 border-b border-gray-700 pb-3 text-2xl font-bold text-white">
+                配信演出とチャット通知
+              </h2>
+
+              <div className="space-y-6">
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    オーバーレイの演出と表示の安定化
+                  </h3>
+                  <p className="text-gray-400">
+                    エフェクトに、カードの縁から炎が立ちのぼる「オーラ」を追加しました。
+                  </p>
+                  <p className="mt-3 text-gray-400">
+                    カード画像の読み込みを待ってから表示するようにし、
+                    黒い画面や空のカードが出にくくなりました。
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    カスタムレアリティの配色
+                  </h3>
+                  <p className="text-gray-400">
+                    独自レアリティの文字色・グラデーション・光り方を、プレビューを見ながら設定できるようになりました。
+                    設定した配色は、コレクションやオーバーレイにも反映されます。
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    チャット通知
+                  </h3>
+                  <p className="text-gray-400">
+                    複数連ガチャの結果の送り方を、「1投稿にまとめる」（初期設定）、
+                    「数枚ずつ送る」、「1枚ずつ順番に送る」から選べるようになりました。
+                  </p>
+                  <p className="mt-3 text-gray-400">
+                    通知テンプレートに<code className="mx-1 text-gray-200">{"{packUnique}"}</code>と
+                    <code className="mx-1 text-gray-200">{"{packAll}"}</code>
+                    を入れると、引いたカードのパックをどこまで集めたか（例: 3/10）を表示できます。
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="mb-10">
+              <h2 className="mb-6 border-b border-gray-700 pb-3 text-2xl font-bold text-white">
+                画面と案内
+              </h2>
+
+              <div className="space-y-6">
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    ダッシュボードの使いやすさ
+                  </h3>
+                  <p className="text-gray-400">
+                    PCでは、主なページを左のサイドバーから開けるようになりました。
+                    また、ダッシュボードは読み込めた部分から順に表示されます。
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-2 text-lg font-semibold text-white">
+                    機能一覧ページ
+                  </h3>
+                  <p className="text-gray-400">
+                    TwiCaでできることと設定場所を調べられる
+                    <Link
+                      href="/guide/features"
+                      className="mx-1 font-medium text-emerald-300 underline decoration-emerald-500/60 underline-offset-4 hover:text-emerald-200"
+                    >
+                      機能一覧ページ
+                    </Link>
+                    を追加しました。
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="mb-10">
+              <h2 className="mb-6 border-b border-gray-700 pb-3 text-2xl font-bold text-white">
+                安定性と安全性
+              </h2>
+
+              <div className="space-y-6">
+                <div className="rounded-xl bg-gray-800 p-6">
+                  <h3 className="mb-3 text-lg font-semibold text-white">
+                    主な修正と強化
+                  </h3>
+                  <ul className="ml-4 list-disc space-y-2 text-gray-400">
+                    <li>Twitch側の一時的な不調でログインやチャット通知が失敗しにくいよう、再試行を改善</li>
+                    <li>ガチャ履歴を削除した後に、同じ引き換えのカードが再び発行されないように変更</li>
+                    <li>カードが多い場合に、コレクションの進捗が誤って「コンプリート」と表示される不具合を修正</li>
+                    <li>コンプリート報酬を受け取った後、コレクションに報酬の欄が表示されない不具合を修正（受け取ったカードは残っていて、操作は不要です）</li>
+                    <li>支援特典がないと効果音を設定できなかった不具合を修正（すべてのガチャで鳴らす効果音を1つ登録できます）</li>
+                    <li>非公開カードの情報の保護など、セキュリティを強化</li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+          </div>
 
           {/* 2026年8月 - 前回（7月）以降の変更を、内部実装ではなく利用者成果単位で整理 */}
           <div className="mb-16">

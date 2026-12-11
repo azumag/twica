@@ -1720,7 +1720,7 @@
           },
           "completion": {
             "title": "Pack completion rewards",
-            "description": "Automatically grant a reward card when a viewer collects every card in a pack. Only a card that is not drawn from the gacha (a paused card) can be the reward.",
+            "description": "Automatically grant a reward card when a viewer collects every card in a pack. Only a card that is not drawn from the gacha (a paused card) can be the reward. Even without a support benefit, you can set a reward, but only for the Default pack.",
             "where": "Card Management → “Pack Management” → “Choose a reward card” for the pack → “Set reward” (use “Remove” to undo)",
             "notes": "The reward card does not count toward completion, and <b>it cannot be resumed while it is set as a reward</b>. Viewers who have already completed the pack receive it the next time they open their collection, and <b>a grant cannot be revoked</b>. Changing or removing the reward leaves already-received cards in place and does not grant again for the same pack. The notice shown on receipt is fixed text, and there is no message setting."
           },
