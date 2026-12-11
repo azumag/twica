@@ -8,6 +8,27 @@ const source = readFileSync(
 );
 
 describe("releases page", () => {
+  it("places the December release ahead of the previous August release", () => {
+    const december = source.indexOf("2026年12月アップデート");
+    const august = source.indexOf("2026年8月アップデート");
+
+    expect(december).toBeGreaterThanOrEqual(0);
+    expect(august).toBeGreaterThan(december);
+    expect(source).toContain("2026-12-11");
+  });
+
+  it("documents the main user-facing changes since August", () => {
+    // 8月以降に利用者が使えるようになった機能と、詳しい説明への公開ページの導線を固定する。
+    // ログインが必要な /trade ではなく、誰でも読めるガイドへリンクする。
+    expect(source).toContain("カードトレードとオークション");
+    expect(source).toContain('href="/guide/trade"');
+    expect(source).toContain('href="/guide/features/exchange"');
+    expect(source).toContain('href="/guide/features"');
+    expect(source).toContain("レアリティ確定枠");
+    expect(source).toContain("パックコンプリート報酬（支援機能）");
+    expect(source).toContain("アルバム表示とマイコレクションの整理");
+  });
+
   it("places the August release ahead of the previous July release", () => {
     const august = source.indexOf("2026年8月アップデート");
     const july = source.indexOf("2026年7月アップデート");
