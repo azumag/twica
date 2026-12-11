@@ -1,11 +1,26 @@
 // Dedicated disposable PostgreSQL only. Apply the migration + minimal fixture
 // before running; never point PACK_REWARD_TEST_DATABASE_URL at a shared DB.
 import postgres from 'postgres';
-import { describe, it, expect, afterAll, beforeAll } from 'vitest';
+import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest';
+import { applyPackCompletionRewards } from '@/lib/services/pack-completion-reward';
+import type { Card } from '@/types/database';
+
+const app = vi.hoisted(() => ({ sql: null as unknown, warn: vi.fn() }));
+vi.mock('@/lib/db/client', () => ({ getDb: async () => ({ sql: app.sql }) }));
+vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
+vi.mock('@/lib/logger.server', () => ({ logger: { warn: app.warn } }));
+vi.mock('@/lib/maintenance/state', () => ({ getMaintenanceState: () => ({ mode: 'off' }) }));
+
 const url = process.env.PACK_REWARD_TEST_DATABASE_URL;
 const sql = url ? postgres(url, { max: 4 }) : null;
+// The application code gets its own client with the production setting
+// (src/lib/db/client.ts: fetch_types false). Under the default client above a
+// JS array binds fine, so a query that always fails in production would pass.
+const appSql = url ? postgres(url, { max: 2, fetch_types: false }) : null;
+app.sql = appSql;
 const streamer = '00000000-0000-0000-0000-000000000001';
 const bonus = '00000000-0000-0000-0000-000000000004';
+const normal = '00000000-0000-0000-0000-000000000003';
 describe.skipIf(!sql)('completion rewards actual PostgreSQL', () => {
   beforeAll(async () => {
     await sql!`TRUNCATE user_cards, pack_completion_reward_grants, pack_completion_rewards`;
@@ -13,7 +28,7 @@ describe.skipIf(!sql)('completion rewards actual PostgreSQL', () => {
     await sql!`UPDATE streamers SET card_pack_names='["A","B"]', pack_rarity_weights='{"A":{"rare":100}}' WHERE id=${streamer}::uuid`;
     await sql!`INSERT INTO user_cards(user_id,card_id) VALUES ('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003')`;
   });
-  afterAll(async () => { await sql?.end(); });
+  afterAll(async () => { await appSql?.end(); await sql?.end(); });
   it('grants exactly once concurrently without requiring the bonus', async () => {
     const [setting] = await sql!`SELECT set_pack_completion_reward(${streamer}::uuid, '__default__', ${bonus}::uuid) AS result`;
     expect(setting.result.ok).toBe(true);
@@ -59,5 +74,29 @@ describe.skipIf(!sql)('completion rewards actual PostgreSQL', () => {
     expect(rows.map(r => r.collection_name)).toEqual(['C']);
     const [owner] = await sql!`SELECT pack_rarity_weights FROM streamers WHERE id=${streamer}::uuid`;
     expect(owner.pack_rarity_weights).toEqual({ C: { rare: 100 } });
+  });
+  // The unit test fakes `sql`, so only a real server can reject a badly bound
+  // parameter. The service swallows its errors, hence the check on warnings.
+  it('shows granted rewards through the application service', async () => {
+    await sql!`TRUNCATE user_cards, pack_completion_reward_grants, pack_completion_rewards`;
+    await sql!`INSERT INTO user_cards(user_id,card_id) VALUES ('00000000-0000-0000-0000-000000000002',${normal}::uuid)`;
+    await sql!`SELECT set_pack_completion_reward(${streamer}::uuid, '__default__', ${bonus}::uuid)`;
+    const card = { id: normal, is_active: true, collection_name: null } as Card;
+    const open = () => applyPackCompletionRewards('viewer', streamer, [card], [{ ...card, count: 1 }]);
+
+    const first = await open();
+    expect(app.warn).not.toHaveBeenCalled();
+    expect(first.views).toMatchObject([{ collectionName: '__default__', state: 'grantedNow', card: { id: bonus } }]);
+    expect(first.rewardCardIds).toEqual([bonus]);
+    expect(first.cards.find(c => c.id === bonus)?.count).toBe(1);
+
+    // A second historical grant makes the lookup bind two ids.
+    await sql!`INSERT INTO pack_completion_reward_grants(twitch_user_id,streamer_id,collection_name,reward_card_id)
+      VALUES ('viewer',${streamer}::uuid,'retired',${normal}::uuid)`;
+    const reload = await open();
+    expect(app.warn).not.toHaveBeenCalled();
+    expect(reload.views).toMatchObject([{ collectionName: '__default__', state: 'granted', card: { id: bonus } }]);
+    expect([...reload.rewardCardIds].sort()).toEqual([normal, bonus]);
+    expect(reload.cards.map(c => c.id).sort()).toEqual([normal, bonus]);
   });
 });
