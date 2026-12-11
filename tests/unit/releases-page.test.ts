@@ -25,7 +25,11 @@ describe("releases page", () => {
     expect(source).toContain('href="/guide/features/exchange"');
     expect(source).toContain('href="/guide/features"');
     expect(source).toContain("レアリティ確定枠");
-    expect(source).toContain("パックコンプリート報酬（支援機能）");
+    expect(source).toContain("パックコンプリート報酬");
+    // コンプ報酬の設定には支援プランの判定がなく、特典がなくてもデフォルトパックには
+    // 設定できる。見出しで支援機能と言い切らず、使える範囲を本文で伝える。
+    expect(source).not.toContain("パックコンプリート報酬（支援機能）");
+    expect(source).toContain("支援特典がなくても、デフォルトパックのみには報酬を設定できます。");
     expect(source).toContain("アルバム表示とマイコレクションの整理");
   });
 

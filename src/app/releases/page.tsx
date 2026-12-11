@@ -190,12 +190,15 @@ export default async function ReleasesPage() {
               <div className="space-y-6">
                 <div className="rounded-xl bg-gray-800 p-6">
                   <h3 className="mb-2 text-lg font-semibold text-white">
-                    パックコンプリート報酬（支援機能）
+                    パックコンプリート報酬
                   </h3>
                   <p className="text-gray-400">
                     パックのカードをすべて集めた視聴者に、配信者が選んだ報酬カードを自動で付与できるようになりました。
                     カード管理の「パック管理」で設定します。
                     報酬には、ガチャで排出されない（配布停止中の）カードを指定します。
+                  </p>
+                  <p className="mt-3 text-gray-400">
+                    支援特典がなくても、デフォルトパックのみには報酬を設定できます。
                   </p>
                 </div>
 
