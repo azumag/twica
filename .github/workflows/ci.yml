@@ -141,6 +141,9 @@ jobs:
               - '.github/workflows/db-readonly-check-production.yml'
               - 'tests/fixtures/pack-completion-rewards-local.sql'
               - 'tests/integration/pack-completion-rewards-pg.test.ts'
+              # 上の suite が実DBへ流すクエリの本体。モックのunit testでは
+              # パラメータの渡し方の誤りを検出できないため、変更時は実PGで回す。
+              - 'src/lib/services/pack-completion-reward.ts'
               - 'tests/integration/chat-outbox-attempt-accounting-pg.test.ts'
               - 'tests/integration/storage-reservation-pg.test.ts'
               # 履歴削除後も event_id の冪等性を保つ墓石（trigger・RPC・再開位置）を
