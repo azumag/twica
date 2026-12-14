@@ -17,7 +17,7 @@
 | RATE_LIMIT_KV | `2dadcd9aa89b466d9c860a8930d458fa` | `6604c73cdb474d6a8a50b8afd4076d5f` | rate-limit、park、demo、token、directoryのprefix分離。環境間で共有しない |
 | R2_IMAGES | `twica-prod` | `twica-dev` | production TOMLのpreview_bucket_nameと、配備preview環境のbucket_nameは異なる概念 |
 | R2_SOUNDS | `twica-sound-prod` | `twica-sound-dev` | 同上 |
-| HYPERDRIVE_PLANETSCALE | `1dc2ec4d087e41a6931e8e18944c1fd2` | `5caf2d40d4f04fc49bc47053ab47ec22` | cache無効、origin接続上限10/5は外部設定の契約。値・接続先は変更しない |
+| HYPERDRIVE_PLANETSCALE | `1dc2ec4d087e41a6931e8e18944c1fd2` | `5caf2d40d4f04fc49bc47053ab47ec22` | cache無効、接続先は維持。origin接続上限はprod5/preview5を正とし、prodの外部設定変更（10→5）は `docs/handoff/2026-12-15-db-connection-exhaustion.md` の手順で別途適用する（実施までは10） |
 | OVERLAY_REALTIME_SERVICE | `twica-overlay-realtime` | `twica-overlay-realtime-preview` | 同一zone global fetchへの置換不可 |
 | 公開Twitch client ID | production用 | preview用 | ビルド値・callback・報酬の環境分離を維持 |
 | Overlay Worker | `twica-overlay-realtime` | `twica-overlay-realtime-preview` | `OVERLAY_ROOMS → OverlayRoom`、`OVERLAY_PRESENCE → OverlayPresence`。両方SQLite DO、v1/v2履歴。observability有効、rate-limit varsも両環境で同じ |

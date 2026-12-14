@@ -1240,6 +1240,245 @@ export async function processEventSubParkBacklog(env: Env): Promise<void> {
 }
 
 // =============================================================================
+// DB接続数監視（接続枠枯渇の再発検知）
+//
+// 2026-12-12の接続枠枯渇インシデント（docs/handoff/2026-12-15-db-connection-exhaustion.md）
+// の再発検知として、5分cronで pg_stat_activity の client backend 数を datname 別に数え、
+// 閾値以上または接続枯渇系のクエリ失敗があった場合に GitHub Issue を起票する。
+//
+// 設計上の注意（レビュー指摘の反映）:
+// - 重複抑止は backlog 監視と同じく専用ラベル + Issues List API (state=open) +
+//   API失敗時 fail-closed にする。Search API の fail-open を共通ヘルパ searchIssue
+//   経由で使わない（作成直後の Issue がインデックス未反映の間に二重起票するのを防ぐ）。
+// - 公開リポジトリへの出力は許可リスト方式: datname は prod/preview/other に正規化し、
+//   件数と分類済みエラー種別だけを書く。ロール名・pod名・IP・生エラーメッセージは書かない。
+// - 検知条件の失敗側は SQLSTATE 53300 だけに頼らない。Hyperdrive 経由ではプール取得失敗や
+//   接続クローズとして現れる可能性があるため、メッセージのパターンも含めて分類する
+//   （分類は固定の種別値のみを Issue に出す。生メッセージは出力しない）。
+// =============================================================================
+
+/** DB接続数監視専用の GitHub ラベル（重複起票防止の絞り込みキー）。 */
+const DB_CONNECTION_WATCH_LABEL = 'db-connection-exhaustion'
+
+/** Issue 本文の識別マーカー（人間向け。重複判定には使わない）。 */
+const DB_CONNECTION_WATCH_MARKER = 'Monitor: db-connection-exhaustion'
+
+/**
+ * 接続数のアラート閾値（client backend 合計）。
+ * 根拠: 非SUPERUSER上限22から内部・不明接続の最大5本（exporter/常時不明/auth瞬時/単発運用）
+ * を差し引くとHyperdrive予算は17。平常時はprod5+preview5+内部で約13〜15本のため、
+ * 18本を「プール設定超過が始まった」水準として検知する
+ * （docs/handoff/2026-12-15-db-connection-exhaustion.md の予算表参照）。
+ */
+const DB_CONNECTION_WATCH_THRESHOLD = 18
+
+/** pg_stat_activity の1行（GROUP BY datname の結果）。 */
+interface DbConnectionCountRow {
+  datname: string | null
+  backends: number | string
+}
+
+/** datname を正規化した接続数サマリ（Issue へ出して安全な形）。 */
+interface DbConnectionCountSummary {
+  total: number
+  prod: number
+  preview: number
+  other: number
+}
+
+/**
+ * datname別件数を prod/preview/other に正規化して集計する純関数。
+ * backends は count(*) のため文字列で来る場合がある（::intで数値化しているが両対応）。
+ * 想定外のdatname（内部DB等）は other に寄せることで、生の名前を Issue に出さない。
+ */
+export function summarizeDbConnectionCounts(
+  rows: readonly DbConnectionCountRow[]
+): DbConnectionCountSummary {
+  const summary: DbConnectionCountSummary = { total: 0, prod: 0, preview: 0, other: 0 }
+  for (const row of rows) {
+    const parsed = typeof row.backends === 'number' ? row.backends : Number(row.backends)
+    const count = Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+    summary.total += count
+    if (row.datname === 'prod') summary.prod += count
+    else if (row.datname === 'preview') summary.preview += count
+    else summary.other += count
+  }
+  return summary
+}
+
+/** 接続枯渇系エラーの分類（Issue にはこの分類値だけを出す）。 */
+export type DbConnectionErrorKind =
+  | 'too_many_connections'
+  | 'pool_acquire_failed'
+  | 'connection_closed'
+  | 'connection_timeout'
+
+/**
+ * postgres.js / Hyperdrive 経由で受け取るエラーを接続枯渇系かどうか分類する純関数。
+ * SQLSTATE 53300 の透過を前提にせず、メッセージのパターンも併用する（上記セクションコメント参照）。
+ * 該当なしは null（監視クエリの単なる失敗として扱い、Issue は起票しない）。
+ */
+export function classifyDbConnectionError(err: unknown): DbConnectionErrorKind | null {
+  const code =
+    err !== null && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+      ? err.code
+      : null
+  const message = err instanceof Error ? err.message : ''
+  if (code === '53300' || /remaining connection slots|too many connections/i.test(message)) {
+    return 'too_many_connections'
+  }
+  if (/Failed to acquire a connection from the pool/i.test(message)) {
+    return 'pool_acquire_failed'
+  }
+  if (/CONNECTION_CLOSED|Connection closed|ECONNRESET|EPIPE/i.test(message)) {
+    return 'connection_closed'
+  }
+  if (/ETIMEDOUT|connect_timeout|connection timeout|timed out waiting to connect/i.test(message)) {
+    return 'connection_timeout'
+  }
+  return null
+}
+
+/**
+ * DB接続監視専用の postgres.js クライアントを生成する。
+ * createReporterDbClient との違い:
+ * - fetch_types: false — このクエリは配列型パラメータを持たないため、型カタログ取得の
+ *   往復を払う必要がない（createReporterDbClient が既定の true なのは ANY($1::uuid[]) のため）。
+ * - max: 1 — 監視クエリ1文だけを実行する。
+ * sql.end() を呼ばない方針は createReporterDbClient のセクションコメントと同じ
+ * （Workers終了時にソケット破棄、Hyperdrive側がプール維持）。監視クエリ自体も
+ * 既存プールを1文借りるだけであり、新規の origin 接続は増やさない。
+ */
+function createDbConnectionWatchClient(env: Env): postgres.Sql {
+  if (!env.HYPERDRIVE_PLANETSCALE) {
+    throw new Error('[DB Connection Watch] Missing HYPERDRIVE_PLANETSCALE binding in wrangler.toml')
+  }
+  return postgres(stripPostgresJsIncompatibleSslParams(env.HYPERDRIVE_PLANETSCALE.connectionString), {
+    max: 1,
+    fetch_types: false,
+    connect_timeout: 10,
+    idle_timeout: 20,
+  })
+}
+
+/**
+ * 既存の Open Issue を専用ラベルで検索する（重複起票防止）。
+ * findOpenEventSubParkBacklogIssue と同じ方式: Issues List API + fail-closed
+ * （API失敗時は例外を投げて呼び出し元に起票をスキップさせる）。
+ */
+async function findOpenDbConnectionWatchIssue(
+  env: Env
+): Promise<{ number: number; url: string } | null> {
+  const url = `https://api.github.com/repos/${env.GITHUB_REPO_OWNER}/${env.GITHUB_REPO_NAME}/issues?labels=${encodeURIComponent(DB_CONNECTION_WATCH_LABEL)}&state=open&per_page=1`
+  const res = await fetch(url, { headers: githubHeaders(env) })
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(`GitHub Issues List API error: ${res.status} ${text}`)
+  }
+  const issues = (await res.json()) as Array<{ number: number; html_url: string }>
+  if (issues.length > 0) {
+    return { number: issues[0].number, url: issues[0].html_url }
+  }
+  return null
+}
+
+/** GitHub Issue のペイロードを組み立てる（DB接続監視用）。許可リスト出力のみ。 */
+function buildDbConnectionWatchIssue(
+  summary: DbConnectionCountSummary | null,
+  errorKind: DbConnectionErrorKind | null
+): { title: string; body: string; labels: string[] } {
+  const totalLabel = summary ? `${summary.total}` : '不明（接続クエリ失敗）'
+  const title = `[DB Connection Watch] DB接続数が閾値以上（合計 ${totalLabel} 本）`.slice(0, 80)
+  const trigger = errorKind
+    ? `接続クエリが接続枯渇系エラーで失敗（種別: ${errorKind}）`
+    : `接続数合計が閾値以上（${summary?.total} 本 / 閾値 ${DB_CONNECTION_WATCH_THRESHOLD} 本）`
+  const body = `## DB接続数監視アラート
+
+PlanetScale PostgreSQL の接続数が異常水準に達しています
+（docs/handoff/2026-12-15-db-connection-exhaustion.md 参照）。
+
+**検知事由**: ${trigger}
+**接続数合計**: ${totalLabel} 本
+**内訳（datname正規化済み）**: prod ${summary ? summary.prod : '不明'} 本 / preview ${summary ? summary.preview : '不明'} 本 / その他 ${summary ? summary.other : '不明'} 本
+**閾値**: ${DB_CONNECTION_WATCH_THRESHOLD} 本（非SUPERUSER上限は22本）
+
+### 初動
+1. PlanetScale MCP のライブ接続（クエリ本文なし）で usename / client_addr / datname 別内訳を確認する
+2. Postgresログで \`"[POSTGRES]" AND "remaining connection slots"\` を集計する（\`"[POSTGRES]"\` なしだと auth 更新失敗行を二重計上する）
+3. 接続メトリクス（planetscale_primary_postgres_connection_state）で障害窓前後を確認する
+
+### やってはいけないこと
+- \`pg_terminate_backend\` などで接続を切る（Hyperdriveプールを乱す）
+- Hyperdrive の上限を引き上げる（枯渇を悪化させる）
+
+### 対応後
+このアラートには自動クローズが無いため、対応後は手動でこの Issue をクローズしてください。
+接続数が解消しない間は再起票されません（Open Issue がある間はスキップする設計）。
+
+---
+${DB_CONNECTION_WATCH_MARKER}
+*Auto-generated by twica-error-reporter*`
+
+  return { title, body, labels: ['bug', 'auto-generated', 'maintenance', DB_CONNECTION_WATCH_LABEL] }
+}
+
+/**
+ * DB接続数監視本体。
+ * 1. pg_stat_activity を datname 別に数える（1文のみ）
+ * 2. 閾値未満なら何もしない
+ * 3. 閾値以上、または接続枯渇系エラーでクエリ自体が失敗したら、既存 Open Issue を検索 →
+ *    あればスキップ、なければ新規作成
+ * 接続枯渇系でないクエリ失敗（設定ミス等）はログに残して起票しない（誤報防止）。
+ * Issue検索APIの失敗は fail-closed（例外を伝播させ、起票をスキップさせる。backlog監視と同じ）。
+ */
+export async function processDbConnectionWatch(env: Env): Promise<void> {
+  console.log('[DB Connection Watch] Started')
+
+  if (!env.HYPERDRIVE_PLANETSCALE) {
+    console.error('[DB Connection Watch] Missing HYPERDRIVE_PLANETSCALE binding in wrangler.toml')
+    return
+  }
+
+  const sql = createDbConnectionWatchClient(env)
+  let summary: DbConnectionCountSummary | null = null
+  let errorKind: DbConnectionErrorKind | null = null
+  try {
+    const rows = await sql<DbConnectionCountRow[]>`
+      SELECT datname, count(*)::int AS backends
+      FROM pg_stat_activity
+      WHERE backend_type = 'client backend'
+      GROUP BY datname
+    `
+    summary = summarizeDbConnectionCounts(rows)
+  } catch (err) {
+    errorKind = classifyDbConnectionError(err)
+    if (!errorKind) {
+      console.error('[DB Connection Watch] Query failed with non-connection error, skipping:', err)
+      return
+    }
+    console.error(`[DB Connection Watch] Query failed with connection error (${errorKind})`)
+  }
+
+  if (!errorKind && summary && summary.total < DB_CONNECTION_WATCH_THRESHOLD) {
+    console.log(`[DB Connection Watch] Below threshold (total=${summary.total})`)
+    return
+  }
+
+  console.warn(
+    `[DB Connection Watch] Threshold exceeded (total=${summary?.total ?? 'unknown'}, errorKind=${errorKind ?? 'none'})`
+  )
+
+  const existing = await findOpenDbConnectionWatchIssue(env)
+  if (existing) {
+    console.log(`[DB Connection Watch] Open issue #${existing.number} already exists, skipping`)
+    return
+  }
+
+  const issue = await postGitHubIssue(env, buildDbConnectionWatchIssue(summary, errorKind))
+  console.log(`[DB Connection Watch] Created issue #${issue.number}: ${issue.url}`)
+}
+
+// =============================================================================
 // EventSub サブスクリプション健全性監視（HTTP経由でアプリ本体のAPIを叩く）
 //
 // Issue #540: EventSub サブスクリプションが disabled 相当の終端状態に落ちても、
@@ -1805,7 +2044,8 @@ export default {
    *   - EVENTSUB_AUTO_DRAIN_CRON（20分毎）: EventSub 退避 backlog 自動ドレインのみ
    *   - それ以外（既定の5分毎トリガー、テスト等で cron 未設定の場合を含む）:
    *     EventSub サブスクリプション健全性監視（processEventSubSubscriptionHealth）
-   *     ＋ 従来どおり errors/inquiries/backlog監視の3処理
+   *     ＋ 従来どおり errors/inquiries/backlog監視の3処理とDB接続数監視
+   *     （processDbConnectionWatch）
    * 自動ドレイン・健全性監視を既存3処理の環境変数バリデーションより前に置く
    * 理由は processEventSubParkAutoDrain / processEventSubSubscriptionHealth
    * 各セクション冒頭のコメント参照（どちらも HYPERDRIVE_PLANETSCALE/GITHUB_TOKEN
@@ -1883,6 +2123,12 @@ export default {
       await processEventSubParkBacklog(env)
     } catch (err) {
       console.error('[EventSub Park Monitor] Cron job failed:', err)
+    }
+
+    try {
+      await processDbConnectionWatch(env)
+    } catch (err) {
+      console.error('[DB Connection Watch] Cron job failed:', err)
     }
   },
 }
