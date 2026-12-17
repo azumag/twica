@@ -52,6 +52,32 @@ describe('completion reward API access and validation', () => {
     expect((await PUT(request('PUT', { collectionName: '__default__', rewardCardId: card }))).status).toBe(200);
     expect(revalidateTag).toHaveBeenCalledWith('pack-completion-rewards-owned-streamer', { expire: 0 });
   });
+  it('retries the reward save once after a 40P01 deadlock and succeeds', async () => {
+    // #2150 item 2: 公式交換所の実行や同じ利用者の出品・成立とのデッドロックは
+    // トランザクションのロールバックが確定しているので、同一引数の再試行が安全。
+    mocks.sql.mockResolvedValueOnce([{ id: 'owned-streamer' }])
+      .mockRejectedValueOnce({ code: '40P01' })
+      .mockResolvedValueOnce([{ result: { ok: true } }]);
+    const response = await PUT(request('PUT', { collectionName: 'A', rewardCardId: card }));
+    expect(response.status).toBe(200);
+    expect(mocks.sql).toHaveBeenCalledTimes(3);
+  });
+  it('answers 503 when the deadlock persists through the single retry', async () => {
+    mocks.sql.mockResolvedValueOnce([{ id: 'owned-streamer' }])
+      .mockRejectedValueOnce({ code: '40P01' })
+      .mockRejectedValueOnce({ code: '40P01' });
+    const response = await PUT(request('PUT', { collectionName: 'A', rewardCardId: card }));
+    expect(response.status).toBe(503);
+    expect(mocks.sql).toHaveBeenCalledTimes(3);
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+  it('does not retry failures that are not deadlocks', async () => {
+    mocks.sql.mockResolvedValueOnce([{ id: 'owned-streamer' }])
+      .mockRejectedValueOnce({ code: '40001' });
+    const response = await PUT(request('PUT', { collectionName: 'A', rewardCardId: card }));
+    expect(response.status).toBe(503);
+    expect(mocks.sql).toHaveBeenCalledTimes(2);
+  });
   it('reports schema not ready without claiming a save succeeded', async () => {
     mocks.sql.mockResolvedValueOnce([{ id: 'owned-streamer' }]).mockRejectedValueOnce({ code: '42883' });
     const response = await PUT(request('PUT', { collectionName: 'A', rewardCardId: card }));

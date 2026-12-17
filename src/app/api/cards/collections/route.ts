@@ -13,9 +13,10 @@ import { validatePackName } from "@/lib/validation/collection-name";
 import type { ApiRateLimitResponse } from "@/types/api";
 import { getDb } from "@/lib/db/client";
 import { withDbRetry } from "@/lib/db/retry";
-import { isPgFunctionNotFoundError } from "@/lib/db/errors";
+import { getSqlState, isPgFunctionNotFoundError } from "@/lib/db/errors";
 import { and, eq } from "drizzle-orm";
 import { streamers as streamersTable } from "@/lib/db/schema";
+import { waitForTradeRetry } from "@/lib/trade";
 
 interface OwnedStreamerCatalogResult {
   streamer: { id: string; card_pack_names: string[] } | null;
@@ -152,19 +153,34 @@ async function renameCardPackRpcPg(
   newName: string
 ): Promise<{ data: null; error: RenameCardPackRpcDriverError | null }> {
   try {
-    await withDbRetry(async () => {
-      // 規約: getDb() は queryFn の中で呼ぶ(src/lib/db/retry.ts 参照)
-      const { sql } = await getDb();
-      return sql`
-        select rename_card_pack(
-          p_streamer_id => ${streamerId}::uuid,
-          p_old_name => ${oldName},
-          p_new_name => ${newName}
-        )
-      `;
-    }, "rename_card_pack(pg)");
+    const runOnce = () =>
+      withDbRetry(async () => {
+        // 規約: getDb() は queryFn の中で呼ぶ(src/lib/db/retry.ts 参照)
+        const { sql } = await getDb();
+        return sql`
+          select rename_card_pack(
+            p_streamer_id => ${streamerId}::uuid,
+            p_old_name => ${oldName},
+            p_new_name => ${newName}
+          )
+        `;
+      }, "rename_card_pack(pg)");
     // 非冪等のため withDbRetry の第3引数(idempotent オプション)は渡さない
     // (既定 false = 接続断でもリトライしない。上記コメント参照)
+    try {
+      await runOnce();
+    } catch (error) {
+      // 40P01(公式交換所の実行や同じ利用者の出品・成立とのデッドロック)だけは
+      // 例外的に1回再試行する。デッドロックはトランザクションが確実に
+      // ロールバック済みを意味するため、非冪等な改名でも同一引数の再送は
+      // 安全(接続断で結果が不明なリトライとは状況が異なる。trade.ts /
+      // card-exchange/exchange.ts と同じ方針。withDbRetry は 40P01 を
+      // 再試行しない)。2回目も 40P01 なら外側の catch へ進み 503 系の
+      // エラーになる。
+      if (getSqlState(error) !== "40P01") throw error;
+      await waitForTradeRetry(Math.floor(Math.random() * 51));
+      await runOnce();
+    }
     return { data: null, error: null };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -365,6 +381,12 @@ export async function PATCH(request: NextRequest) {
       }
       if (RENAME_CARD_PACK_VALIDATION_ERRORS.has(rpcError.message)) {
         return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
+      }
+      // 40P01 は renameCardPackRpcPg の1回再試行後も続いたデッドロック。
+      // データは壊れず利用者側の再操作で回復する一時的な競合なので、
+      // サーバ不具合の 500 ではなくリトライ可能な 503 を返す(#2150)。
+      if (rpcError.code === "40P01") {
+        return NextResponse.json({ error: ERROR_MESSAGES.PACK_RENAME_BUSY }, { status: 503 });
       }
       return handleDatabaseError(rpcError, "Cards Collections API: PATCH rename_card_pack");
     }

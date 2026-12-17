@@ -307,6 +307,47 @@ describe("PATCH /api/cards/collections", () => {
     expect(body.cardPackNames).toEqual(["armory", "characters"]);
   });
 
+  it("retries the rename RPC once after a 40P01 deadlock and succeeds", async () => {
+    // #2150 item 2: 交換の実行や同じ利用者の出品・成立とのデッドロックはロールバック
+    // 確定なので、非冪等な改名でも同一引数の再試行は安全(接続断の再試行とは別)。
+    const { sqlMock } = mockAdminForPatch({
+      streamer: { id: "streamer-1", card_pack_names: ["weapons", "characters"] },
+    });
+    sqlMock.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("deadlock detected"), { code: "40P01" });
+    });
+
+    const res = await PATCH(makePatchRequest({ streamerId: "streamer-1", oldName: "weapons", newName: "armory" }));
+
+    expect(res.status).toBe(200);
+    expect(sqlMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers 503 with the busy response when the deadlock persists through the retry", async () => {
+    mockAdminForPatch({
+      streamer: { id: "streamer-1", card_pack_names: ["weapons"] },
+      rpcError: { code: "40P01", message: "deadlock detected" },
+    });
+
+    const res = await PATCH(makePatchRequest({ streamerId: "streamer-1", oldName: "weapons", newName: "armory" }));
+
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.error).toBe("Pack renaming is busy. Please try again shortly.");
+  });
+
+  it("does not retry failures that are not deadlocks", async () => {
+    const { sqlMock } = mockAdminForPatch({
+      streamer: { id: "streamer-1", card_pack_names: ["weapons"] },
+      rpcError: { code: "40001", message: "could not serialize access" },
+    });
+
+    const res = await PATCH(makePatchRequest({ streamerId: "streamer-1", oldName: "weapons", newName: "armory" }));
+
+    expect(sqlMock).toHaveBeenCalledTimes(1);
+    expect(res.status).not.toBe(200);
+  });
+
   it("returns 503 with a 'not ready' response when rename_card_pack is not deployed yet (42883)", async () => {
     mockAdminForPatch({
       streamer: { id: "streamer-1", card_pack_names: ["weapons"] },
