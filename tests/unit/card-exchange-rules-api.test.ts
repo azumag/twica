@@ -80,7 +80,7 @@ describe("PUT /api/streamer/card-exchange-rules", () => {
     const saved = [{ ...RULE, id: STREAMER_ID, inputRarity: null }];
     mocks.transaction.mockResolvedValue({ kind: "ok", rules: saved });
 
-    const response = await PUT(put({ rules: [RULE] }));
+    const response = await PUT(put({ rules: [RULE], deleteRuleIds: [] }));
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true, rules: saved });
@@ -95,7 +95,7 @@ describe("PUT /api/streamer/card-exchange-rules", () => {
     ["no streamer row", () => mocks.selectStreamer.mockResolvedValue([]), 401],
   ])("rejects: %s", async (_label, arrange, status) => {
     arrange();
-    const response = await PUT(put({ rules: [RULE] }));
+    const response = await PUT(put({ rules: [RULE], deleteRuleIds: [] }));
     expect(response.status).toBe(status);
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
@@ -103,8 +103,9 @@ describe("PUT /api/streamer/card-exchange-rules", () => {
   it.each([
     ["invalid JSON", "{nope", {}],
     ["rules missing", {}, { code: "INVALID_REQUEST" }],
-    ["self loop", { rules: [{ ...RULE, outputCardId: A }] }, { code: "EXCHANGE_RULE_SELF_LOOP", ruleIndex: 0 }],
-    ["duplicate pair", { rules: [RULE, RULE] }, { code: "EXCHANGE_RULE_DUPLICATE", ruleIndex: 1 }],
+    ["deleteRuleIds missing", { rules: [] }, { code: "INVALID_REQUEST" }],
+    ["self loop", { rules: [{ ...RULE, outputCardId: A }], deleteRuleIds: [] }, { code: "EXCHANGE_RULE_SELF_LOOP", ruleIndex: 0 }],
+    ["duplicate pair", { rules: [RULE, RULE], deleteRuleIds: [] }, { code: "EXCHANGE_RULE_DUPLICATE", ruleIndex: 1 }],
   ])("400 for an invalid body: %s", async (_label, body, detail) => {
     const response = await PUT(put(body));
     expect(response.status).toBe(400);
@@ -119,7 +120,7 @@ describe("PUT /api/streamer/card-exchange-rules", () => {
       failure: { ok: false, code: "EXCHANGE_RULE_CYCLE", cycle },
     });
 
-    const response = await PUT(put({ rules: [RULE] }));
+    const response = await PUT(put({ rules: [RULE], deleteRuleIds: [] }));
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: "EXCHANGE_RULE_CYCLE", cycle });
@@ -131,7 +132,7 @@ describe("PUT /api/streamer/card-exchange-rules", () => {
       failure: { ok: false, code: "EXCHANGE_RULE_FOREIGN_CARD", ruleIndex: 0 },
     });
 
-    const response = await PUT(put({ rules: [RULE] }));
+    const response = await PUT(put({ rules: [RULE], deleteRuleIds: [] }));
 
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ code: "EXCHANGE_RULE_FOREIGN_CARD", ruleIndex: 0 });
@@ -147,7 +148,7 @@ describe("PUT /api/streamer/card-exchange-rules", () => {
   ])("maps SQLSTATE %s from the transaction to %i %s without retrying", async (sqlState, status, code) => {
     mocks.transaction.mockRejectedValue(pgError(sqlState));
 
-    const response = await PUT(put({ rules: [RULE] }));
+    const response = await PUT(put({ rules: [RULE], deleteRuleIds: [] }));
 
     expect(response.status).toBe(status);
     const body = await response.json();
@@ -158,14 +159,14 @@ describe("PUT /api/streamer/card-exchange-rules", () => {
 
   it("answers 503 (never a fake success) while the tables are missing", async () => {
     mocks.transaction.mockRejectedValue(pgError("42P01"));
-    const response = await PUT(put({ rules: [RULE] }));
+    const response = await PUT(put({ rules: [RULE], deleteRuleIds: [] }));
     expect(response.status).toBe(503);
     expect((await response.json()).unavailable).toBe(true);
   });
 
   it("answers 500 without internal details for any other failure", async () => {
     mocks.transaction.mockRejectedValue(new Error("secret db detail"));
-    const response = await PUT(put({ rules: [RULE] }));
+    const response = await PUT(put({ rules: [RULE], deleteRuleIds: [] }));
     expect(response.status).toBe(500);
     expect(JSON.stringify(await response.json())).not.toContain("secret");
   });

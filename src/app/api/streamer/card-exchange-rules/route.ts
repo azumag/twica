@@ -3,8 +3,11 @@
 // 公式交換所の交換ルールを保存する。設計: tasks/plans/card-exchange-shop.md §5.1。
 //
 // body: { rules: [{ id?, ruleType, inputRarity?, inputCardId?, inputQuantity,
-//                   outputCardId, outputQuantity, enabled }] }
-//   - rules は「保存後のルールの全体」。送られなかった保存済みの行は削除する。
+//                   outputCardId, outputQuantity, enabled }],
+//         deleteRuleIds: string[] }
+//   - rules は編集後の行。削除は deleteRuleIds(利用者が削除操作をした行の id)だけに
+//     行い、body に無い保存済みルールは残す。全置換だと古いタブの保存で、別のタブが
+//     追加したルールまで黙って消えるため(レビュー指摘。Refs #2150)。
 //   - 配信者はセッションから解決する(body の streamerId は読まない)。
 //
 // 成功時は id の付いた保存後のルール全件を返す。画面はこれで手元の状態を置き換える
@@ -89,7 +92,11 @@ export async function PUT(request: NextRequest) {
 
     // COMMIT 時の P0752 / P0753 を含む DB の拒否は、saveCardExchangeRules が
     // トランザクション全体の await を囲んで "db-error" に変換する。
-    const result = await saveCardExchangeRules({ streamerId: streamer.id, rules: parsed.rules });
+    const result = await saveCardExchangeRules({
+      streamerId: streamer.id,
+      rules: parsed.rules,
+      deleteRuleIds: parsed.deleteRuleIds,
+    });
     if (result.kind === "ok") return respond({ success: true, rules: result.rules }, 200);
     if (result.kind === "db-error") {
       const { status, code } = result.error;

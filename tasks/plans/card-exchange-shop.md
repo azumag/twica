@@ -391,8 +391,9 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp
 ## 5. API
 
 ### 5.1 配信者: `PUT /api/streamer/card-exchange-rules`
-- body: `{ rules: [{ id?, ruleType: 'rarity'|'card', inputRarity?, inputCardId?, inputQuantity, outputCardId, outputQuantity, enabled }] }`。配信者はセッションから決める（body の streamerId は受けない）。
-- **差分で更新する**: id のある行は内容が変わったときだけ UPDATE、id の無い行は INSERT、送られなかった既存の行は DELETE。1トランザクションで、**配信者のルール advisory（排他）→ DELETE → UPDATE → INSERT の順**に行う。ルールの id を保つことで、内容が変わっていないルールの交換が `RULE_CHANGED` にならない。
+- body: `{ rules: [{ id?, ruleType: 'rarity'|'card', inputRarity?, inputCardId?, inputQuantity, outputCardId, outputQuantity, enabled }], deleteRuleIds: string[] }`。配信者はセッションから決める（body の streamerId は受けない）。
+- **差分で更新する**: id のある行は内容が変わったときだけ UPDATE、id の無い行は INSERT、**`deleteRuleIds` に挙げた行だけ DELETE**。1トランザクションで、**配信者のルール advisory（排他）→ DELETE → UPDATE → INSERT の順**に行う。ルールの id を保つことで、内容が変わっていないルールの交換が `RULE_CHANGED` にならない。
+  - 2026-12-17 改訂: 当初は「送られなかった既存の行は DELETE」の全置換だったが、古いタブで保存すると別のタブで追加した（= そのタブが知らない）ルールまで黙って消える問題があった（#2150 指摘4）。削除は利用者の削除操作を送る `deleteRuleIds` だけで行い、body に無い保存済みルールは残す。`deleteRuleIds` にあっても既に無い id（他のタブが先に消した）は無視する。UI は、保存済みの行の不変項目を変えたとき id を外して送るのに加えて、その id を `deleteRuleIds` に入れる（削除して追加）。なお保存後の全体が DB トリガーで検査されるため、他のタブの追加分と合わせて総数・循環に違反する保存は COMMIT 時に拒否される。
 - **既存のルール（id のある行）では、ruleType・入力（inputRarity / inputCardId）・outputCardId は変えられない**。保存済みの値と違えば 400（DB のトリガーでも拒否する。§4.1.1）。UI は、保存済みの行のこれらを変えたら id を外して送る（削除して追加）。UPDATE は UNIQUE の対象列に触れないので、DELETE → UPDATE → INSERT の順なら、途中で partial UNIQUE にぶつからない。たとえば2つのルールの受け取りカードを入れ替える保存でも、先に DELETE が走る。
 - 検証（API 層。DB と同じ規則を先に確かめ、利用者に分かるエラーを返す）:
   - UUID の正規化、R の正規化（trim + NFC。カスタムレアリティの検証と同じ規則）、R が一覧にあること（§3.1 の例外を含む）
