@@ -758,4 +758,70 @@ describe.skipIf(!sql)("multi-copy trade listings on actual PostgreSQL", () => {
       expect(plan).not.toContain("Seq Scan");
     }
   });
+  describe("review follow-ups: information-hiding order (20261217120000)", () => {
+    // QUANTITY_MISMATCH は非公開オークションの存在確認より後で判定される。
+    // expected を振り分けた応答の違いから、ボードに出ないオークションの存在と
+    // 出品枚数を探れないことを固定する。
+    it("hides a closed auction's quantity behind AUCTION_NOT_OPEN", async () => {
+      const seller = await newUser("seller");
+      const bidder = await newUser("bidder");
+      await giveCopies(seller.id, MAIN, 3);
+      await giveCopies(bidder.id, COIN, 1);
+      const auctionId = await createAuctionOk(seller, MAIN, 3);
+      await endBidding(auctionId);
+      // 正しい枚数(3)でも間違った枚数(1)でも、応答は AUCTION_NOT_OPEN で同じ。
+      expect(await bid(bidder, auctionId, COIN, 1, 1)).toMatchObject({ success: false, error: "AUCTION_NOT_OPEN" });
+      expect(await bid(bidder, auctionId, COIN, 1, 3)).toMatchObject({ success: false, error: "AUCTION_NOT_OPEN" });
+    });
+
+    it("hides a delisted-card auction's quantity behind AUCTION_NOT_FOUND", async () => {
+      const seller = await newUser("seller");
+      const bidder = await newUser("bidder");
+      await giveCopies(seller.id, MAIN, 3);
+      await giveCopies(bidder.id, COIN, 1);
+      const auctionId = await createAuctionOk(seller, MAIN, 3);
+      await sql!`UPDATE cards SET is_active = false WHERE id = ${MAIN}`;
+      try {
+        expect(await bid(bidder, auctionId, COIN, 1, 1)).toMatchObject({ success: false, error: "AUCTION_NOT_FOUND" });
+        expect(await bid(bidder, auctionId, COIN, 1, 3)).toMatchObject({ success: false, error: "AUCTION_NOT_FOUND" });
+      } finally {
+        await sql!`UPDATE cards SET is_active = true WHERE id = ${MAIN}`;
+      }
+    });
+
+    it("still reports QUANTITY_MISMATCH for an open auction", async () => {
+      const seller = await newUser("seller");
+      const bidder = await newUser("bidder");
+      await giveCopies(seller.id, MAIN, 3);
+      await giveCopies(bidder.id, COIN, 1);
+      const auctionId = await createAuctionOk(seller, MAIN, 3);
+      expect(await bid(bidder, auctionId, COIN, 1, 1)).toMatchObject({ success: false, error: "QUANTITY_MISMATCH" });
+    });
+
+    // create_trade_offer の所有確認はカード定義の判定より前。1枚も持たない利用者には
+    // 有効・無効・存在しないカードの区別がつかない(すべて CARD_NOT_OWNED)。
+    it("hides card existence and active state from non-owners in create_trade_offer", async () => {
+      const nobody = await newUser("nobody");
+      await sql!`UPDATE cards SET is_active = false WHERE id = ${GEM}`;
+      try {
+        expect(await createOffer(nobody, MAIN, 1, COIN)).toMatchObject({ success: false, error: "CARD_NOT_OWNED" });
+        expect(await createOffer(nobody, GEM, 1, COIN)).toMatchObject({ success: false, error: "CARD_NOT_OWNED" });
+        expect(await createOffer(nobody, randomUUID(), 1, COIN)).toMatchObject({ success: false, error: "CARD_NOT_OWNED" });
+      } finally {
+        await sql!`UPDATE cards SET is_active = true WHERE id = ${GEM}`;
+      }
+    });
+
+    it("still reports OFFERED_CARD_INACTIVE to an actual owner", async () => {
+      const owner = await newUser("owner");
+      await giveCopies(owner.id, GEM, 1);
+      await sql!`UPDATE cards SET is_active = false WHERE id = ${GEM}`;
+      try {
+        expect(await createOffer(owner, GEM, 1, COIN)).toMatchObject({ success: false, error: "OFFERED_CARD_INACTIVE" });
+      } finally {
+        await sql!`UPDATE cards SET is_active = true WHERE id = ${GEM}`;
+      }
+    });
+  });
+
 });
