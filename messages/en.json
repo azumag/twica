@@ -1058,7 +1058,7 @@
     "settings": {
       "title": "Exchange shop",
       "description": "Let viewers trade cards they own for other cards at rates you decide.",
-      "notice": "Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards.",
+      "notice": "Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards. If a card with an issuance cap is exchanged away, its issuance slot frees up and the card can be issued again in gacha pulls.",
       "unavailable": "Exchange shop settings are not ready yet. Please reload in a moment.",
       "rarityHeading": "Exchange by rarity",
       "rarityHelp": "Viewers can offer any mix of cards of that rarity. Cards that can be received from the exchange shop are not included.",
@@ -1692,7 +1692,7 @@
             "title": "Issue limits (first-come cards)",
             "description": "Set an “Issue Limit” on a card to make it available first-come, first-served. Leave it blank for unlimited, or set 1 to make the card completely unique.",
             "where": "Card Management → “Issue Limit” when creating or editing a card",
-            "notes": "The limit can be <b>up to {maxIssuance, number}</b> and is judged against the current number of holders (a slot opens up when a card is deleted or traded away). The list shows issued / limit together with “Low stock” and “Sold out”. A sold-out card leaves the draw pool and its share is redistributed to the other cards. If no card is left to draw, <b>the draw does not go through</b>."
+            "notes": "The limit can be <b>up to {maxIssuance, number}</b> and is judged against the current number of holders (a slot opens up when a card is deleted, traded away, or handed over in the exchange shop). The list shows issued / limit together with “Low stock” and “Sold out”. A sold-out card leaves the draw pool and its share is redistributed to the other cards. If no card is left to draw, <b>the draw does not go through</b>."
           }
         }
       },
