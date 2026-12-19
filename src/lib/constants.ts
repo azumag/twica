@@ -267,6 +267,9 @@ export const ERROR_MESSAGES = {
   // the `rename_card_pack` RPC is not deployed yet (deploy-window fallback,
   // mirrors the cardPackNamesSkippedDeployWindow pattern used elsewhere).
   PACK_RENAME_NOT_READY: 'Pack renaming is not available yet. Please try again shortly.',
+  // 40P01 デッドロックが1回の自動再試行後も続いた場合の 503 応答。
+  //  deploy 窓の NOT_READY と区別し、競合による一時的な再試行可能状態であることを示す。
+  PACK_RENAME_BUSY: 'Pack renaming is busy. Please try again shortly.',
   // Issue #741: POST /api/internal/stats/refresh returns this when the
   // aggregation migration is not deployed yet (deploy-window fallback,
   // mirrors PACK_RENAME_NOT_READY).

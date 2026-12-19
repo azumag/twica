@@ -8,6 +8,7 @@ import { validateContentType } from '@/lib/request-validation';
 import { getDb } from '@/lib/db/client';
 import { getSqlState } from '@/lib/db/errors';
 import { rewardCacheTag } from '@/lib/services/pack-completion-reward';
+import { waitForTradeRetry } from '@/lib/trade';
 
 const respond = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': PRIVATE_NO_STORE_CACHE_CONTROL } });
 
@@ -45,18 +46,31 @@ async function handle(request: NextRequest) {
         WHERE streamer_id = ${streamer.id}::uuid GROUP BY collection_name`;
       return respond({ rewards, candidates, grants, completions });
     }
+    // 40P01(交換の実行や同じ利用者の出品・成立とのデッドロック)は、トランザクションが
+    // 確実にロールバック済みを意味するので、非冪等な操作でも同一引数の再試行が安全。
+    // trade.ts / card-exchange/exchange.ts と同じ方針で1回だけ再試行し、2回目も
+    // 40P01 なら外側の catch で 503 を返す(withDbRetry は 40P01 を再試行しない)。
+    const retryOnceOnDeadlock = async <T>(run: () => Promise<T>): Promise<T> => {
+      try {
+        return await run();
+      } catch (error) {
+        if (getSqlState(error) !== '40P01') throw error;
+        await waitForTradeRetry(Math.floor(Math.random() * 51));
+        return run();
+      }
+    };
     if (method === 'PUT') {
-      const [row] = await sql<{ result: { ok: boolean; reason?: string } }[]>`SELECT public.set_pack_completion_reward(
-        ${streamer.id}::uuid, ${body.collectionName as string}, ${body.rewardCardId as string}::uuid) AS result`;
+      const [row] = await retryOnceOnDeadlock(() => sql<{ result: { ok: boolean; reason?: string } }[]>`SELECT public.set_pack_completion_reward(
+        ${streamer.id}::uuid, ${body.collectionName as string}, ${body.rewardCardId as string}::uuid) AS result`);
       if (!row?.result.ok) return respond({ error: row?.result.reason ?? 'Invalid reward' }, 400);
     } else {
       // Orphaned packs must remain removable; do not require catalog membership.
-      await sql.begin(async tx => {
+      await retryOnceOnDeadlock(() => sql.begin(async tx => {
         // Use the same streamer lock as setting/grant/rename so removal cannot
         // race a grant that has already read its setting but not committed.
         await tx`SELECT id FROM public.streamers WHERE id = ${streamer.id}::uuid FOR UPDATE`;
         await tx`DELETE FROM public.pack_completion_rewards WHERE streamer_id = ${streamer.id}::uuid AND collection_name = ${body.collectionName as string}`;
-      });
+      }));
     }
     revalidateTag(rewardCacheTag(streamer.id), { expire: 0 });
     return respond({ success: true });
