@@ -2887,18 +2887,11 @@ export async function getTradeBoardStreamer(
             crossChannelTradeEnabled: useSafeColumns
               ? sql<boolean>`FALSE`
               : sql<boolean>`${streamersTable.cross_channel_trade_enabled}`,
-            // 項目別公開の新3列。デプロイ窓（safe columns）では列が存在しない
-            // ため参照せず NULL にする。resolveUnownedCardVisibility は null を
-            // 「取得できなかった」と解釈して旧 details から導出する（規則 b）。
-            showUnownedCardName: useSafeColumns
-              ? sql<boolean | null>`NULL`
-              : streamersTable.show_unowned_card_name,
-            showUnownedCardImage: useSafeColumns
-              ? sql<boolean | null>`NULL`
-              : streamersTable.show_unowned_card_image,
-            showUnownedCardDescription: useSafeColumns
-              ? sql<boolean | null>`NULL`
-              : streamersTable.show_unowned_card_description,
+            // 項目別公開の新3列。#2113 で STREAMERS_SAFE_COLUMNS 入りしたため
+            // デプロイ窓の再試行側でも実値を参照できる。
+            showUnownedCardName: streamersTable.show_unowned_card_name,
+            showUnownedCardImage: streamersTable.show_unowned_card_image,
+            showUnownedCardDescription: streamersTable.show_unowned_card_description,
           })
           .from(streamersTable)
           .where(eq(streamersTable.id, streamerId))
@@ -2929,8 +2922,7 @@ export async function getTradeBoardStreamer(
     // 行の可視性 = マスタースイッチそのもの。未所持カードを欲しいカードに
     // できるか、という画面の説明とも一致する。
     revealsUnownedCards: row.showUnownedCards === true,
-    // 名前・画像は resolver と同じ規則で個別に解決する。デプロイ窓では
-    // 新3列が null になり、resolve の規則 b が旧 details から導出する。
+    // 名前・画像は resolver と同じ規則で個別に解決する。
     revealsUnownedCardNames: unownedCardVisibility.name,
     revealsUnownedCardImages: unownedCardVisibility.image,
   };
