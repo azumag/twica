@@ -369,6 +369,36 @@ describe("withdraw path auction-id check (#2061)", () => {
       alreadyWithdrawn: false,
     });
   });
+
+  it("POST withdraw answers 503 TRADE_AUCTION_UNAVAILABLE in the deploy window (#2071)", async () => {
+    // #2071: 事前 SELECT が 42P01(deploy 窓)で失敗したとき、guardAuctionRead が
+    // TradeAuctionUnavailableError へ変換し、ルートが 503 へ写像する経路を固定する。
+    routeMocks.getSession.mockResolvedValue({ twitchUserId: "viewer-1" });
+    routeMocks.validateContentType.mockReturnValue(null);
+    routeMocks.validateCSRFToken.mockResolvedValue({ valid: true });
+    routeMocks.checkRateLimit.mockResolvedValue({
+      success: true,
+      limit: 10,
+      remaining: 9,
+      reset: Date.now() + 60_000,
+    });
+    routeMocks.recordApiError.mockResolvedValue(undefined);
+    prime({ selects: [{ error: { code: "42P01", message: 'relation "public.trade_auction_bids" does not exist' } }] });
+
+    const { POST } = await import(
+      "@/app/api/trades/auctions/[id]/bids/[bidId]/withdraw/route"
+    );
+    const response = await POST(
+      new NextRequest(
+        `http://localhost/api/trades/auctions/${HEX_AUCTION_ID}/bids/${HEX_BID_ID}/withdraw`,
+        { method: "POST", headers: { "content-type": "application/json" } },
+      ),
+      { params: Promise.resolve({ id: HEX_AUCTION_ID, bidId: HEX_BID_ID }) },
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ code: "TRADE_AUCTION_UNAVAILABLE" });
+  });
 });
 
 describe("40P01 and the deploy window", () => {
@@ -412,6 +442,16 @@ describe("40P01 and the deploy window", () => {
     const pg = prime({ selects: [{ error: { code: "42P01", message: 'relation "public.trade_auctions" does not exist' } }] });
     const { placeTradeAuctionBid } = await import("@/lib/trade-auction");
     await expect(placeTradeAuctionBid(bidInput)).resolves.toEqual({ kind: "error", code: "TRADE_AUCTION_UNAVAILABLE" });
+    expect(pg.rpcCalls).toHaveLength(0);
+  });
+
+  it("withdraw precheck on a missing table (42P01) throws TradeAuctionUnavailableError without calling the RPC (#2071)", async () => {
+    // #2071: 事前 SELECT は guardAuctionRead + withDbRetry で包む。deploy 窓の
+    // 42P01 が生の例外で 500 へ抜けないこと、RPC へ到達しないことを固定する。
+    const pg = prime({ selects: [{ error: { code: "42P01", message: 'relation "public.trade_auction_bids" does not exist' } }] });
+    const { withdrawTradeAuctionBid, TradeAuctionUnavailableError } = await import("@/lib/trade-auction");
+    await expect(withdrawTradeAuctionBid({ twitchUserId: "b", bidId: BID_ID, auctionId: AUCTION_ID }))
+      .rejects.toBeInstanceOf(TradeAuctionUnavailableError);
     expect(pg.rpcCalls).toHaveLength(0);
   });
 

@@ -331,6 +331,12 @@ export async function PUT(
     if (tradeWantable !== undefined && typeof tradeWantable !== "boolean") {
       return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
     }
+    // #2071 C-5: isActive も同じ理由で boolean のみ受け付ける。PostgreSQL の
+    // boolean 入力は文字列("false" 等)も受理するため、型検証がないと truthy な
+    // 文字列が意図と逆の値として保存されうる。
+    if (isActive !== undefined && typeof isActive !== "boolean") {
+      return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
+    }
 
     // Issue #393: optional card pack name (null clears it = all cards).
     const collectionNameResult = resolveCollectionNameField(body, "collectionName");
