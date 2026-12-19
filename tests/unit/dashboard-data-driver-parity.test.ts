@@ -819,7 +819,6 @@ describe('dashboard-data: getStreamerCollectionSettings', () => {
       'id',
       'pack_album_grid_sizes',
       'show_unowned_card_description',
-      'show_unowned_card_details',
       'show_unowned_card_image',
       'show_unowned_card_name',
       'show_unowned_cards',
@@ -852,11 +851,11 @@ describe('dashboard-data: getStreamerCollectionSettings', () => {
     expect(result).toEqual({
       streamerId: 'streamer-1',
       showUnownedCards: true,
-      // 新3列が取れないため、旧 details=true から3項目すべて true を導出する
-      // （resolver の規則b と同じ all-or-nothing）。
-      showUnownedCardName: true,
-      showUnownedCardImage: true,
-      showUnownedCardDescription: true,
+      // #2113: 再試行側でも新3列を取得する。fixture の既定は false のため
+      // 項目はすべて false（旧 details の値は参照しない）。
+      showUnownedCardName: false,
+      showUnownedCardImage: false,
+      showUnownedCardDescription: false,
       tradeEnabled: false,
       crossChannelTradeEnabled: false,
       packNames: [],
@@ -873,64 +872,9 @@ describe('dashboard-data: getStreamerCollectionSettings', () => {
       'custom_rarities',
       'default_card_pack_name',
       'id',
-      'show_unowned_card_details',
-      'show_unowned_cards',
-    ])
-  })
-
-  it('未所持カード項目別公開の新3列だけ未デプロイでも落ちず、旧 details から3項目を導出する', async () => {
-    // #2070 フォローアップ (C4b): 新3列は STREAMERS_SAFE_COLUMNS に含めないため、
-    // 42703 で安全列へ再試行し、resolver の規則b と同じ導出（旧 details を
-    // 3項目へ一括適用）でアカウント設定ページを表示し続ける。
-    // 部分公開の値が fixture にあっても、1列でも取れなければ all-or-nothing で
-    // 旧 details を優先する（配信者が設定していない項目を公開しない）。
-    const { result, db } = await runWithDb(
-      {
-        tables: tableRows([
-          [
-            streamersTable,
-            [
-              makeStreamerRow({
-                show_unowned_cards: true,
-                show_unowned_card_details: true,
-                show_unowned_card_name: true,
-                show_unowned_card_image: false,
-                show_unowned_card_description: true,
-                trade_enabled: true,
-                cross_channel_trade_enabled: true,
-              }),
-            ],
-          ],
-        ]),
-        errors: new Map([
-          [streamersTable, [missingColumnError('show_unowned_card_name')]],
-        ]),
-      },
-      () => getStreamerCollectionSettings('twitch-user-1')
-    )
-
-    expect(result).toEqual({
-      streamerId: 'streamer-1',
-      showUnownedCards: true,
-      showUnownedCardName: true,
-      showUnownedCardImage: true,
-      showUnownedCardDescription: true,
-      tradeEnabled: false,
-      crossChannelTradeEnabled: false,
-      packNames: [],
-      defaultPackName: null,
-      albumGridSizes: {},
-      albumDefaultView: 'grid',
-      rarities: ['common', 'rare', 'epic', 'legendary'],
-      duplicateDisplayTiers: {},
-    })
-    expect(db.select).toHaveBeenCalledTimes(2)
-    expect(Object.keys(db.select.mock.calls[1][0] as object).sort()).toEqual([
-      'card_pack_names',
-      'custom_rarities',
-      'default_card_pack_name',
-      'id',
-      'show_unowned_card_details',
+      'show_unowned_card_description',
+      'show_unowned_card_image',
+      'show_unowned_card_name',
       'show_unowned_cards',
     ])
   })

@@ -2619,9 +2619,9 @@ async function getStreamerByIdPg(streamerId: string): Promise<Streamer | null> {
     // (show_unowned_card_name / show_unowned_card_image /
     // show_unowned_card_description) も含まれるが、STREAMERS_SAFE_COLUMNS の
     // 再試行側には含まれない（PR1 でデプロイ窓の検知グループにだけ追加した）。
-    // 呼び出し側は resolveUnownedCardVisibility に渡し、欠落時は旧
-    // show_unowned_card_details から fail-closed に導出する。ここで個別に列を
-    // 足すと全列 SELECT の契約が崩れるため、射影は変更しない。
+    // 呼び出し側は resolveUnownedCardVisibility に渡し、欠落時は fail-closed
+    // （全項目 false）に倒す。ここで個別に列を足すと全列 SELECT の契約が
+    // 崩れるため、射影は変更しない。
     const rows = await withLiveDirectorySettingsColumnFallback(async (useSafeColumns) =>
       withDbRetry(
         async () => {
@@ -2692,9 +2692,8 @@ export interface StreamerCollectionSettings {
  * - #2070 フォローアップ (C4b): 新3列 (show_unowned_card_name / _image /
  *   _description) も同じデプロイ窓で欠落しうる。全列射影にだけ含め、再試行側の
  *   射影では取得できないため、resolver の規則b と同じ導出（3列のどれかが
- *   undefined/null なら旧 show_unowned_card_details の true/false を3項目へ
- *   一括適用）で補う。1列だけ欠けた場合も all-or-nothing にするのは、
- *   配信者が設定していない項目を誤って公開しないため（resolver と同じ判断）。
+ *   undefined/null なら `=== true` で fail-closed（全項目 false）に倒す
+ *   （#2113: 旧列からの導出は撤去）。
  * - 配信者行が無い / DBエラーの場合は null。呼び出し側は null ならセクションを出さない。
  *   設定セクションの初期値が取れないだけでアカウントページ全体を落とさないため、例外は
  *   ここで握りつぶしてログだけ残す。
@@ -2710,7 +2709,11 @@ export const getStreamerCollectionSettings = cache(
               ? db.select({
                   id: streamersTable.id,
                   show_unowned_cards: streamersTable.show_unowned_cards,
-                  show_unowned_card_details: streamersTable.show_unowned_card_details,
+                  // #2113: 新3列は全環境へ適用済みで STREAMERS_SAFE_COLUMNS
+                  // に含まれるため、再試行側でも項目別の実値を取得できる。
+                  show_unowned_card_name: streamersTable.show_unowned_card_name,
+                  show_unowned_card_image: streamersTable.show_unowned_card_image,
+                  show_unowned_card_description: streamersTable.show_unowned_card_description,
                   // STREAMERS_SAFE_COLUMNS にも含まれる既存列なので、
                   // デプロイ窓の再試行側でもパック一覧は取得できる。
                   card_pack_names: streamersTable.card_pack_names,
@@ -2722,10 +2725,8 @@ export const getStreamerCollectionSettings = cache(
               : db.select({
                   id: streamersTable.id,
                   show_unowned_cards: streamersTable.show_unowned_cards,
-                  show_unowned_card_details: streamersTable.show_unowned_card_details,
-                  // #2070 フォローアップ (C4b): 項目別公開の初期値。この3列は
-                  // STREAMERS_SAFE_COLUMNS に無いため、デプロイ窓の再試行側では
-                  // 取得できず undefined になる（下で規則bと同じ導出を行う）。
+                  // #2070 フォローアップ (C4b): 項目別公開の初期値。
+                  // #2113 で STREAMERS_SAFE_COLUMNS 入りしたため再試行側でも取得できる。
                   show_unowned_card_name: streamersTable.show_unowned_card_name,
                   show_unowned_card_image: streamersTable.show_unowned_card_image,
                   show_unowned_card_description: streamersTable.show_unowned_card_description,
@@ -2750,13 +2751,12 @@ export const getStreamerCollectionSettings = cache(
           { idempotent: true },
         )
       );
-      // 再試行側の行型には trade 列・新3列が無いため、実行時に undefined に
+      // 再試行側の行型には trade 列が無いため、実行時に undefined に
       // なり得る列を optional として読み、`?? false` 等で fail-closed に倒す。
       const row = rows[0] as
         | {
             id: string;
             show_unowned_cards: boolean | null;
-            show_unowned_card_details: boolean | null;
             show_unowned_card_name?: boolean | null;
             show_unowned_card_image?: boolean | null;
             show_unowned_card_description?: boolean | null;
@@ -2772,29 +2772,14 @@ export const getStreamerCollectionSettings = cache(
         | undefined;
       if (!row) return null;
 
-      // #2070 フォローアップ (C4b): resolver の規則b と同じ導出。
-      // 新3列が1列でも取得できなければ、旧 show_unowned_card_details の値
-      // （明示的な true のときだけ公開）を3項目へ一括適用する。部分的な採用は
-      // しない（配信者が設定していない項目の公開につながるため）。
-      const hasAllUnownedCardItemFlags =
-        row.show_unowned_card_name !== undefined && row.show_unowned_card_name !== null &&
-        row.show_unowned_card_image !== undefined && row.show_unowned_card_image !== null &&
-        row.show_unowned_card_description !== undefined &&
-        row.show_unowned_card_description !== null;
-      const legacyUnownedCardDetailsVisible = row.show_unowned_card_details === true;
-
+      // #2113: resolver の規則b（旧列からの導出）は撤去。新3列が取得できない
+      // 場合は `=== true` で fail-closed（全項目 false）に倒す。
       return {
         streamerId: row.id,
         showUnownedCards: row.show_unowned_cards ?? false,
-        showUnownedCardName: hasAllUnownedCardItemFlags
-          ? row.show_unowned_card_name === true
-          : legacyUnownedCardDetailsVisible,
-        showUnownedCardImage: hasAllUnownedCardItemFlags
-          ? row.show_unowned_card_image === true
-          : legacyUnownedCardDetailsVisible,
-        showUnownedCardDescription: hasAllUnownedCardItemFlags
-          ? row.show_unowned_card_description === true
-          : legacyUnownedCardDetailsVisible,
+        showUnownedCardName: row.show_unowned_card_name === true,
+        showUnownedCardImage: row.show_unowned_card_image === true,
+        showUnownedCardDescription: row.show_unowned_card_description === true,
         tradeEnabled: row.trade_enabled ?? false,
         crossChannelTradeEnabled: row.cross_channel_trade_enabled ?? false,
         // デプロイ窓（列未作成）や破損値は空配列 / 空マップ / 'grid' へ縮退する。

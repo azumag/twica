@@ -133,9 +133,9 @@ export default async function StreamerCollectionPage({
   // Issue #2070 フォローアップ: 公開可否は名前・画像・説明の項目別に解決する。
   // getStreamerById は通常経路で streamers の全列（新3列を含む）を取得し、
   // デプロイ窓で 42703 になった場合だけ STREAMERS_SAFE_COLUMNS（新3列を含まない）
-  // へ縮退する。その場合は resolveUnownedCardVisibility が旧 show_unowned_card_details
-  // から導出し、欠落を fail-closed に扱う（詳細は src/lib/unowned-card-visibility.ts の
-  // 規則 a〜d を参照）。ここで列を個別に足す必要はない。
+  // へ縮退する。その場合は resolveUnownedCardVisibility が fail-closed（全項目
+  // 非公開）に倒す（詳細は src/lib/unowned-card-visibility.ts を参照）。
+  // ここで列を個別に足す必要はない。
   const unownedCardVisibility = resolveUnownedCardVisibility(streamer);
 
   // Client-side masking cannot protect the RSC payload. For private unowned

@@ -662,8 +662,7 @@
       "saving": "保存中..."
     },
     "errors": {
-      "saveFailed": "設定の保存に失敗しました",
-      "deployWindow": "この設定はまだ反映待ちです。少し待ってから再度お試しください。"
+      "saveFailed": "設定の保存に失敗しました"
     }
   },
   "albumDisplaySettings": {

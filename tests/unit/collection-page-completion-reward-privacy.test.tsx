@@ -98,8 +98,12 @@ describe('collection page completionReward privacy boundary', () => {
   });
 
   it('keeps granted-but-unowned reward when both show_unowned flags are explicitly on', async () => {
+    // #2113: 公開判定は新3列。マスター + 項目3列をすべて立てる。
     fixtures.streamer.show_unowned_cards = true;
     fixtures.streamer.show_unowned_card_details = true;
+    fixtures.streamer.show_unowned_card_name = true;
+    fixtures.streamer.show_unowned_card_image = true;
+    fixtures.streamer.show_unowned_card_description = true;
     const page = await renderPage();
 
     const rewards = page.props.completionRewards as any[];
