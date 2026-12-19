@@ -854,6 +854,7 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
     const first = await saveCardExchangeRules({
       streamerId: channel,
       rules: [rarityDraft(a), rarityDraft(b), cardDraft(a, c)],
+      deleteRuleIds: [],
     });
     if (first.kind !== "ok") throw new Error(`unexpected result: ${first.kind}`);
     expect(first.rules.map((rule) => rule.outputCardId)).toEqual([a, b, c]);
@@ -861,8 +862,9 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
 
     const second = await saveCardExchangeRules({
       streamerId: channel,
-      // toA is changed, toB is removed, aToC is unchanged, one rule is added.
+      // toA is changed, toB is removed (explicitly), aToC is unchanged, one rule is added.
       rules: [rarityDraft(a, { id: toA.id, inputQuantity: 3 }), cardDraft(a, c, aToC.id), rarityDraft(c)],
+      deleteRuleIds: [toB.id],
     });
     if (second.kind !== "ok") throw new Error(`unexpected result: ${second.kind}`);
     expect(second.rules.map((rule) => rule.id)).toEqual([toA.id, aToC.id, expect.any(String)]);
@@ -871,12 +873,62 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
     expect(await ruleCount(channel)).toBe(3);
   });
 
+  it("save: a stale tab's save does not silently delete rules added in another tab", async () => {
+    // レビュー指摘(Refs #2150): 保存が全置換だった頃は、古いタブで保存すると
+    // 他のタブで追加したルールが黙って消えた。削除は deleteRuleIds だけに行う。
+    const channel = await newChannel();
+    const a = await newCard(channel, { name: "A" });
+    const b = await newCard(channel, { name: "B" });
+
+    // タブを開いた時点ではルールは1つ。その後、別のタブで1つ追加される。
+    const first = await saveCardExchangeRules({
+      streamerId: channel,
+      rules: [rarityDraft(a)],
+      deleteRuleIds: [],
+    });
+    if (first.kind !== "ok") throw new Error(`unexpected result: ${first.kind}`);
+    const [original] = first.rules;
+
+    const addedElsewhere = await saveCardExchangeRules({
+      streamerId: channel,
+      rules: [rarityDraft(a, { id: original.id }), rarityDraft(b)],
+      deleteRuleIds: [],
+    });
+    if (addedElsewhere.kind !== "ok") throw new Error(`unexpected result: ${addedElsewhere.kind}`);
+    const elsewhereRule = addedElsewhere.rules.find((rule) => rule.outputCardId === b)!;
+
+    // 古いタブが、追加を知らないまま内容を変えて保存する。削除を指定していないので
+    // 別タブのルールは残り、応答にも含まれる(画面が新しい全体へ追従できる)。
+    const staleSave = await saveCardExchangeRules({
+      streamerId: channel,
+      rules: [rarityDraft(a, { id: original.id, inputQuantity: 2 })],
+      deleteRuleIds: [],
+    });
+    if (staleSave.kind !== "ok") throw new Error(`unexpected result: ${staleSave.kind}`);
+    expect(staleSave.rules.map((rule) => rule.id).sort()).toEqual([original.id, elsewhereRule.id].sort());
+    expect(await ruleCount(channel)).toBe(2);
+
+    // 削除したいときは id を指定すれば消える。先に消えている id を送っても失敗しない。
+    const explicitDelete = await saveCardExchangeRules({
+      streamerId: channel,
+      rules: [rarityDraft(a, { id: original.id, inputQuantity: 2 })],
+      deleteRuleIds: [elsewhereRule.id, randomUUID()],
+    });
+    if (explicitDelete.kind !== "ok") throw new Error(`unexpected result: ${explicitDelete.kind}`);
+    expect(explicitDelete.rules.map((rule) => rule.id)).toEqual([original.id]);
+    expect(await ruleCount(channel)).toBe(1);
+  });
+
   it("save: accepts a card with an issuance limit as the input card", async () => {
     const channel = await newChannel();
     const limited = await newCard(channel, { max: 1 });
     const x = await newCard(channel, { rarity: "rare" });
 
-    const saved = await saveCardExchangeRules({ streamerId: channel, rules: [cardDraft(limited, x)] });
+    const saved = await saveCardExchangeRules({
+      streamerId: channel,
+      rules: [cardDraft(limited, x)],
+      deleteRuleIds: [],
+    });
     expect(saved).toMatchObject({ kind: "ok", rules: [{ inputCardId: limited, outputCardId: x }] });
   });
 
@@ -889,9 +941,14 @@ describe.skipIf(!sql)("card exchange shop on actual PostgreSQL", () => {
     const cycle = await saveCardExchangeRules({
       streamerId: channel,
       rules: [cardDraft(a, b), cardDraft(b, a)],
+      deleteRuleIds: [],
     });
     expect(cycle).toMatchObject({ kind: "invalid", failure: { code: "EXCHANGE_RULE_CYCLE" } });
-    const other = await saveCardExchangeRules({ streamerId: channel, rules: [rarityDraft(foreign)] });
+    const other = await saveCardExchangeRules({
+      streamerId: channel,
+      rules: [rarityDraft(foreign)],
+      deleteRuleIds: [],
+    });
     expect(other).toMatchObject({ kind: "invalid", failure: { code: "EXCHANGE_RULE_FOREIGN_CARD" } });
     expect(await ruleCount(channel)).toBe(0);
   });
