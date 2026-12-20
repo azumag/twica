@@ -535,11 +535,25 @@ async function addCommentToIssue(
   group: ErrorGroup,
   env: Env
 ): Promise<void> {
+  // errors は created_at ASC で取得されるため末尾が最新発生。Issue 本文は
+  // 初回発生の context で固定されるため、再発コメントには最新の context を
+  // 添えないと sqlState / causeMessage のような後発の診断情報が永久に
+  // 見えない（#2094: 初回は cause 記録導入前で空 context、再発分は記録
+  // されているはずだが参照する経路がなかった）。
+  const latest = group.errors[group.errors.length - 1]
+  const latestContext = latest?.context
+  const contextSection =
+    latestContext && Object.keys(latestContext).length > 0
+      ? `
+### Latest Context
+${fenceCodeBlock(JSON.stringify(latestContext, null, 2).slice(0, 2000), 'json')}
+`
+      : ''
   const body = `## Error Recurrence
 
 **New occurrences**: ${group.count}x
 **Last Seen**: ${group.lastSeen}
-
+${contextSection}
 This error has reoccurred. Please investigate if still unresolved.`
 
   // コメント追加失敗時は throw して markErrorsAsProcessed をスキップさせる
