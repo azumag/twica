@@ -96,7 +96,8 @@ export function isMissingLiveDirectorySettingsColumnError(error: unknown): boole
  * フォールバックする。
  * 対象列の定義は用途別のグループ定数（LIVE_DIRECTORY_SETTINGS_COLUMNS /
  * TRADE_SETTINGS_COLUMNS / ALBUM_SETTINGS_COLUMNS / CARD_RANKING_SETTINGS_COLUMNS /
- * DUPLICATE_DISPLAY_TIER_COLUMNS / RARITY_STYLES_COLUMNS）に分け、検知条件だけを共有する。
+ * DUPLICATE_DISPLAY_TIER_COLUMNS / RARITY_STYLES_COLUMNS /
+ * CHAT_LOCALE_COLUMNS）に分け、検知条件だけを共有する。
  * （UNOWNED_CARD_ITEM_COLUMNS は #2113 で撤去。20261122120000 は全環境へ適用済みで
  * デプロイ窓は再現しえない）
  *
@@ -119,7 +120,8 @@ export async function withLiveDirectorySettingsColumnFallback<T>(
       !isMissingAlbumSettingsColumnError(error) &&
       !isMissingCardRankingSettingsColumnError(error) &&
       !isMissingDuplicateDisplayTiersColumnError(error) &&
-      !isMissingRarityStylesColumnError(error)
+      !isMissingRarityStylesColumnError(error) &&
+      !isMissingChatLocaleColumnError(error)
     ) {
       throw error;
     }
@@ -244,3 +246,18 @@ export function isMissingRarityStylesColumnError(error: unknown): boolean {
   return isPgMissingNamedColumnError(error, RARITY_STYLES_COLUMNS);
 }
 
+
+/**
+ * streamers のチャット通知ロケール列（20261221120000 の migration で追加）。
+ * ダッシュボードの全列 SELECT はこの列も要求するため、デプロイ窓では 42703 を
+ * 検知して STREAMERS_SAFE_COLUMNS へ縮退する必要がある。再試行側では locale が
+ * 欠落するので、消費側は undefined を既定の 'ja' として扱う。
+ */
+export const CHAT_LOCALE_COLUMNS = ["locale"] as const;
+
+/**
+ * streamers の locale 列の欠落 (20261221120000 の migration 未適用の環境)を検知する。
+ */
+export function isMissingChatLocaleColumnError(error: unknown): boolean {
+  return isPgMissingNamedColumnError(error, CHAT_LOCALE_COLUMNS);
+}

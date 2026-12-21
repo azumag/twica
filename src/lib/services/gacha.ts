@@ -84,6 +84,10 @@ export interface EventSubStreamerInfo {
   // (executeGachaForRaidEvent)はパックに絞られることが無いため未取得のまま
   // (undefined)でもよいよう optional にする。
   default_card_pack_name?: string | null
+  // 20261221120000: チャット通知の生成文言に使う配信者ロケール。outbox payload では
+  // SQL trigger が streamers.locale をスナップショットする。旧payload・未指定は
+  // 日本語へフォールバックするため optional。
+  locale?: string | null
 }
 
 export interface GachaResult {

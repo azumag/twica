@@ -53,6 +53,7 @@ import type { Json } from '@/types/database'
 //       20261117120000 trade_unowned_card_names_visible (#2070)
 //       20261122120000 show_unowned_card_name / show_unowned_card_image /
 //                      show_unowned_card_description (#2070 フォローアップ)
+//       20261221120000 locale（チャット通知の表示言語）
 // -----------------------------------------------------------------------------
 // 列定義を関数にしているのは、Issue #1994 の channel_point_pack_names 列を持つ
 // UPDATE 専用の拡張定義（streamersWithChannelPointPackNames）と列を共有するため。
@@ -82,6 +83,11 @@ const streamerBaseColumns = () => ({
   // 00044
   chat_announcement_multi_template: text('chat_announcement_multi_template'),
   chat_announcement_multi_show_cards: boolean('chat_announcement_multi_show_cards').notNull().default(true),
+  // 20261221120000: チャット通知の生成文言（既定テンプレート・レアリティ名・
+  // 初出接尾辞・売り切れ文言など）に使う配信者の表示言語。ダッシュボードの
+  // NEXT_LOCALE Cookie は EventSub / Queue Worker から読めないため DB に保持する。
+  // 旧アプリはこの列を読まないため、既存行は既定 'ja' で従来どおり日本語通知になる。
+  locale: text('locale').notNull().default('ja'),
   // 00025: レアリティ名をキーにした目標確率マップ（0-100）。NULL 許容
   rarity_weights: jsonb('rarity_weights').$type<Record<string, number>>().default(sql`NULL`),
   // 00065: 'global' | 'per_pack'（CHECK 制約は DB 側で担保）

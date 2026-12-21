@@ -1,0 +1,32 @@
+{
+  "chatAnnouncementMessages": {
+    "defaultTemplate": "@{user} got a [{rarity}] {card}!",
+    "defaultMultiTemplate": "@{user} got {rarityCounts} from a {draws}-draw gacha! {cards}",
+    "rarity": {
+      "common": "Common",
+      "rare": "Rare",
+      "epic": "Epic",
+      "legendary": "Legendary"
+    },
+    "newCardsOrNone": "None",
+    "firstNewCardsSuffix": " First: ",
+    "cardListSeparator": ", ",
+    "cardListMoreSuffix": " +{remaining} more ({shown}/{total} shown)",
+    "cardListMoreOnly": "+{total} more (0/{total} shown)",
+    "cardListAll": "All {total}",
+    "defaultPackName": "Default Pack",
+    "soldOut": "The card issuance limit has been reached, so the card could not be granted.",
+    "soldOutRefundedSuffix": " Points were refunded.",
+    "demo": {
+      "card": "Legendary Card",
+      "cards": "Legendary Card, Rare Card, Common Card",
+      "rarityCounts": "Legendary x1, Rare x1, Common x1",
+      "rarity": "Legendary",
+      "detail": "This is a sample card description.",
+      "newCards": "Legendary Card, Rare Card",
+      "packName": "Sample Pack",
+      "multiCards": "(Legendary Card, Rare Card, Common Card)"
+    },
+    "rarityCountFormat": "{label} x{count}"
+  }
+}
