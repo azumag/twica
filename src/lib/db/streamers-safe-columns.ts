@@ -243,4 +243,3 @@ export const RARITY_STYLES_COLUMNS = ["rarity_styles"] as const;
 export function isMissingRarityStylesColumnError(error: unknown): boolean {
   return isPgMissingNamedColumnError(error, RARITY_STYLES_COLUMNS);
 }
-

@@ -13,11 +13,17 @@ import { signSession } from '@/lib/session'
 import { handleLinkedAccountCallback } from '@/lib/twitch/linked-account-auth'
 import { guardWriteRedirect } from '@/lib/maintenance/guard'
 // DB アクセスは PlanetScale の単一接続へ統一する。
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { getDb } from '@/lib/db/client'
 
 import { withDbRetry } from '@/lib/db/retry'
-import { streamers as streamersTable, users as usersTable } from '@/lib/db/schema'
+import { isPgMissingNamedColumnError } from '@/lib/db/errors'
+import { streamerChatLocale, streamers as streamersTable, users as usersTable } from '@/lib/db/schema'
+import { LOCALE_COOKIE_NAME } from '@/i18n/config'
+import {
+  parseChatAnnouncementLocale,
+  type ChatAnnouncementLocale,
+} from '@/lib/chat-announcement-i18n'
 import { isDefinitiveCapabilityResult, probeChannelPointsCapability } from '@/lib/twitch/channel-points'
 import { persistChannelPointsCapability } from '@/lib/twitch/channel-points-access'
 
@@ -135,6 +141,7 @@ async function upsertAuthStreamerPg(payload: {
   twitchUsername: string
   twitchDisplayName: string
   twitchProfileImageUrl: string | null
+  locale?: ChatAnnouncementLocale | null
 }): Promise<void> {
   try {
     await withDbRetry(
@@ -162,6 +169,38 @@ async function upsertAuthStreamerPg(payload: {
       twitchUserId: payload.twitchUserId,
       error,
     })
+    return
+  }
+
+  // 初回ログインや移行前から未同期（locale IS NULL）の配信者行に限り、
+  // ログイン前に選んだ NEXT_LOCALE Cookie をチャット通知言語へ取り込む。
+  // 既に 'ja'/'en' が保存済みの行は別ブラウザーの Cookie で上書きしない。
+  // 列未適用のデプロイ窓では 42703 を無視し、日本語既定のままログインを継続する。
+  if (!payload.locale) return
+  try {
+    await withDbRetry(
+      async () => {
+        const { db } = await getDb()
+        await db
+          .update(streamerChatLocale)
+          .set({ locale: payload.locale })
+          .where(
+            and(
+              eq(streamerChatLocale.twitch_user_id, payload.twitchUserId),
+              isNull(streamerChatLocale.locale),
+            ),
+          )
+      },
+      'auth callback(sync streamer locale)',
+      { idempotent: true },
+    )
+  } catch (error) {
+    if (!isPgMissingNamedColumnError(error, ['locale'])) {
+      logger.warn('Auth callback: Streamer locale sync failed (ignored, best-effort)', {
+        twitchUserId: payload.twitchUserId,
+        error,
+      })
+    }
   }
 }
 
@@ -508,6 +547,8 @@ export async function GET(request: NextRequest) {
           twitchUsername: twitchUser.login,
           twitchDisplayName: twitchUser.display_name,
           twitchProfileImageUrl: twitchUser.profile_image_url,
+          // 未ログインで選んだ言語 Cookie を初回作成・未同期行へ引き継ぐ。
+          locale: parseChatAnnouncementLocale(cookieStore.get(LOCALE_COOKIE_NAME)?.value),
         })
       } catch (error) {
         return handleAuthError(

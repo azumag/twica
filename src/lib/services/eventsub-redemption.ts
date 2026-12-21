@@ -58,8 +58,23 @@ export { runInBackground } from "@/lib/background-task";
 import { getDb } from "@/lib/db/client";
 
 import { withDbRetry } from "@/lib/db/retry";
+import { isPgMissingNamedColumnError } from "@/lib/db/errors";
+import {
+  formatChatCardNames,
+  formatChatRarityCount,
+  getChatCardListSeparator,
+  getChatDefaultPackFallbackLabel,
+  getChatFirstNewCardsSuffix,
+  getChatNewCardsOrNoneLabel,
+  getChatRarityLabel,
+  getChatSoldOutMessage,
+  getDefaultChatTemplate,
+  getDefaultMultiDrawChatTemplate,
+  normalizeChatAnnouncementLocale,
+  type ChatAnnouncementLocale,
+} from "@/lib/chat-announcement-i18n";
 import { eq } from "drizzle-orm";
-import { streamers as streamersTable } from "@/lib/db/schema";
+import { streamerChatLocale as streamerChatLocaleTable } from "@/lib/db/schema";
 
 export const CARD_LIST_SEPARATOR = "、";
 export const DEFAULT_MULTI_DRAW_CHAT_TEMPLATE = '@{user} が{draws}連ガチャで {rarityCounts} を獲得しました！{cards}';
@@ -88,10 +103,9 @@ async function reportNotificationError(
   }
 }
 // Issue #597: {packName} でデフォルト(未分類)パックの表示名オーバーライドが
-// 未設定の場合のフォールバックラベル。チャット文言は他の箇所(rarityMap等)と
-// 同様に i18n非対応でハードコードする。messages/*.json の
-// "collections.defaultOnlyName"（ダッシュボードのパック設定用ラベル）と
-// 同じ文言に揃えている。
+// 未設定の場合の日本語フォールバックラベル。英語ロケールでは
+// getChatDefaultPackFallbackLabel('en') が英語ラベルを返す。
+// messages/ja.json の "collections.defaultOnlyName" と同じ文言に揃えている。
 export const DEFAULT_PACK_CHAT_FALLBACK_LABEL = "デフォルトパック";
 
 // Issue #544: 売り切れ(発行枚数上限到達)時のチャット通知メッセージ。
@@ -101,37 +115,12 @@ export const DEFAULT_PACK_CHAT_FALLBACK_LABEL = "デフォルトパック";
 export const SOLD_OUT_CHAT_MESSAGE = 'カードの発行枚数上限に達しているため、カードを付与できませんでした。';
 export const SOLD_OUT_CHAT_MESSAGE_REFUNDED_SUFFIX = ' ポイントは返還されました。';
 
-export function formatCardNamesForChat(cardNames: string[], maxCharacters: number): string {
-  if (cardNames.length === 0) return "";
-
-  const fullList = cardNames.join(CARD_LIST_SEPARATOR);
-  if (countCharacters(fullList) <= maxCharacters) {
-    return fullList;
-  }
-
-  const total = cardNames.length;
-  const displayed: string[] = [];
-
-  for (const cardName of cardNames) {
-    const nextDisplayed = [...displayed, cardName];
-    const remaining = total - nextDisplayed.length;
-    const suffix = remaining > 0 ? ` ほか${remaining}枚（${nextDisplayed.length}/${total}枚表示）` : "";
-    const candidate = `${nextDisplayed.join(CARD_LIST_SEPARATOR)}${suffix}`;
-
-    if (countCharacters(candidate) > maxCharacters) {
-      break;
-    }
-
-    displayed.push(cardName);
-  }
-
-  if (displayed.length === 0) {
-    const fallback = `ほか${total}枚（0/${total}枚表示）`;
-    return countCharacters(fallback) <= maxCharacters ? fallback : `全${total}枚`;
-  }
-
-  const remaining = total - displayed.length;
-  return `${displayed.join(CARD_LIST_SEPARATOR)} ほか${remaining}枚（${displayed.length}/${total}枚表示）`;
+export function formatCardNamesForChat(
+  cardNames: string[],
+  maxCharacters: number,
+  locale: ChatAnnouncementLocale | string = "ja",
+): string {
+  return formatChatCardNames(cardNames, maxCharacters, locale);
 }
 
 export function fitCardNamesForMessage(
@@ -141,37 +130,39 @@ export function fitCardNamesForMessage(
   // 「初出:」追記時の二段階圧縮で末尾切り（truncateCharacters）に陥るのを防ぐ。
   // Reserve characters for a suffix that will be appended later (e.g., " 初出: ...").
   // Without this, the second fit pass cannot shrink {cards} enough and the suffix gets truncated.
-  reservedSuffixCharacters: number = 0
+  reservedSuffixCharacters: number = 0,
+  locale: ChatAnnouncementLocale | string = "ja",
 ): { cardsText: string; message: string } {
+  const normalizedLocale = normalizeChatAnnouncementLocale(locale);
+  const separator = getChatCardListSeparator(normalizedLocale);
   const effectiveLimit = Math.max(0, TWITCH_CHAT_MESSAGE_MAX_CHARACTERS - reservedSuffixCharacters);
-  let cardsText = cardNames.join(CARD_LIST_SEPARATOR);
+  let cardsText = cardNames.join(separator);
   let message = renderMessage(cardsText);
 
   for (let i = 0; i < 3 && countCharacters(message) > effectiveLimit; i++) {
     const overflow = countCharacters(message) - effectiveLimit;
     const nextMaxCharacters = Math.max(0, countCharacters(cardsText) - overflow);
-    cardsText = formatCardNamesForChat(cardNames, nextMaxCharacters);
+    cardsText = formatCardNamesForChat(cardNames, nextMaxCharacters, normalizedLocale);
     message = renderMessage(cardsText);
   }
 
   return { cardsText, message };
 }
 
-export function formatRarityCountsForChat(cardNamesByRarity: string[]): string {
+export function formatRarityCountsForChat(
+  cardNamesByRarity: string[],
+  locale: ChatAnnouncementLocale | string = "ja",
+): string {
   if (cardNamesByRarity.length === 0) return "";
 
+  const normalizedLocale = normalizeChatAnnouncementLocale(locale);
+  const separator = getChatCardListSeparator(normalizedLocale);
   const counts = new Map<string, number>();
   for (const rarity of cardNamesByRarity) {
     counts.set(rarity, (counts.get(rarity) ?? 0) + 1);
   }
 
   const rarityOrder = ["legendary", "epic", "rare", "common"];
-  const rarityMap: Record<string, string> = {
-    common: 'コモン',
-    rare: 'レア',
-    epic: 'エピック',
-    legendary: 'レジェンダリー',
-  };
 
   return [...counts.entries()]
     .sort(([a], [b]) => {
@@ -180,8 +171,8 @@ export function formatRarityCountsForChat(cardNamesByRarity: string[]): string {
       return (aIndex === -1 ? rarityOrder.length : aIndex)
         - (bIndex === -1 ? rarityOrder.length : bIndex);
     })
-    .map(([rarity, count]) => `${rarityMap[rarity] ?? rarity}x${count}`)
-    .join(CARD_LIST_SEPARATOR);
+    .map(([rarity, count]) => formatChatRarityCount(rarity, count, normalizedLocale))
+    .join(separator);
 }
 
 type UserCardCountRow = {
@@ -776,22 +767,41 @@ export async function postSoldOutNotify(data: SoldOutNotifyData): Promise<void> 
   }
 
   try {
-    let streamer: { chat_announcement_enabled: boolean } | null = null;
+    let streamer: { chat_announcement_enabled: boolean; locale?: string | null } | null = null;
     try {
       // Sold-out redemptionも成功時と同じpost-commit境界で扱う。設定読取を
       // PlanetScaleへ固定し、退役済みSupabase経路がポイント返還通知を壊さないようにする。
+      // locale 列はデプロイ窓で未作成になり得るため、42703 のときだけ locale なしで
+      // 再読込し、日本語既定へフォールバックする（通知自体は送る）。
       const rows = await withDbRetry(
         async () => {
           const { db } = await getDb();
           return db
-            .select({ chat_announcement_enabled: streamersTable.chat_announcement_enabled })
-            .from(streamersTable)
-            .where(eq(streamersTable.twitch_user_id, broadcasterTwitchUserId))
+            .select({
+              chat_announcement_enabled: streamerChatLocaleTable.chat_announcement_enabled,
+              locale: streamerChatLocaleTable.locale,
+            })
+            .from(streamerChatLocaleTable)
+            .where(eq(streamerChatLocaleTable.twitch_user_id, broadcasterTwitchUserId))
             .limit(1);
         },
         "eventsub:postSoldOutNotify:streamer",
         { idempotent: true },
-      );
+      ).catch(async (error) => {
+        if (!isPgMissingNamedColumnError(error, ["locale"])) throw error;
+        return withDbRetry(
+          async () => {
+            const { db } = await getDb();
+            return db
+              .select({ chat_announcement_enabled: streamerChatLocaleTable.chat_announcement_enabled })
+              .from(streamerChatLocaleTable)
+              .where(eq(streamerChatLocaleTable.twitch_user_id, broadcasterTwitchUserId))
+              .limit(1);
+          },
+          "eventsub:postSoldOutNotify:streamer(no locale)",
+          { idempotent: true },
+        );
+      });
       streamer = rows[0] ?? null;
     } catch (error) {
       logger.warn('[postSoldOutNotify] Failed to fetch chat announcement settings', {
@@ -814,7 +824,8 @@ export async function postSoldOutNotify(data: SoldOutNotifyData): Promise<void> 
       return;
     }
 
-    const message = `@${userName} ${SOLD_OUT_CHAT_MESSAGE}${refunded ? SOLD_OUT_CHAT_MESSAGE_REFUNDED_SUFFIX : ''}`;
+    const soldOutLocale = normalizeChatAnnouncementLocale(streamer.locale);
+    const message = `@${userName} ${getChatSoldOutMessage(soldOutLocale, refunded)}`;
     const chatService = new TwitchChatService();
     const success = await chatService.sendChatMessage(broadcasterTwitchUserId, message);
 
@@ -1169,6 +1180,8 @@ export async function sendChatAnnouncement(
     chat_announcement_multi_template: string | null;
     chat_announcement_multi_show_cards: boolean;
     default_card_pack_name?: string | null;
+    /** 配信者のチャット通知ロケール。未指定（旧outbox・デプロイ窓）は日本語。 */
+    locale?: string | null;
   },
   card: GachaCard,
   userName: string,
@@ -1185,10 +1198,15 @@ export async function sendChatAnnouncement(
   const effectiveShowCards = legacyMultiShowCardsGate === true
     ? streamer.chat_announcement_multi_show_cards
     : true;
+  const locale = normalizeChatAnnouncementLocale(streamer.locale);
+  const cardListSeparator = getChatCardListSeparator(locale);
   const drawnCards = cards && cards.length > 0 ? cards : [card];
   const isMultiDraw = drawnCards.length > 1;
   const cardNames = drawnCards.map((drawnCard) => drawnCard.name);
-  const rarityCounts = formatRarityCountsForChat(drawnCards.map((drawnCard) => drawnCard.rarity));
+  const rarityCounts = formatRarityCountsForChat(
+    drawnCards.map((drawnCard) => drawnCard.rarity),
+    locale,
+  );
 
   // 関数呼び出しを記録（デバッグ用：この関数が呼ばれたことを確認するため）
   // Log function entry to confirm this function is being called
@@ -1213,21 +1231,22 @@ export async function sendChatAnnouncement(
     return { outcome: 'skipped' };
   }
 
-  // レアリティの日本語/英語変換マップ
-  // Rarity translation map
-  const rarityMap: Record<string, string> = {
-    common: 'コモン',
-    rare: 'レア',
-    epic: 'エピック',
-    legendary: 'レジェンダリー',
-  };
+  // 既定テンプレートは配信者ロケールに追従する。既存の日本語テストが
+  // DEFAULT_CHAT_TEMPLATE / DEFAULT_MULTI_DRAW_CHAT_TEMPLATE をモック・参照する
+  // 契約を維持するため、ja は従来の定数、en だけ英語カタログを使う。
+  const defaultSingleTemplate = locale === 'ja'
+    ? DEFAULT_CHAT_TEMPLATE
+    : getDefaultChatTemplate(locale);
+  const defaultMultiTemplate = locale === 'ja'
+    ? DEFAULT_MULTI_DRAW_CHAT_TEMPLATE
+    : getDefaultMultiDrawChatTemplate(locale);
 
   // テンプレートに含まれるプレースホルダーに応じてのみDBクエリを実行
   // waitUntil内のwall time短縮のため、不要なDBクエリをスキップ
   // Run DB queries only for placeholders that appear in the template to keep waitUntil wall-time short
   const messageTemplate = isMultiDraw
-    ? streamer.chat_announcement_multi_template || DEFAULT_MULTI_DRAW_CHAT_TEMPLATE
-    : streamer.chat_announcement_template || DEFAULT_CHAT_TEMPLATE;
+    ? streamer.chat_announcement_multi_template || defaultMultiTemplate
+    : streamer.chat_announcement_template || defaultSingleTemplate;
   const usesMultiDrawPlaceholders = /\{cards\}|\{draws\}|\{rarityCounts\}|\{newCards\}|\{newCardCount\}|\{newCardsOrNone\}/.test(messageTemplate);
   const effectiveTemplate = messageTemplate;
   const needsCardCount = /\{num\}/.test(effectiveTemplate);
@@ -1386,7 +1405,7 @@ export async function sendChatAnnouncement(
   const packName = resolvePackDisplayName(
     cardPackKey,
     streamer.default_card_pack_name ?? null,
-    DEFAULT_PACK_CHAT_FALLBACK_LABEL
+    getChatDefaultPackFallbackLabel(locale)
   );
   // Issue #2045: {packUnique}/{packAll} は {packName} と同じカード（N連まとめは先頭、
   // individual は各draw）のパックキーで、commit時点の snapshot.packCounts から引く。
@@ -1400,20 +1419,20 @@ export async function sendChatAnnouncement(
     user: userName,
     card: card.name,
     cards: isMultiDraw && effectiveShowCards
-      ? cardNames.join(CARD_LIST_SEPARATOR)
+      ? cardNames.join(cardListSeparator)
       : undefined,
     draws: isMultiDraw ? drawnCards.length : undefined,
     rarityCounts: isMultiDraw ? rarityCounts : undefined,
     newCards: needsNewCardInfo && newCardNames.length > 0
-      ? newCardNames.join(CARD_LIST_SEPARATOR)
+      ? newCardNames.join(cardListSeparator)
       : undefined,
     newCardCount: needsNewCardInfo ? newCardNames.length : undefined,
     newCardsOrNone: needsNewCardInfo && newCardInfoResolved
       ? newCardNames.length > 0
-        ? newCardNames.join(CARD_LIST_SEPARATOR)
-        : 'なし'
+        ? newCardNames.join(cardListSeparator)
+        : getChatNewCardsOrNoneLabel(locale)
       : undefined,
-    rarity: rarityMap[card.rarity] || card.rarity,
+    rarity: getChatRarityLabel(card.rarity, locale),
     detail: card.description || undefined,
     num: cardCount,
     unique: uniqueCount,
@@ -1434,15 +1453,17 @@ export async function sendChatAnnouncement(
   // 切り落とされる可能性がある。事前に長さを見積もって reservedSuffixCharacters に渡す。
   // Estimate the suffix length so {cards} fitting reserves space for the appended "初出: ..."
   const willAppendDefaultNewCards = shouldAppendDefaultNewCards && newCardNames.length > 0;
+  const firstNewCardsSuffix = getChatFirstNewCardsSuffix(locale);
   const reservedSuffixCharacters = willAppendDefaultNewCards
-    ? countCharacters(' 初出: ') + countCharacters(newCardNames.join(CARD_LIST_SEPARATOR))
+    ? countCharacters(firstNewCardsSuffix) + countCharacters(newCardNames.join(cardListSeparator))
     : 0;
 
   if (isMultiDraw && effectiveShowCards && usesMultiDrawPlaceholders) {
     const fitted = fitCardNamesForMessage(
       cardNames,
       (cardsText) => chatService.buildMessage(messageTemplate, { ...placeholders, cards: cardsText }),
-      reservedSuffixCharacters
+      reservedSuffixCharacters,
+      locale,
     );
     placeholders.cards = fitted.cardsText;
     message = fitted.message;
@@ -1457,7 +1478,8 @@ export async function sendChatAnnouncement(
       message = fitCardNamesForMessage(
         cardNames,
         (cardsText) => `${baseMessage}（全${drawnCards.length}枚: ${cardsText}）`,
-        reservedSuffixCharacters
+        reservedSuffixCharacters,
+        locale,
       ).message;
     } else {
       message = baseMessage;
@@ -1470,7 +1492,9 @@ export async function sendChatAnnouncement(
     // The earlier pass reserved space, so this fit normally just appends as-is.
     const fitted = fitCardNamesForMessage(
       newCardNames,
-      (newCardsText) => `${message} 初出: ${newCardsText}`
+      (newCardsText) => `${message}${firstNewCardsSuffix}${newCardsText}`,
+      0,
+      locale,
     );
     message = fitted.message;
   }

@@ -53,6 +53,7 @@ import type { Json } from '@/types/database'
 //       20261117120000 trade_unowned_card_names_visible (#2070)
 //       20261122120000 show_unowned_card_name / show_unowned_card_image /
 //                      show_unowned_card_description (#2070 フォローアップ)
+//       20261221120000 locale（チャット通知の表示言語。本体定義には追加しない）
 // -----------------------------------------------------------------------------
 // 列定義を関数にしているのは、Issue #1994 の channel_point_pack_names 列を持つ
 // UPDATE 専用の拡張定義（streamersWithChannelPointPackNames）と列を共有するため。
@@ -156,6 +157,27 @@ const streamerBaseColumns = () => ({
 })
 
 export const streamers = pgTable('streamers', streamerBaseColumns())
+
+/**
+ * 20261221120000: チャット通知ロケール列（locale）だけを扱う狭い定義。
+ *
+ * なぜ本体の streamerBaseColumns に locale を足さないか:
+ *   Drizzle の `.insert(streamersTable)` は values に渡さなかった列もテーブル定義から
+ *   列挙する。共有定義へ locale を追加すると、migration 未適用のデプロイ窓で
+ *   Twitch 初回ログイン（src/app/api/auth/twitch/callback）や投票特典の配信者行作成が
+ *   存在しない列を INSERT しようとして失敗し、配信者行が作られない。ロケールは
+ *   読み書き専用のこの定義に閉じ込め、列欠落時は 42703 を検知して日本語既定へ倒す。
+ *
+ * locale は NULL = 未同期（読み取りは 'ja' として扱う）。明示的な言語切り替えや
+ * ログイン時の Cookie 取り込みで 'ja' / 'en' が保存されたら、別ブラウザーの
+ * 自動言語判定で上書きしない。
+ */
+export const streamerChatLocale = pgTable('streamers', {
+  id: uuid('id').primaryKey(),
+  twitch_user_id: text('twitch_user_id').notNull(),
+  chat_announcement_enabled: boolean('chat_announcement_enabled').notNull().default(false),
+  locale: text('locale'),
+})
 
 /**
  * Issue #1994: streamers の全列 + channel_point_pack_names を持つ、**UPDATE 専用**の定義。
