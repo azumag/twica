@@ -66,6 +66,10 @@ export interface OverlayRealtimeCard {
   // 表示側は max(固定秒数, この値) で延長のみ行う。負・非整数・過大な値は
   // 正規化時に落とす（publisher が DB 値をそのまま流すため、ここでも防御する）
   animation_duration_ms?: number | null
+  // #809: カード表示時に再生する音声。キー自体は有効な値があるときだけ出す
+  // （exact-equality の契約テストと同じく、未設定カードに null を出さない）
+  sound_url?: string
+  sound_volume?: number
   rarity: string
 }
 
@@ -105,6 +109,21 @@ export function normalizeOverlayRealtimeCard(
       && card.animation_duration_ms > 0
       && card.animation_duration_ms <= 300_000
         ? { animation_duration_ms: card.animation_duration_ms }
+        : {}
+    ),
+    ...(
+      typeof card.sound_url === 'string'
+      && card.sound_url.length > 0
+      && card.sound_url.length <= 1024
+        ? {
+            sound_url: card.sound_url,
+            ...(typeof card.sound_volume === 'number'
+              && Number.isInteger(card.sound_volume)
+              && card.sound_volume >= 0
+              && card.sound_volume <= 100
+              ? { sound_volume: card.sound_volume }
+              : {}),
+          }
         : {}
     ),
   }
@@ -367,6 +386,21 @@ export function validateGachaRealtimeEvent(
       )
     ) {
       return { ok: false, error: 'invalid card animation duration' }
+    }
+    if (
+      card.sound_url !== undefined
+      && !isBoundedString(card.sound_url, 1024)
+    ) {
+      return { ok: false, error: 'invalid card sound_url' }
+    }
+    if (
+      card.sound_volume !== undefined
+      && (typeof card.sound_volume !== 'number'
+        || !Number.isInteger(card.sound_volume)
+        || card.sound_volume < 0
+        || card.sound_volume > 100)
+    ) {
+      return { ok: false, error: 'invalid card sound_volume' }
     }
   }
 

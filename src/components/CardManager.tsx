@@ -489,6 +489,15 @@ export default function CardManager({
   // Issue #1790: デプロイ窓(trade_wantable列未作成)で指定不可を保存できなかった通知。
   // deployWindowNotice(パック名)と同じく、resetForm()から独立させる。
   const [tradeWantableDeployWindowNotice, setTradeWantableDeployWindowNotice] = useState(false);
+  // Issue #809: カード単位音声。フォームを開いた時点の値を保持し、保存時は
+  // 変わったときだけ送る（tradeWantableAtOpen と同じ理由: GET は unstable_cache
+  // 経由で古い値になりうるため、未変更でも毎回送ると古い値を書き戻しうる）。
+  const [cardSoundUrl, setCardSoundUrl] = useState<string | null>(null);
+  const [cardSoundVolume, setCardSoundVolume] = useState<number | null>(null);
+  const [cardSoundAtOpen, setCardSoundAtOpen] = useState<{ url: string | null; volume: number | null }>({ url: null, volume: null });
+  const [cardSoundUploading, setCardSoundUploading] = useState(false);
+  const [cardSoundDeployWindowNotice, setCardSoundDeployWindowNotice] = useState(false);
+  const cardSoundInputRef = useRef<HTMLInputElement>(null);
   // Issue #393再設計: 事前登録パック一覧 + (編集中カードの現在値がその一覧に
   // 無ければ)孤立参照を選択肢として残す(ChannelPointSettingsの「一覧に無い
   // パックも表示」パターンと同じ。パック管理から削除された後の既存紐付けを
@@ -1211,6 +1220,10 @@ export default function CardManager({
     setSelectedCropMode("square");
     setFitColor("black");
     setImagePaddingColor(null);
+    setCardSoundUrl(null);
+    setCardSoundVolume(null);
+    setCardSoundAtOpen({ url: null, volume: null });
+    if (cardSoundInputRef.current) cardSoundInputRef.current.value = "";
     setSelectedWidth(maxImageWidth);
     setSelectedFileForCrop(null);
     setSourceImageWidth(null);
@@ -1509,10 +1522,50 @@ export default function CardManager({
     setConfirmedImageUrl(card.image_url || "");
     // Issue #899: 余白付きカードの編集時は既存の余白色を復元する
     setImagePaddingColor(card.image_padding_color ?? null);
+    // Issue #809: 既存の音声設定を復元し、変更検出の基準にも使う
+    const editSoundUrl = card.sound_url ?? null;
+    const editSoundVolume = card.sound_volume ?? null;
+    setCardSoundUrl(editSoundUrl);
+    setCardSoundVolume(editSoundVolume);
+    setCardSoundAtOpen({ url: editSoundUrl, volume: editSoundVolume });
     // Hide URL input initially only when editing card with existing image
     // 既存画像がある場合のみ、URL入力欄を初期状態で非表示
     setUserModifiedImage(!card.image_url);
     setShowForm(true);
+  };
+
+  // Issue #809: カード単位音声のアップロード。効果音設定と同じ
+  // /api/upload/sound 経路を使い、返ってきた公開 URL をフォーム状態へ保持する
+  // （保存はカードの作成/更新と一緒に行われ、ここではアップロードだけ）。
+  const handleCardSoundUpload = async (file: File) => {
+    setCardSoundUploading(true);
+    setUploadError(null);
+    try {
+      const uploadFormData = new FormData();
+      uploadFormData.append("file", file);
+      const response = await fetch("/api/upload/sound", {
+        method: "POST",
+        credentials: "include",
+        body: uploadFormData,
+      });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        setUploadError(
+          (errorData as { error?: string }).error || t("form.cardSoundUploadFailed")
+        );
+        return;
+      }
+      const data = await response.json();
+      if (typeof data.url === "string" && data.url) {
+        setCardSoundUrl(data.url);
+      }
+    } catch (error) {
+      logger.error("Card sound upload error:", error);
+      setUploadError(t("form.cardSoundUploadFailed"));
+    } finally {
+      setCardSoundUploading(false);
+      if (cardSoundInputRef.current) cardSoundInputRef.current.value = "";
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1639,6 +1692,12 @@ export default function CardManager({
           ...(uploadedAnimationDurationMs !== undefined
             ? { animationDurationMs: uploadedAnimationDurationMs }
             : {}),
+          // Issue #809: 音声設定はフォームを開いた時点から変わったときだけ送る。
+          // 新規作成は設定があるときだけ送る。音量はURLと一緒に送り、解除時は
+          // サーバー側で音量も解除される（PUT の契約参照）。
+          ...(cardSoundUrl !== cardSoundAtOpen.url || (cardSoundUrl && cardSoundVolume !== cardSoundAtOpen.volume)
+            ? { soundUrl: cardSoundUrl, ...(cardSoundVolume !== null ? { soundVolume: cardSoundVolume } : {}) }
+            : {}),
         }),
       });
 
@@ -1659,11 +1718,18 @@ export default function CardManager({
         // true)なので、それで state を更新し、カード行からは取り除く。
         const savedTradeWantable = savedCardData.trade_wantable;
         const tradeWantableSkippedDeployWindow = savedCardData.tradeWantableSkippedDeployWindow === true;
+        const cardSoundSkippedDeployWindow = savedCardData.cardSoundSkippedDeployWindow === true;
         delete savedCardData.trade_wantable;
         delete savedCardData.tradeWantableSkippedDeployWindow;
+        delete savedCardData.cardSoundSkippedDeployWindow;
         const savedCard = savedCardData as unknown as Card;
         setDeployWindowNotice(collectionNameSkippedDeployWindow);
         setTradeWantableDeployWindowNotice(tradeWantableSkippedDeployWindow);
+        setCardSoundDeployWindowNotice(cardSoundSkippedDeployWindow);
+        if (!cardSoundSkippedDeployWindow) {
+          // 保存できた場合は変更検出の基準を保存後の値へ進める
+          setCardSoundAtOpen({ url: cardSoundUrl, volume: cardSoundVolume });
+        }
         if (typeof savedTradeWantable === "boolean") {
           setNonWantableCardIds((prev) => {
             const next = new Set(prev);
@@ -1907,6 +1973,11 @@ export default function CardManager({
       {tradeWantableDeployWindowNotice && (
         <div className="mb-4 rounded-lg bg-yellow-500/10 border border-yellow-500/30 p-4">
           <p className="text-sm text-yellow-300">{t("form.tradeWantableDeployWindow")}</p>
+        </div>
+      )}
+      {cardSoundDeployWindowNotice && (
+        <div className="mb-4 rounded-lg bg-yellow-500/10 border border-yellow-500/30 p-4">
+          <p className="text-sm text-yellow-300">{t("form.cardSoundDeployWindow")}</p>
         </div>
       )}
 
@@ -2398,6 +2469,60 @@ export default function CardManager({
                 </p>
               </div>
             )}
+            {/* Issue #809: カード単位音声。カードが表示されたタイミングで
+                オーバーレイがこの音声を再生する。設定するとレアリティ等の
+                効果音ルールより優先される（より具体的な指定が勝つ意味論）。 */}
+            <div className="md:col-span-2">
+              <label className="mb-1 block text-sm text-gray-300">{t("form.cardSound")}</label>
+              {cardSoundUrl ? (
+                <div className="space-y-2">
+                  <audio controls preload="metadata" src={cardSoundUrl} className="w-full h-8" />
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-2 text-xs text-gray-400">
+                      {t("form.cardSoundVolume")}
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={cardSoundVolume ?? 100}
+                        onChange={(e) => setCardSoundVolume(Number(e.target.value))}
+                        className="w-24 accent-purple-500"
+                      />
+                      <span className="w-8 text-right">{cardSoundVolume ?? 100}%</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => { setCardSoundUrl(null); setCardSoundVolume(null); }}
+                      className="rounded bg-gray-600 px-2 py-1 text-xs text-gray-200 hover:bg-gray-500"
+                    >
+                      {t("form.cardSoundClear")}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <input
+                    ref={cardSoundInputRef}
+                    type="file"
+                    accept="audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleCardSoundUpload(file);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={cardSoundUploading}
+                    onClick={() => cardSoundInputRef.current?.click()}
+                    className="rounded bg-gray-600 px-3 py-1.5 text-sm text-gray-200 hover:bg-gray-500 disabled:opacity-50"
+                  >
+                    {cardSoundUploading ? t("form.cardSoundUploading") : t("form.cardSoundUpload")}
+                  </button>
+                </div>
+              )}
+              <p className="mt-1 text-xs text-gray-400">{t("form.cardSoundHelp")}</p>
+            </div>
             <div className="md:col-span-2">
               <label className="mb-1 block text-sm text-gray-300">{t("form.description")}</label>
               <textarea

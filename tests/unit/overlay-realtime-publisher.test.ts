@@ -31,7 +31,15 @@ function configureCommittedRows(drawCount = 2) {
   }))
   const query = {
     from: vi.fn().mockReturnThis(),
-    where: vi.fn().mockResolvedValue(rows),
+    // Issue #809: 履歴クエリは where を直接 await し、カード音声クエリは
+    // where().limit() と続く。両方に使える thenable+limit 形にする。
+    where: vi.fn().mockImplementation(() => {
+      const result = Promise.resolve(rows) as Promise<typeof rows> & {
+        limit: (n: number) => Promise<unknown[]>
+      }
+      result.limit = () => Promise.resolve([])
+      return result
+    }),
   }
   vi.mocked(getDb).mockResolvedValue({
     db: { select: vi.fn(() => query) },

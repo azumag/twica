@@ -956,7 +956,16 @@ export default function OverlayPage() {
     // resolvePlayableGachaSound はルール対応クライアント向けに「ミラーを
     // 見ない」判定(ルール自身のenabledで再生可否を決める)を行うため、
     // これに委譲する(レガシー設定=ルール空の場合のみミラーを見る)。
-    const playable = resolvePlayableGachaSound(
+    // #809: カード単位音声が設定されている場合はルール解決より優先する
+    // （all/rarity/reward よりさらに具体的な指定であり、最も詳細な指定が
+    // 勝つというルール自身の意味論と一致）。URL がカードに載っていること
+    // 自体が配信者の明示的な設定なので、レガシーの soundEnabled ミラーでは
+    // ゲートしない。ルール音との同時再生（音の重なり）を避けるため、
+    // カード音があるときはルール解決を呼ばない。
+    const cardSoundUrl = typeof data.card.sound_url === "string" && data.card.sound_url.length > 0
+      ? data.card.sound_url
+      : null;
+    const playable = cardSoundUrl ? null : resolvePlayableGachaSound(
       {
         soundUrl: soundSettings.soundUrl,
         soundEnabled: soundSettings.soundEnabled,
@@ -964,7 +973,7 @@ export default function OverlayPage() {
       },
       { rarity: data.card.rarity, rewardId: data.rewardId },
     );
-    if (!playable) {
+    if (!cardSoundUrl && !playable) {
       return;
     }
 
@@ -997,6 +1006,28 @@ export default function OverlayPage() {
         audio.onpause = clearGuard;
         return clearGuard;
       };
+
+      // #809: カード単位音声。どのカードが来るか事前に分からないため
+      // プリロードはせず再生時に生成する（ルール音のフォールバック経路と同じ）。
+      // 音量はカード単位の設定（0-100、省略時は既定=100%）を適用する。
+      if (cardSoundUrl) {
+        const cardAudio = new Audio(cardSoundUrl);
+        const volume = typeof data.card.sound_volume === "number"
+          && data.card.sound_volume >= 0
+          && data.card.sound_volume <= 100
+          ? data.card.sound_volume / 100
+          : 1;
+        cardAudio.volume = volume;
+        const clearCardGuard = markSoundPlaying(cardAudio);
+        cardAudio.play().catch(() => {
+          clearCardGuard();
+        });
+        return;
+      }
+
+      // ここまで到達した時点で cardSoundUrl は無く、ゲートの条件から
+      // playable は必ず存在する（TS の制御フロー解析へ明示する）。
+      if (!playable) return;
 
       // ルールに対応するプリロード済みAudio要素を優先的に使用する。
       // ルールが選択された場合は rule.id、レガシー単一URLの場合は固定キー
@@ -1202,6 +1233,8 @@ export default function OverlayPage() {
         image_url: next.card.image_url,
         image_padding_color: next.card.image_padding_color,
         animation_duration_ms: next.card.animation_duration_ms ?? null,
+        sound_url: next.card.sound_url,
+        sound_volume: next.card.sound_volume,
         rarity: next.card.rarity,
       } as Card;
       const displayResult = { ...next, card: displayCard };
