@@ -12,6 +12,17 @@
     "reviewedAt": "2026-07-23"
   },
   {
+    "path": "/api/account/locale",
+    "methods": [
+      "PUT"
+    ],
+    "category": "account",
+    "maintenanceBehavior": "block",
+    "reason": "配信者のチャット通知ロケールを streamers.locale へ書き込む。allowlist未登録のため一律ブロックに従う。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-21"
+  },
+  {
     "path": "/api/admin/eventsub-replay",
     "methods": [
       "POST"
