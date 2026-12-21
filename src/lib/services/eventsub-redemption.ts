@@ -74,7 +74,7 @@ import {
   type ChatAnnouncementLocale,
 } from "@/lib/chat-announcement-i18n";
 import { eq } from "drizzle-orm";
-import { streamers as streamersTable } from "@/lib/db/schema";
+import { streamerChatLocale as streamerChatLocaleTable } from "@/lib/db/schema";
 
 export const CARD_LIST_SEPARATOR = "、";
 export const DEFAULT_MULTI_DRAW_CHAT_TEMPLATE = '@{user} が{draws}連ガチャで {rarityCounts} を獲得しました！{cards}';
@@ -778,11 +778,11 @@ export async function postSoldOutNotify(data: SoldOutNotifyData): Promise<void> 
           const { db } = await getDb();
           return db
             .select({
-              chat_announcement_enabled: streamersTable.chat_announcement_enabled,
-              locale: streamersTable.locale,
+              chat_announcement_enabled: streamerChatLocaleTable.chat_announcement_enabled,
+              locale: streamerChatLocaleTable.locale,
             })
-            .from(streamersTable)
-            .where(eq(streamersTable.twitch_user_id, broadcasterTwitchUserId))
+            .from(streamerChatLocaleTable)
+            .where(eq(streamerChatLocaleTable.twitch_user_id, broadcasterTwitchUserId))
             .limit(1);
         },
         "eventsub:postSoldOutNotify:streamer",
@@ -793,9 +793,9 @@ export async function postSoldOutNotify(data: SoldOutNotifyData): Promise<void> 
           async () => {
             const { db } = await getDb();
             return db
-              .select({ chat_announcement_enabled: streamersTable.chat_announcement_enabled })
-              .from(streamersTable)
-              .where(eq(streamersTable.twitch_user_id, broadcasterTwitchUserId))
+              .select({ chat_announcement_enabled: streamerChatLocaleTable.chat_announcement_enabled })
+              .from(streamerChatLocaleTable)
+              .where(eq(streamerChatLocaleTable.twitch_user_id, broadcasterTwitchUserId))
               .limit(1);
           },
           "eventsub:postSoldOutNotify:streamer(no locale)",

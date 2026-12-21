@@ -13,8 +13,10 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import { getTableColumns } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { getDb } from '@/lib/db/client'
-import { streamers as streamersTable, users as usersTable } from '@/lib/db/schema'
+import { streamerChatLocale, streamers as streamersTable, users as usersTable } from '@/lib/db/schema'
 
 // next/headers: cookies() mock
 const mockCookieStore = {
@@ -73,10 +75,12 @@ interface PgResponse {
   error?: unknown
 }
 
-function createDrizzleDbMock(config: { selects?: PgResponse[]; inserts?: PgResponse[] } = {}) {
+function createDrizzleDbMock(config: { selects?: PgResponse[]; inserts?: PgResponse[]; updates?: PgResponse[] } = {}) {
   let selectIndex = 0
   let insertIndex = 0
+  let updateIndex = 0
   const insertCalls: Array<{ table: unknown; values?: Record<string, unknown>; conflictSet?: Record<string, unknown> }> = []
+  const updateCalls: Array<{ table: unknown; set?: Record<string, unknown>; where?: unknown }> = []
 
   const db = {
     select: vi.fn((fields: Record<string, unknown>) => {
@@ -119,8 +123,28 @@ function createDrizzleDbMock(config: { selects?: PgResponse[]; inserts?: PgRespo
       }
       return builder
     }),
+    update: vi.fn((table: unknown) => {
+      const responses = config.updates ?? [{ rows: [] }]
+      const response = responses[Math.min(updateIndex, responses.length - 1)]
+      updateIndex += 1
+      const call: { table: unknown; set?: Record<string, unknown>; where?: unknown } = { table }
+      updateCalls.push(call)
+      const resolve = () => (response.error ? Promise.reject(response.error) : Promise.resolve(response.rows ?? []))
+      const builder: any = {
+        set: vi.fn((values: Record<string, unknown>) => {
+          call.set = values
+          return builder
+        }),
+        where: vi.fn((predicate: unknown) => {
+          call.where = predicate
+          return builder
+        }),
+        then: (onFulfilled: any, onRejected: any) => resolve().then(onFulfilled, onRejected),
+      }
+      return builder
+    }),
   }
-  return { db, insertCalls }
+  return { db, insertCalls, updateCalls }
 }
 
 function primePgDb(mock: ReturnType<typeof createDrizzleDbMock>) {
@@ -204,6 +228,9 @@ describe('GET /api/auth/twitch/callback: PlanetScale経路 (#663/#708)', () => {
       twitch_username: 'testuser',
       twitch_display_name: 'Test User',
     })
+    // 共有 streamers 定義に locale を含めないため、旧スキーマでも INSERT が locale を要求しない。
+    expect(Object.values(getTableColumns(streamersTable)).map((column) => column.name)).not.toContain('locale')
+    expect(pg.updateCalls).toHaveLength(0)
   })
 
   it('streamers UPSERTが失敗してもコールバック全体は成功する（best-effort）', async () => {
@@ -245,6 +272,59 @@ describe('GET /api/auth/twitch/callback: PlanetScale経路 (#663/#708)', () => {
       'database_error',
       expect.objectContaining({ operation: 'upsert_user' }),
       { baseUrl: 'http://localhost:3000' }
+    )
+  })
+
+  it('ログイン前に選んだ NEXT_LOCALE Cookie を未同期の streamer.locale へ取り込む', async () => {
+    mockCookieStore.get.mockImplementation((name: string) => {
+      if (name === 'twitch_auth_state') return { value: 'test-state-123' }
+      if (name === 'NEXT_LOCALE') return { value: 'en' }
+      return undefined
+    })
+    const pg = createDrizzleDbMock({
+      selects: [{ rows: [] }, { rows: [{ tos_accepted_at: '2024-01-01' }] }],
+      inserts: [{ rows: [{}] }, { rows: [{ id: 'streamer-1' }] }],
+      updates: [{ rows: [] }],
+    })
+    primePgDb(pg)
+
+    const { GET } = await import('@/app/api/auth/twitch/callback/route')
+    const response = await GET(createCallbackRequest())
+
+    expect(response.status).toBeGreaterThanOrEqual(300)
+    expect(response.status).toBeLessThan(400)
+    expect(pg.updateCalls).toHaveLength(1)
+    expect(pg.updateCalls[0].table).toBe(streamerChatLocale)
+    expect(pg.updateCalls[0].set).toEqual({ locale: 'en' })
+    // 既に同期済みの行（locale が非 NULL）は別ブラウザーの Cookie で上書きしない。
+    const { sql } = new PgDialect().sqlToQuery(pg.updateCalls[0].where as never)
+    expect(sql).toContain('"streamers"."locale" is null')
+  })
+
+  it('locale 列未適用 (42703) でも初回ログインと配信者行作成を継続する', async () => {
+    mockCookieStore.get.mockImplementation((name: string) => {
+      if (name === 'twitch_auth_state') return { value: 'test-state-123' }
+      if (name === 'NEXT_LOCALE') return { value: 'en' }
+      return undefined
+    })
+    const pg = createDrizzleDbMock({
+      selects: [{ rows: [] }, { rows: [{ tos_accepted_at: '2024-01-01' }] }],
+      inserts: [{ rows: [{}] }, { rows: [{ id: 'streamer-1' }] }],
+      updates: [{ error: Object.assign(new Error('column "locale" does not exist'), { code: '42703' }) }],
+    })
+    primePgDb(pg)
+
+    const { GET } = await import('@/app/api/auth/twitch/callback/route')
+    const response = await GET(createCallbackRequest())
+
+    expect(response.status).toBeGreaterThanOrEqual(300)
+    expect(response.status).toBeLessThan(400)
+    expect(pg.insertCalls[1].table).toBe(streamersTable)
+    expect(mockHandleAuthError).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'database_error',
+      expect.objectContaining({ operation: 'upsert_streamer' }),
+      expect.anything(),
     )
   })
 

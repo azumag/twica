@@ -55,8 +55,9 @@ export interface Database {
           // Whether multi-draw announcements include the individual card-name list
           chat_announcement_multi_show_cards: boolean
           // チャット通知の生成文言に使う配信者の表示言語（migration 20261221120000）。
-          // デプロイ窓では列が無く取得されないため optional。
-          locale?: 'ja' | 'en'
+          // 共有 Row 型は INSERT 列挙に使わないが、実DBの行形状として optional にしておく。
+          // NULL = 未同期（読み取りは 'ja' 扱い）。
+          locale?: 'ja' | 'en' | null
           // レアリティ名をキーにした目標確率マップ（0-100）
           // Dynamic rarity-to-target-percentage map (0-100)
           rarity_weights: Record<string, number> | null

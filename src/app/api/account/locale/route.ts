@@ -8,7 +8,7 @@ import { ERROR_MESSAGES } from '@/lib/constants'
 import { getDb } from '@/lib/db/client'
 import { withDbRetry } from '@/lib/db/retry'
 import { isPgMissingNamedColumnError } from '@/lib/db/errors'
-import { streamers as streamersTable } from '@/lib/db/schema'
+import { streamerChatLocale as streamerChatLocaleTable } from '@/lib/db/schema'
 import {
   CHAT_ANNOUNCEMENT_LOCALES,
   normalizeChatAnnouncementLocale,
@@ -74,9 +74,9 @@ export async function PUT(request: NextRequest) {
       async () => {
         const { db } = await getDb()
         await db
-          .update(streamersTable)
+          .update(streamerChatLocaleTable)
           .set({ locale })
-          .where(eq(streamersTable.twitch_user_id, session.twitchUserId))
+          .where(eq(streamerChatLocaleTable.twitch_user_id, session.twitchUserId))
       },
       'account locale update',
       { idempotent: true },

@@ -15,21 +15,23 @@
 --   旧アプリは locale 列を SELECT / UPDATE せず、outbox payload の未知 field
 --   (streamer.locale) も無視する。新アプリは列欠落のデプロイ窓で 42703 を検知し、
 --   既定 'ja' として従来どおり日本語通知を送る。
---   既存行は DEFAULT 'ja' で従来挙動（日本語通知）を維持する。
+--   locale は NULL = 未同期（読み取りは 'ja' 扱い）とし、既存行は NULL のまま
+--   従来挙動（日本語通知）を維持する。ログイン時の NEXT_LOCALE Cookie 取り込みや
+--   明示的な言語切り替えで 'ja' / 'en' が保存された行だけを同期済みとみなす。
 
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.streamers
-  ADD COLUMN IF NOT EXISTS locale text NOT NULL DEFAULT 'ja';
+  ADD COLUMN IF NOT EXISTS locale text;
 
 ALTER TABLE public.streamers
   DROP CONSTRAINT IF EXISTS streamers_locale_valid;
 
 ALTER TABLE public.streamers
-  ADD CONSTRAINT streamers_locale_valid CHECK (locale IN ('ja', 'en'));
+  ADD CONSTRAINT streamers_locale_valid CHECK (locale IS NULL OR locale IN ('ja', 'en'));
 
 COMMENT ON COLUMN public.streamers.locale IS
-  'チャット通知の生成文言に使う配信者の表示言語（ja / en）。20261221120000 で追加。';
+  'チャット通知の生成文言に使う配信者の表示言語（ja / en / NULL=未同期）。20261221120000 で追加。';
 
 -- outbox payload の streamer スナップショットへ locale を追記する BEFORE INSERT trigger。
 -- 既存の execute_gacha_transaction_with_chat_outbox を丸ごと置換せずに済ませるため、

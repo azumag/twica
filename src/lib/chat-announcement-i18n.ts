@@ -61,6 +61,14 @@ export function normalizeChatAnnouncementLocale(value: unknown): ChatAnnouncemen
   return value === 'en' ? 'en' : 'ja'
 }
 
+/**
+ * 保存・Cookie 取り込み用の厳密パーサ。未設定・未知値は null を返し、
+ * 呼び出し側が「未同期のままにする」判断をできるようにする。
+ */
+export function parseChatAnnouncementLocale(value: unknown): ChatAnnouncementLocale | null {
+  return value === 'ja' || value === 'en' ? value : null
+}
+
 export function getChatAnnouncementCatalog(
   locale: unknown,
 ): ChatAnnouncementCatalog {

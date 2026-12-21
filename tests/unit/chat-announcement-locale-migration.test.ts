@@ -8,10 +8,11 @@ const migration = readFileSync(
 )
 
 describe('streamer chat locale migration (20261221120000)', () => {
-  it('PlanetScale の加法的 migration として宣言し、locale 列と CHECK を追加する', () => {
+  it('PlanetScale の加法的 migration として宣言し、未同期 NULL を許す locale 列と CHECK を追加する', () => {
     expect(migration).toMatch(/^-- migration-transaction: required\n-- migration-providers: planetscale/)
-    expect(migration).toContain('ADD COLUMN IF NOT EXISTS locale text NOT NULL DEFAULT \'ja\'')
-    expect(migration).toContain('CHECK (locale IN (\'ja\', \'en\'))')
+    expect(migration).toContain('ADD COLUMN IF NOT EXISTS locale text;')
+    expect(migration).not.toContain('locale text NOT NULL DEFAULT')
+    expect(migration).toContain("CHECK (locale IS NULL OR locale IN ('ja', 'en'))")
   })
 
   it('outbox payload の streamer スナップショットへ locale を追記する trigger を追加する', () => {

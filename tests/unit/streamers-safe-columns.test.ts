@@ -10,8 +10,6 @@ import {
   isMissingDuplicateDisplayTiersColumnError,
   RARITY_STYLES_COLUMNS,
   isMissingRarityStylesColumnError,
-  CHAT_LOCALE_COLUMNS,
-  isMissingChatLocaleColumnError,
   isMissingLiveDirectorySettingsColumnError,
   isMissingTradeSettingsColumnError,
   LIVE_DIRECTORY_SETTINGS_COLUMNS,
@@ -29,8 +27,6 @@ const DEPLOY_WINDOW_COLUMNS = [
   ...DUPLICATE_DISPLAY_TIER_COLUMNS,
   // Issue #1783: カスタムレアリティの表示スタイル。1列のみの migration のため1件。
   ...RARITY_STYLES_COLUMNS,
-  // 20261221120000: チャット通知ロケール。1列のみの migration のため1件。
-  ...CHAT_LOCALE_COLUMNS,
 ] as const
 
 function missingColumnError(column: string) {
@@ -159,20 +155,6 @@ describe('streamers デプロイ窓の列集合契約', () => {
     },
   )
 
-  it.each(CHAT_LOCALE_COLUMNS)(
-    '%s はチャット通知ロケール列としてのみ検知する',
-    (column) => {
-      const error = missingColumnError(column)
-
-      expect(isMissingChatLocaleColumnError(error)).toBe(true)
-      expect(isMissingLiveDirectorySettingsColumnError(error)).toBe(false)
-      expect(isMissingTradeSettingsColumnError(error)).toBe(false)
-      expect(isMissingAlbumSettingsColumnError(error)).toBe(false)
-      expect(isMissingCardRankingSettingsColumnError(error)).toBe(false)
-      expect(isMissingDuplicateDisplayTiersColumnError(error)).toBe(false)
-      expect(isMissingRarityStylesColumnError(error)).toBe(false)
-    },
-  )
   it('デプロイ窓の対象列集合を明示的に固定する', () => {
     // 各列の検知経路自体は上の it.each で直接検証している。
     // `cross_channel_trade_enabled` は `trade_enabled` を部分文字列として含むため、
@@ -199,7 +181,6 @@ describe('streamers デプロイ窓の列集合契約', () => {
     expect(DUPLICATE_DISPLAY_TIER_COLUMNS).toEqual(['duplicate_display_tiers'])
     // Issue #1783: 1列のみの migration なので1件（上のコメントと同じ理由で明示固定）。
     expect(RARITY_STYLES_COLUMNS).toEqual(['rarity_styles'])
-    expect(CHAT_LOCALE_COLUMNS).toEqual(['locale'])
   })
 
   it('安全な列集合にはデプロイ窓で欠落しうる実SQL列を含めない', () => {

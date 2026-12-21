@@ -69,8 +69,6 @@ function makeStreamerRow(overrides: Record<string, unknown> = {}) {
     chat_announcement_template: null,
     chat_announcement_multi_template: null,
     chat_announcement_multi_show_cards: true,
-    // 20261221120000: チャット通知ロケール（既定 'ja'）。
-    locale: 'ja',
     rarity_weights: null,
     rarity_weights_scope: 'global',
     pack_rarity_weights: null,
