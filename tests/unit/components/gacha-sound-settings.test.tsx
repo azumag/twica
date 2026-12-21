@@ -165,13 +165,40 @@ describe("GachaSoundSettings premium gate UI state (Issue #547, revised by Issue
     ).toBeInTheDocument();
   });
 
-  it("disables the file upload input for basic-plan users once a sound rule already exists (1件上限)", () => {
+  it("keeps the file upload input enabled for basic-plan users who already have an all-rule, as a replacement path (Refs #991 item 3)", () => {
     vi.stubGlobal("fetch", mockFetch());
-    // デフォルトfixtureは currentSoundRules に1件持つ
+    // デフォルトfixtureは currentSoundRules にall対象1件持つ。
+    // 追加こそゲートされるが既存ルールのurl編集はサーバー側で自由に許可されるため、
+    // 入力を無効化すると削除→再アップロード以外に音を変える術がない。置換経路として開放する。
     const { container } = renderComponent({ plan: "basic" });
 
     const fileInput = getFileInput(container);
-    expect(fileInput.disabled).toBe(true);
+    expect(fileInput.disabled).toBe(false);
+    expect(fileInput.title).toBe("アップロードすると既存の効果音が置き換わります（追加は支援プラン以上の機能です）");
+  });
+
+  it("replaces the existing all-rule url instead of appending a new rule when a basic-plan user uploads (Refs #991 item 3)", async () => {
+    const fetchMock = mockFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = renderComponent({ plan: "basic" });
+
+    const fileInput = getFileInput(container);
+    const file = makeFile("new-sound.mp3", "audio/mpeg", 1024);
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) => String(input).includes("/api/streamer/settings"))
+      ).toBe(true);
+    });
+
+    const body = settingsRequestBody(fetchMock);
+    // ルール数は増えず、既存ruleのidを保ったままurlだけが置き換わる
+    expect(body.gachaSoundRules).toHaveLength(1);
+    expect(body.gachaSoundRules[0].id).toBe("rule-1");
+    expect(body.gachaSoundRules[0].url).toBe("https://example.com/uploaded.mp3");
+    // ユーザーが編集したlabelは尊重する(fixtureのlabelのまま)
+    expect(body.gachaSoundRules[0].label).toBe("効果音");
   });
 
   it("allows basic-plan users to upload a sound via the file input when no rule exists yet", () => {
