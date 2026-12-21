@@ -881,6 +881,11 @@ export type Streamer = Database['public']['Tables']['streamers']['Row']
 // フィールド自体を省略する。
 export type Card = Database['public']['Tables']['cards']['Row'] & {
   issued_count?: number
+  // #1025: GIF アニメーション 1 ループ分の総時間（ミリ秒）。
+  // cards 本体の Drizzle 定義には無い狭い列（schema.ts の cardAnimationDuration
+  // 参照）で、無指定 select には乗らない。overlay / realtime 経路で別クエリから
+  // 合成されたときだけ存在する optional。NULL = 延長情報なし。
+  animation_duration_ms?: number | null
 }
 export type User = Database['public']['Tables']['users']['Row']
 export type UserCard = Database['public']['Tables']['user_cards']['Row']

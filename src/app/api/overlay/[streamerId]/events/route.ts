@@ -12,6 +12,7 @@ import type { Rarity } from "@/types/database";
 import type { ApiRateLimitResponse } from "@/types/api";
 import { getDb } from "@/lib/db/client";
 import { withDbRetry } from "@/lib/db/retry";
+import { readCardAnimationDurations } from "@/lib/card-animation-duration";
 import {
   gachaHistory as gachaHistoryTable,
   cards as cardsTable,
@@ -39,6 +40,11 @@ interface OverlayHistoryCard {
   name: string;
   description: string | null;
   image_url: string | null;
+  // #899: 余白（fit）モードの余白色
+  image_padding_color?: string | null;
+  // #1025: GIF アニメーション 1 ループ分の総時間（ミリ秒）。NULL = 延長情報なし。
+  // デプロイ窓（migration 未適用）では列が読めないためキー自体を省略する。
+  animation_duration_ms?: number | null;
   rarity: Rarity;
 }
 
@@ -106,7 +112,7 @@ async function getOverlayHistoryRows(
       )
       .limit(OVERLAY_EVENT_ROW_LIMIT);
 
-    return rows.map((row) => ({
+    return rows.map((row): OverlayHistoryRow => ({
       id: row.id,
       event_id: row.event_id,
       // The SQL `gt(redeemed_at, since)` predicate excludes NULL. Drizzle
@@ -134,7 +140,22 @@ async function getOverlayHistoryRows(
   const retryOptions = { idempotent: true, maxRetries: 1 } as const;
   // getDb belongs inside the retry callback so connection acquisition and
   // the idempotent SELECT share the same bounded retry policy.
-  return withDbRetry(loadRows, "overlayEvents", retryOptions);
+  const rows = await withDbRetry(loadRows, "overlayEvents", retryOptions);
+
+  // #1025: animation_duration_ms は cards 本体の Drizzle 定義に無い列のため
+  // （schema.ts の cardAnimationDuration 参照）JOIN へは混ぜず、表示された
+  // カード id 束だけを別クエリで引いて合成する。行が無い poll（大半）では
+  // 追加クエリは走らない。デプロイ窓では空 Map でキー省略 = 延長情報なし。
+  const cardIds = rows.flatMap((row) => (row.card ? [row.card.id] : []));
+  if (cardIds.length > 0) {
+    const durations = await readCardAnimationDurations(cardIds);
+    for (const row of rows) {
+      if (row.card && durations.has(row.card.id)) {
+        row.card.animation_duration_ms = durations.get(row.card.id) ?? null;
+      }
+    }
+  }
+  return rows;
 }
 
 /**

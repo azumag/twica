@@ -22,6 +22,7 @@ import { isAssignableImageUrl } from "@/lib/storage-utils";
 import { logger } from "@/lib/logger.server";
 import { recalculateIfAutoMode } from "@/lib/recalculate-drop-rates";
 import { CARD_NUMBER_MESSAGES, isCardNumberConflictError } from "@/lib/card-number-errors";
+import { writeCardAnimationDurationMs, normalizeAnimationDurationMs, MAX_ANIMATION_DURATION_MS } from "@/lib/card-animation-duration";
 import { CARD_ISSUANCE_MESSAGES, parseCardIssuanceLimit } from "@/lib/card-issuance";
 import { resolveCollectionNameField, isRegisteredOrUnchanged } from "@/lib/validation/collection-name";
 import { isMissingCardPackNamesColumnError } from "@/lib/collections/collection-existence";
@@ -210,7 +211,20 @@ export async function POST(request: NextRequest) {
 
 
     const body = await request.json();
-    const { streamerId, name, description, imageUrl, rarity, dropRate, intraRarityWeight, cardNumber, maxIssuanceCount, imagePaddingColor } = body;
+    const { streamerId, name, description, imageUrl, rarity, dropRate, intraRarityWeight, cardNumber, maxIssuanceCount, imagePaddingColor, animationDurationMs } = body;
+
+    // #1025: GIF のアニメーション総時間（ミリ秒）。アップロード応答の解析値を
+    // クライアントがそのまま渡す。整数レンジ検証はサーバー側でも行う。
+    if (animationDurationMs !== undefined && animationDurationMs !== null) {
+      if (
+        typeof animationDurationMs !== "number"
+        || !Number.isInteger(animationDurationMs)
+        || animationDurationMs <= 0
+        || animationDurationMs > MAX_ANIMATION_DURATION_MS
+      ) {
+        return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
+      }
+    }
 
     // Issue #393: optional card pack name. Centralized helper distinguishes
     // "omitted" from "present-but-invalid" so bad types are rejected, not ignored.
@@ -379,6 +393,22 @@ export async function POST(request: NextRequest) {
         );
       }
       return handleDatabaseError(error, "Cards API: Failed to create card");
+    }
+
+    // #1025: animation_duration_ms は cards 本体の Drizzle 定義に無い列のため
+    // （schema.ts の cardAnimationDuration 参照）、insert へは混ぜられず
+    // 本体 INSERT の後に別 UPDATE で書く。失敗・デプロイ窓では表示側が固定秒数へ
+    // 縮退するだけなので、カード作成自体は成功させる。
+    if (card && animationDurationMs != null) {
+      try {
+        await writeCardAnimationDurationMs(
+          (card as { id: string }).id,
+          streamerId,
+          normalizeAnimationDurationMs(animationDurationMs),
+        );
+      } catch (durationError) {
+        logger.warn("Cards API: failed to write animation_duration_ms on create", durationError);
+      }
     }
 
     // 再計算はベストエフォート: カード作成は成功しているため、

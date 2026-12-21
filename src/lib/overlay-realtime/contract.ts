@@ -62,6 +62,10 @@ export interface OverlayRealtimeCard {
   image_url: string | null
   // #899: 余白（fit）モードの余白色（overlay 表示の object-contain + 背景色に使う）
   image_padding_color?: string | null
+  // #1025: GIF アニメーション 1 ループ分の総時間（ミリ秒）。NULL/省略 = 延長情報なし。
+  // 表示側は max(固定秒数, この値) で延長のみ行う。負・非整数・過大な値は
+  // 正規化時に落とす（publisher が DB 値をそのまま流すため、ここでも防御する）
+  animation_duration_ms?: number | null
   rarity: string
 }
 
@@ -91,6 +95,15 @@ export function normalizeOverlayRealtimeCard(
     // ホワイトリスト済みの4値（black/white/gray/transparent）のみが入る想定のため、
     // 上限のみ束縛する（過大な値が入ってもオーバーレイ表示に危険はない）
     image_padding_color: card.image_padding_color?.slice(0, 16) ?? null,
+    // #1025: 正の整数かつ上限内のときだけ透過する。不正値は省略（= 延長なし）へ
+    // 正規化し、表示側のクランプ判断を単純に保つ
+    animation_duration_ms:
+      typeof card.animation_duration_ms === 'number'
+      && Number.isInteger(card.animation_duration_ms)
+      && card.animation_duration_ms > 0
+      && card.animation_duration_ms <= 300_000
+        ? card.animation_duration_ms
+        : null,
     rarity: card.rarity.slice(0, 64),
   }
 }
@@ -341,6 +354,18 @@ export function validateGachaRealtimeEvent(
       return { ok: false, error: 'invalid card image URL' }
     }
     if (!isBoundedString(card.rarity, 64)) return { ok: false, error: 'invalid rarity' }
+    if (
+      card.animation_duration_ms !== undefined
+      && card.animation_duration_ms !== null
+      && (
+        typeof card.animation_duration_ms !== 'number'
+        || !Number.isInteger(card.animation_duration_ms)
+        || card.animation_duration_ms <= 0
+        || card.animation_duration_ms > 300_000
+      )
+    ) {
+      return { ok: false, error: 'invalid card animation duration' }
+    }
   }
 
   if (value.eventId !== (value.draws[0] as Record<string, unknown>).eventId) {

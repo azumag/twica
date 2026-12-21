@@ -256,6 +256,25 @@ export const cardTradeSettings = pgTable('cards', {
   trade_wantable: boolean('trade_wantable').notNull().default(true),
 })
 
+/**
+ * cards の GIF アニメーション時間列だけを持つ狭い定義
+ * （#1025, 20261221130000_card_animation_duration.sql）。
+ *
+ * animation_duration_ms = GIF アニメーション 1 ループ分の総再生時間
+ * （ミリ秒、フレーム delay はブラウザ実再生に揃えて正規化済み）。NULL = 延長情報なし。
+ *
+ * cards 本体に列を足さない理由は cardTradeSettings のコメントと同じ
+ * （無指定 select / insert / returning が migration 未適用のデプロイ窓で
+ * 42703 になるのを避ける）。読み書きは src/lib/card-animation-duration.ts
+ * だけがこの定義を参照し、デプロイ窓では読み取りは「延長情報なし」、
+ * 書き込みはスキップへ縮退する。
+ */
+export const cardAnimationDuration = pgTable('cards', {
+  id: uuid('id').primaryKey(),
+  streamer_id: uuid('streamer_id').notNull(),
+  animation_duration_ms: integer('animation_duration_ms'),
+})
+
 // -----------------------------------------------------------------------------
 // users（視聴者）
 // 根拠: 00001 初版, 00004 Twitch トークン列, 00005 tos_accepted_at,
