@@ -562,7 +562,7 @@
       "deployWindow": "The sound rules feature is not ready yet, so your changes could not be saved. Please try again shortly."
     },
     "confirmDelete": "Delete this sound effect?",
-    "premiumRequired": "Multiple sounds and targeting are available for support plan subscribers and above."
+    "premiumRequired": "Multiple sounds and targeting are available for support plan subscribers and above. Additions or changes beyond the limit were not saved, but edits and removals of existing rules were applied."
   },
   "chatAnnouncementSettings": {
     "title": "Chat Announcement Settings",
