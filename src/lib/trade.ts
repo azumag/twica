@@ -37,7 +37,6 @@ import { withDbRetry } from "@/lib/db/retry";
 import { collectedStreamerIdsSubquery } from "@/lib/collected-streamers";
 import {
   isMissingTradeSettingsColumnError,
-  isMissingUnownedCardItemColumnError,
   withLiveDirectorySettingsColumnFallback,
 } from "@/lib/db/streamers-safe-columns";
 import { createCollectionNumberMap } from "@/lib/collection-utils";
@@ -365,39 +364,6 @@ export async function withTradeWantableColumnFallback<T>(
   }
 }
 
-// -----------------------------------------------------------------------------
-// Deploy window of the item-level unowned-card visibility (#2070 follow-up)
-//
-// Same independent-deploy problem as cards.trade_wantable above (#788): the
-// new app can briefly run against a database without 20261122120000, the
-// migration that adds streamers.show_unowned_card_name / _image /
-// _description. Those three columns are referenced only by
-// unownedCardItemVisibleSql() (name/image masks and listWantableCards). On
-// 42703 for any of them the readers are retried with the legacy rule
-// `show_unowned_cards AND show_unowned_card_details`, which is exactly what
-// src/lib/unowned-card-visibility.ts rule b does in TypeScript: before the
-// migration no streamer can have item-level settings (the columns default to
-// false and the old schema cannot store anything else), so the legacy
-// "details" switch is the best available meaning of the row.
-//
-// This is now the ONE fallback for the three item columns. The old
-// withTradeUnownedCardNamesColumnFallback (streamers.trade_unowned_card_names_
-// visible, #2070) is gone together with the setting itself; that column is not
-// referenced by the code any more. Becomes a dead branch once 20261122120000
-// is applied everywhere.
-// -----------------------------------------------------------------------------
-
-export async function withUnownedCardItemColumnFallback<T>(
-  attempt: (withoutItemColumns: boolean) => Promise<T>,
-): Promise<T> {
-  try {
-    return await attempt(false);
-  } catch (error) {
-    if (!isMissingUnownedCardItemColumnError(error)) throw error;
-    return attempt(true);
-  }
-}
-
 /**
  * streamers の列一式を、unownedCardItemVisibleSql() が期待する形へ写す。
  * 呼び出し側の別名（visible_streamer など）をそのまま渡せるようにするための
@@ -405,14 +371,12 @@ export async function withUnownedCardItemColumnFallback<T>(
  */
 function unownedVisibilityColumns(streamer: {
   show_unowned_cards: AnyColumn;
-  show_unowned_card_details: AnyColumn;
   show_unowned_card_name: AnyColumn;
   show_unowned_card_image: AnyColumn;
   show_unowned_card_description: AnyColumn;
 }): UnownedCardVisibilityColumns {
   return {
     show_unowned_cards: streamer.show_unowned_cards,
-    show_unowned_card_details: streamer.show_unowned_card_details,
     show_unowned_card_name: streamer.show_unowned_card_name,
     show_unowned_card_image: streamer.show_unowned_card_image,
     show_unowned_card_description: streamer.show_unowned_card_description,
@@ -627,7 +591,6 @@ function isTradeOfferTriggerError(
  * C3b: 旧第3引数 withoutNameOnly は撤去した。C3a ではオークション側の
  * 呼び出しを一度に変えないための互換引数として残し `void` で握り潰していたが、
  * 行ルールが streamers の項目列を一切読まなくなった以上、引数は意味を持たない。
- * デプロイ窓の面倒は maskTradeCards() 側の withUnownedCardItemColumnFallback
  * が単独で見る（この関数には 42703 を再試行する材料がない）。
  */
 export function cardVisibleTo(
@@ -672,7 +635,6 @@ export function cardVisibleTo(
 export function cardNameVisibleTo(
   cardIdExpr: AnyColumn,
   viewerUserId: SQL | null,
-  withoutItemColumns = false,
 ) {
   // 相関サブクエリの別名は drizzle の alias() で作る。SQL 文本体の
   // `AS name_streamer` と、unownedCardItemVisibleSql() に渡す列オブジェクトを
@@ -696,7 +658,6 @@ export function cardNameVisibleTo(
         ${unownedCardItemVisibleSql(
           unownedVisibilityColumns(nameStreamer),
           "name",
-          { withoutItemColumns },
         )}
         OR ${ownedByViewer}
       )
@@ -710,14 +671,10 @@ export function cardNameVisibleTo(
  * is_active (row-level visibility already decided that) and never consults the
  * NAME setting: name-only and image-only channels are both representable.
  *
- * `withoutItemColumns` is the deploy-window flag of
- * withUnownedCardItemColumnFallback (new 3 columns missing → legacy details
- * rule), mirroring rule b of the TypeScript resolver.
  */
 export function cardImageVisibleTo(
   cardIdExpr: AnyColumn,
   viewerUserId: SQL | null,
-  withoutItemColumns = false,
 ) {
   const imageStreamer = alias(streamersTable, "image_streamer");
   const ownedByViewer = viewerUserId
@@ -738,7 +695,6 @@ export function cardImageVisibleTo(
         ${unownedCardItemVisibleSql(
           unownedVisibilityColumns(imageStreamer),
           "image",
-          { withoutItemColumns },
         )}
         OR ${ownedByViewer}
       )
@@ -837,10 +793,6 @@ async function loadCollectionNumberMapsForStreamers(
  * 解決済み image 公開」で、行の可視性（show_unowned_cards）とは独立している。
  * 全項目非公開でも行は残り、#N だけで選べる（要件）。
  *
- * デプロイ窓: 可視性クエリは新3列を参照するため、42703 のときは
- * withUnownedCardItemColumnFallback が旧 details 規則で1回だけ再試行する
- * （TypeScript の resolveUnownedCardVisibility 規則 b と同じ）。
- *
  * 失敗時（DBエラー）は呼び出し側が fail-closed にする。一覧 API は従来どおり
  * 例外をそのまま返し、COMMIT 後の作成/応諾レスポンスだけは catch して
  * 空・null に倒す（既存挙動）。
@@ -863,23 +815,22 @@ export async function maskTradeCards(
   }
 
   const maskRows = await withDbRetry(
-    () =>
-      withUnownedCardItemColumnFallback(async (withoutItemColumns) => {
-        const { db } = await getDb();
-        // users.id は解決済みの文字列なので uuid パラメータとして明示的に束縛する。
-        // NULL（匿名・不明ユーザー）は所持なしの分岐になる。
-        const viewerSql =
-          viewerUserId === null ? null : sql`${viewerUserId}::uuid`;
-        return db
-          .select({
-            cardId: cardsTable.id,
-            streamerId: cardsTable.streamer_id,
-            nameVisible: cardNameVisibleTo(cardsTable.id, viewerSql, withoutItemColumns),
-            imageVisible: cardImageVisibleTo(cardsTable.id, viewerSql, withoutItemColumns),
-          })
-          .from(cardsTable)
-          .where(inArray(cardsTable.id, ids));
-      }),
+    async () => {
+      const { db } = await getDb();
+      // users.id は解決済みの文字列なので uuid パラメータとして明示的に束縛する。
+      // NULL（匿名・不明ユーザー）は所持なしの分岐になる。
+      const viewerSql =
+        viewerUserId === null ? null : sql`${viewerUserId}::uuid`;
+      return db
+        .select({
+          cardId: cardsTable.id,
+          streamerId: cardsTable.streamer_id,
+          nameVisible: cardNameVisibleTo(cardsTable.id, viewerSql),
+          imageVisible: cardImageVisibleTo(cardsTable.id, viewerSql),
+        })
+        .from(cardsTable)
+        .where(inArray(cardsTable.id, ids));
+    },
     "trade:card-item-visibility",
     { idempotent: true },
   );
@@ -2930,25 +2881,17 @@ export async function getTradeBoardStreamer(
             twitchDisplayName: streamersTable.twitch_display_name,
             twitchProfileImageUrl: streamersTable.twitch_profile_image_url,
             showUnownedCards: streamersTable.show_unowned_cards,
-            showUnownedCardDetails: streamersTable.show_unowned_card_details,
             tradeEnabled: useSafeColumns
               ? sql<boolean>`FALSE`
               : sql<boolean>`${streamersTable.trade_enabled}`,
             crossChannelTradeEnabled: useSafeColumns
               ? sql<boolean>`FALSE`
               : sql<boolean>`${streamersTable.cross_channel_trade_enabled}`,
-            // 項目別公開の新3列。デプロイ窓（safe columns）では列が存在しない
-            // ため参照せず NULL にする。resolveUnownedCardVisibility は null を
-            // 「取得できなかった」と解釈して旧 details から導出する（規則 b）。
-            showUnownedCardName: useSafeColumns
-              ? sql<boolean | null>`NULL`
-              : streamersTable.show_unowned_card_name,
-            showUnownedCardImage: useSafeColumns
-              ? sql<boolean | null>`NULL`
-              : streamersTable.show_unowned_card_image,
-            showUnownedCardDescription: useSafeColumns
-              ? sql<boolean | null>`NULL`
-              : streamersTable.show_unowned_card_description,
+            // 項目別公開の新3列。#2113 で STREAMERS_SAFE_COLUMNS 入りしたため
+            // デプロイ窓の再試行側でも実値を参照できる。
+            showUnownedCardName: streamersTable.show_unowned_card_name,
+            showUnownedCardImage: streamersTable.show_unowned_card_image,
+            showUnownedCardDescription: streamersTable.show_unowned_card_description,
           })
           .from(streamersTable)
           .where(eq(streamersTable.id, streamerId))
@@ -2965,7 +2908,6 @@ export async function getTradeBoardStreamer(
   // cardImageVisibleTo）と画面向けフラグが同じ規則を共有する。
   const unownedCardVisibility = resolveUnownedCardVisibility({
     show_unowned_cards: row.showUnownedCards,
-    show_unowned_card_details: row.showUnownedCardDetails,
     show_unowned_card_name: row.showUnownedCardName,
     show_unowned_card_image: row.showUnownedCardImage,
     show_unowned_card_description: row.showUnownedCardDescription,
@@ -2980,8 +2922,7 @@ export async function getTradeBoardStreamer(
     // 行の可視性 = マスタースイッチそのもの。未所持カードを欲しいカードに
     // できるか、という画面の説明とも一致する。
     revealsUnownedCards: row.showUnownedCards === true,
-    // 名前・画像は resolver と同じ規則で個別に解決する。デプロイ窓では
-    // 新3列が null になり、resolve の規則 b が旧 details から導出する。
+    // 名前・画像は resolver と同じ規則で個別に解決する。
     revealsUnownedCardNames: unownedCardVisibility.name,
     revealsUnownedCardImages: unownedCardVisibility.image,
   };
@@ -3114,7 +3055,7 @@ export async function listWantableCards(
   // 名前の大小関係を漏らすため。並びは rarity_order → 表示番号 → cardId を
   // JS で適用する（番号表は SQL の外で作るので、ここでは順序を付けない）。
   const rows = await withTradeWantableColumnFallback((withoutWantable) =>
-    withUnownedCardItemColumnFallback((withoutItemColumns) => withDbRetry(
+    withDbRetry(
     async () => {
       const { db } = await getDb();
       return db
@@ -3136,8 +3077,8 @@ export async function listWantableCards(
           // per-card follow-up query (this list is every active card of the
           // channel). Same fragments as maskTradeCards, so the picker and the
           // board cannot disagree.
-          nameVisible: cardNameVisibleTo(cardsTable.id, viewerUserId, withoutItemColumns),
-          imageVisible: cardImageVisibleTo(cardsTable.id, viewerUserId, withoutItemColumns),
+          nameVisible: cardNameVisibleTo(cardsTable.id, viewerUserId),
+          imageVisible: cardImageVisibleTo(cardsTable.id, viewerUserId),
         })
         .from(cardsTable)
         .where(
@@ -3153,7 +3094,7 @@ export async function listWantableCards(
     },
     "trade:wantable-cards",
     { idempotent: true },
-  )));
+  ));
 
   // 番号表は「その配信者の全カード（無効化含む）」。表示中のアクティブ
   // カードだけから作ると、無効化カードの存在で番号がずれてコレクション画面と

@@ -1287,16 +1287,16 @@ describe("viewer UI server helpers (#715 PR-C)", () => {
       // unowned, details, name, image, description,
       // rows, revealsUnownedCardNames, revealsUnownedCardImages
       //
-      // 新3列が取得できない（undefined）ときは規則 b: 旧 details から導出。
-      [true, true, undefined, undefined, undefined, true, true, true],
+      // #2113: 旧 details 列は参照されない。新3列が undefined なら
+      // fail-closed で全非公開（旧列からの導出はない）。
+      [true, true, undefined, undefined, undefined, true, false, false],
       // 部分公開: 名前だけ / 画像だけを独立に扱う。
       [true, false, true, false, false, true, true, false],
       [true, false, false, true, false, true, false, true],
       // 全非公開でも行は出る（#N だけで選べる）。
       [true, false, false, false, false, true, false, false],
-      // 規則 c: details=false かつ新3列すべて true は旧アプリ OFF の
-      // 取りこぼしなので全非公開へ倒す。
-      [true, false, true, true, true, true, false, false],
+      // #2113: details=false でも新3列が true なら公開する（旧ガード c は撤去）。
+      [true, false, true, true, true, true, true, true],
       // マスタースイッチ OFF は項目別設定より常に優先。
       [false, true, true, true, true, false, false, false],
     ])(
@@ -1346,11 +1346,11 @@ describe("viewer UI server helpers (#715 PR-C)", () => {
       const retryFields = pg.selectCalls[1].fields as Record<string, unknown>;
       expect(render(retryFields.tradeEnabled).sql).toBe("FALSE");
       expect(render(retryFields.crossChannelTradeEnabled).sql).toBe("FALSE");
-      // 項目別公開の新3列も安全列には無いので NULL へ fail-closed し、
-      // resolveUnownedCardVisibility の規則 b が旧 details から導出する。
-      expect(render(retryFields.showUnownedCardName).sql).toBe("NULL");
-      expect(render(retryFields.showUnownedCardImage).sql).toBe("NULL");
-      expect(render(retryFields.showUnownedCardDescription).sql).toBe("NULL");
+      // #2113: 新3列は STREAMERS_SAFE_COLUMNS 入りしたため、再試行でも
+      // 実列を参照する（fail-closed の NULL にはならない）。
+      expect(render(retryFields.showUnownedCardName).sql).toContain("show_unowned_card_name");
+      expect(render(retryFields.showUnownedCardImage).sql).toContain("show_unowned_card_image");
+      expect(render(retryFields.showUnownedCardDescription).sql).toContain("show_unowned_card_description");
     });
   });
 
@@ -2261,16 +2261,14 @@ describe("trade unowned card item visibility (follow-up of #2070)", () => {
   const occurrences = (text: string, needle: string) =>
     text.split(needle).length - 1;
 
-  it("name visibility uses the resolved name flag (rule a/c/d) and never is_active", async () => {
+  it("name visibility uses the resolved name flag and never is_active", async () => {
     const { cardNameVisibleTo } = await import("@/lib/trade");
     const sql = unquoted(cardNameVisibleTo(cards.id, drizzleSql`${VIEWER_ID}::uuid`));
     expect(sql).toContain("name_streamer.show_unowned_cards = TRUE");
-    // 対象列は「項目の判定」と「ガード c」の2回、他の項目列はガード c の1回だけ。
-    expect(occurrences(sql, "name_streamer.show_unowned_card_name = TRUE")).toBe(2);
-    expect(occurrences(sql, "name_streamer.show_unowned_card_image = TRUE")).toBe(1);
-    // ガード c: details=false かつ3列すべて true のときだけ全非公開へ倒す。
-    expect(sql).toContain("name_streamer.show_unowned_card_details = FALSE");
-    expect(sql).toContain("name_streamer.show_unowned_card_description = TRUE");
+    // #2113: ガード c は撤去。対象項目列だけを参照し、他項目列や旧 details は出ない。
+    expect(sql).toContain("name_streamer.show_unowned_card_name = TRUE");
+    expect(sql).not.toContain("show_unowned_card_image");
+    expect(sql).not.toContain("show_unowned_card_details");
     expect(sql).toContain("name_owned.user_id");
     expect(sql).not.toContain("trade_unowned_card_names_visible");
     expect(sql).not.toContain("is_active");
@@ -2280,9 +2278,10 @@ describe("trade unowned card item visibility (follow-up of #2070)", () => {
     const { cardImageVisibleTo } = await import("@/lib/trade");
     const sql = unquoted(cardImageVisibleTo(cards.id, drizzleSql`${VIEWER_ID}::uuid`));
     expect(sql).toContain("image_streamer.show_unowned_cards = TRUE");
-    // 画像の項目列が2回（項目 + ガード c）、名前の項目列はガード c の1回だけ。
-    expect(occurrences(sql, "image_streamer.show_unowned_card_image = TRUE")).toBe(2);
-    expect(occurrences(sql, "image_streamer.show_unowned_card_name = TRUE")).toBe(1);
+    // #2113: ガード c は撤去。画像の項目列だけを参照し、名前項目列や旧 details は出ない。
+    expect(sql).toContain("image_streamer.show_unowned_card_image = TRUE");
+    expect(sql).not.toContain("show_unowned_card_name");
+    expect(sql).not.toContain("show_unowned_card_details");
     expect(sql).not.toContain("trade_unowned_card_names_visible");
     expect(sql).not.toContain("is_active");
     expect(sql).toContain("image_owned.user_id");
@@ -2299,76 +2298,6 @@ describe("trade unowned card item visibility (follow-up of #2070)", () => {
     expect(where).not.toContain("trade_unowned_card_names_visible");
   });
 
-  // ---------------------------------------------------------------------------
-  // 列欠落の縮退: 新3列の 42703 を検知したら、旧 details 規則でもう一度だけ
-  // 実行され、成功する。42703 以外は再試行しない。
-  //
-  // 画像/名前マスク自身のフォールバックは
-  // tests/unit/trade-image-mask.test.ts、オークション側は
-  // tests/unit/trade-auction-service.test.ts に置く。
-  // ---------------------------------------------------------------------------
-  describe("deploy window: the three item columns are missing", () => {
-    it("listWantableCards retries with the legacy details rule", async () => {
-      const pg = createDbMock({
-        selects: [{ error: MISSING_ITEM_COLUMN }, { rows: [] }],
-      });
-      primeDb(pg);
-      const { listWantableCards } = await import("@/lib/trade");
-      await expect(listWantableCards("viewer-2", STREAMER_ID)).resolves.toEqual([]);
-      // 項目別公開の SQL は WHERE ではなく SELECT の nameVisible/imageVisible。
-      const before = render(
-        (pg.selectCalls[0].fields as Record<string, unknown>).nameVisible,
-      ).sql;
-      const after = render(
-        (pg.selectCalls[1].fields as Record<string, unknown>).nameVisible,
-      ).sql;
-      expect(before).toContain("show_unowned_card_name");
-      expect(after).not.toContain("show_unowned_card_name");
-      expect(after).toContain("show_unowned_card_details");
-    });
-
-    it("getTradeBoardStreamer selects NULL item flags in the safe-column retry and resolves via details", async () => {
-      const pg = createDbMock({
-        selects: [
-          { error: MISSING_ITEM_COLUMN },
-          {
-            rows: [{
-              id: STREAMER_ID,
-              twitchUsername: "channel",
-              twitchDisplayName: "Channel",
-              twitchProfileImageUrl: null,
-              showUnownedCards: true,
-              showUnownedCardDetails: true,
-              tradeEnabled: true,
-              crossChannelTradeEnabled: true,
-            }],
-          },
-        ],
-      });
-      primeDb(pg);
-      const { getTradeBoardStreamer } = await import("@/lib/trade");
-      const board = await getTradeBoardStreamer(STREAMER_ID);
-      // 規則 b: 新3列が取れない → 旧 details=true で名前・画像とも公開。
-      expect(board).toMatchObject({
-        revealsUnownedCards: true,
-        revealsUnownedCardNames: true,
-        revealsUnownedCardImages: true,
-      });
-      const safeFields = pg.selectCalls[1].fields as Record<string, unknown>;
-      expect(render(safeFields.showUnownedCardName).sql).toBe("NULL");
-      expect(render(safeFields.showUnownedCardImage).sql).toBe("NULL");
-      expect(render(safeFields.showUnownedCardDescription).sql).toBe("NULL");
-    });
-
-    it("rethrows an unrelated 42703 without retrying", async () => {
-      const other = { code: "42703", message: 'column streamers.some_other_column does not exist' };
-      const pg = createDbMock({ selects: [{ error: other }, { rows: [checkRow()] }] });
-      primeDb(pg);
-      const { createTradeOffer } = await import("@/lib/trade");
-      await expect(createTradeOffer(createInput)).rejects.toBe(other);
-      expect(pg.selectCalls).toHaveLength(1);
-    });
-  });
 });
 
 /**

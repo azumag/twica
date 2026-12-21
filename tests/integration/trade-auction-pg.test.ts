@@ -1153,7 +1153,9 @@ describe.skipIf(!sql)("trade auctions on actual PostgreSQL", () => {
       expect(JSON.stringify(asSeller)).not.toContain(ITEM_IMAGES.ALLPRIVATE_BID);
     });
 
-    it("guard c: details=false with all three item flags true is treated as all private for auctions", async () => {
+    it("legacy details=false no longer hides items when all three item flags are true (#2113)", async () => {
+      // 旧ガード c は撤去済み。GUARDC チャネル（details=false かつ新3列すべて
+      // true）は新3列の値どおり名前・画像を公開する。
       const seller = await newUser("gc-seller");
       const bidder = await newUser("gc-bidder");
       const [mainCopy] = await giveCopies(seller.id, C.GUARDC_MAIN, 1);
@@ -1168,15 +1170,14 @@ describe.skipIf(!sql)("trade auctions on actual PostgreSQL", () => {
         twitchUserId: bidder.twitch,
       });
       const row = board.auctions.find((auction) => auction.id === auctionId);
-      // 行は出る（show_unowned_cards=true）。しかしガード c により全項目非公開。
+      // 行が出て、新3列が true なので未所持でも名前・画像が見える。
       expect(row?.offeredCard).toEqual({
-        name: "",
+        name: "GuardC Main",
         rarity: "common",
-        imageUrl: null,
+        imageUrl: ITEM_IMAGES.GUARDC_MAIN,
         collectionNumber: expect.any(Number),
       });
-      expect(JSON.stringify(board)).not.toContain("GuardC Main");
-      expect(JSON.stringify(board)).not.toContain(ITEM_IMAGES.GUARDC_MAIN);
+      expect(JSON.stringify(board)).toContain("GuardC Main");
 
       const placed = await placeTradeAuctionBid({
         twitchUserId: bidder.twitch,
@@ -1187,15 +1188,13 @@ describe.skipIf(!sql)("trade auctions on actual PostgreSQL", () => {
       });
       expect(placed.kind).toBe("ok");
 
-      // 売り手から見た入札カードもガード c で名前・画像が隠れる。
+      // 売り手から見た入札カードも公開設定どおり名前・画像が見える。
       const asSeller = await getTradeAuction({ auctionId, twitchUserId: seller.twitch });
       expect(asSeller?.bids?.[0].bidCard).toMatchObject({
-        name: "",
-        imageUrl: null,
+        name: "GuardC Bid",
+        imageUrl: ITEM_IMAGES.GUARDC_BID,
         collectionNumber: expect.any(Number),
       });
-      expect(JSON.stringify(asSeller)).not.toContain("GuardC Bid");
-      expect(JSON.stringify(asSeller)).not.toContain(ITEM_IMAGES.GUARDC_BID);
     });
 
     it("show_unowned_cards=false keeps the row (and the bid) away even when every item flag is true", async () => {

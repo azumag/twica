@@ -98,10 +98,6 @@ export default function CardVisibilitySettings({
    * 設定保存。サーバーは指定したフィールドのみ更新するので、変更したものだけ送る。
    * Server updates only the keys we send, so include only the toggled field.
    *
-   * #2070 フォローアップ (C4b): 新3列が未デプロイの窓では、API が
-   * unownedCardItemSettingsSkippedDeployWindow を返して書き込みを見送る。
-   * 200 でも実際には保存されていないため、ここで false（失敗）として扱い、
-   * 呼び出し側に楽観反映のロールバックをさせる（サイレント欠損の防止）。
    */
   const saveSettings = useCallback(
     async (payload: SavePayload): Promise<boolean> => {
@@ -120,11 +116,6 @@ export default function CardVisibilitySettings({
           // フォールバック表示。#694 Stage 6bの要求「fetch失敗時のエラー表示」）。
           const maintenanceError = parseMaintenanceError(response, data);
           setMessage(maintenanceError?.message || data.error || t("errors.saveFailed"));
-          setIsError(true);
-          return false;
-        }
-        if (data.unownedCardItemSettingsSkippedDeployWindow) {
-          setMessage(t("errors.deployWindow"));
           setIsError(true);
           return false;
         }

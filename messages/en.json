@@ -662,8 +662,7 @@
       "saving": "Saving..."
     },
     "errors": {
-      "saveFailed": "Failed to save settings",
-      "deployWindow": "This setting is still being deployed. Please try again shortly."
+      "saveFailed": "Failed to save settings"
     }
   },
   "albumDisplaySettings": {

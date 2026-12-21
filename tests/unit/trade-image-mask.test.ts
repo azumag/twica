@@ -235,42 +235,6 @@ describe("maskTradeCards: 表示番号（#N）", () => {
   });
 });
 
-describe("maskTradeCards: デプロイ窓（新3列の欠落）", () => {
-  it("42703 を検知して旧 details だけの SQL で1回だけ再試行する", async () => {
-    const missing = Object.assign(
-      new Error("column name_streamer.show_unowned_card_name does not exist"),
-      { code: "42703" },
-    );
-    const calls: Array<Record<string, unknown>> = [];
-    let index = 0;
-    const select = vi.fn((fields: Record<string, unknown>) => {
-      calls.push(fields);
-      return selectBuilder(index++ === 0 ? missing : []);
-    });
-    vi.mocked(getDb).mockResolvedValue({ db: { select }, sql: {} } as never);
-
-    const { maskTradeCards } = await import("@/lib/trade");
-    await maskTradeCards([{ cardId: CARD_ID, snapshot: snapshot() }], VIEWER_ID);
-
-    const dialect = new PgDialect();
-    const first = dialect.sqlToQuery(
-      drizzleSql`${(calls[0] as Record<string, SQL>).nameVisible}`,
-    ).sql;
-    const retry = dialect.sqlToQuery(
-      drizzleSql`${(calls[1] as Record<string, SQL>).nameVisible}`,
-    ).sql;
-    // 通常時は新3列（とガード c）を参照する。
-    expect(first).toContain("show_unowned_card_name");
-    expect(first).toContain("show_unowned_card_image");
-    expect(first).toContain("show_unowned_card_description");
-    // 再試行は旧 details のみ。新3列を一切参照しない。
-    expect(retry).toContain("show_unowned_card_details");
-    expect(retry).not.toContain("show_unowned_card_name");
-    expect(retry).not.toContain("show_unowned_card_image");
-    expect(retry).not.toContain("show_unowned_card_description");
-  });
-});
-
 describe("maskTradeCardImages: オークション用の互換ラッパー", () => {
   it("実体は maskTradeCards と同じ（名前・画像・番号をまとめてマスクする）", async () => {
     primeMask([{
