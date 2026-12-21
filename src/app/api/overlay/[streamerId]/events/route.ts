@@ -150,8 +150,11 @@ async function getOverlayHistoryRows(
   if (cardIds.length > 0) {
     const durations = await readCardAnimationDurations(cardIds);
     for (const row of rows) {
-      if (row.card && durations.has(row.card.id)) {
-        row.card.animation_duration_ms = durations.get(row.card.id) ?? null;
+      // null（非GIF・静止画）ではキー自体を付けない: realtime contract と同じく
+      // 省略と null を同義（固定秒数）にして payload を小さく保つ
+      const duration = row.card ? durations.get(row.card.id) : undefined;
+      if (row.card && typeof duration === "number" && duration > 0) {
+        row.card.animation_duration_ms = duration;
       }
     }
   }

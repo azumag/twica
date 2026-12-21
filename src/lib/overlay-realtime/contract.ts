@@ -95,16 +95,18 @@ export function normalizeOverlayRealtimeCard(
     // ホワイトリスト済みの4値（black/white/gray/transparent）のみが入る想定のため、
     // 上限のみ束縛する（過大な値が入ってもオーバーレイ表示に危険はない）
     image_padding_color: card.image_padding_color?.slice(0, 16) ?? null,
-    // #1025: 正の整数かつ上限内のときだけ透過する。不正値は省略（= 延長なし）へ
-    // 正規化し、表示側のクランプ判断を単純に保つ
-    animation_duration_ms:
+    rarity: card.rarity.slice(0, 64),
+    // #1025: 正の整数かつ上限内のときだけ透過する。不正値・未指定はキー自体を
+    // 落とす（= 延長なし）。null を emit しないのは realtime frame を小さく
+    // 保つためで、省略と null は表示側では同じ意味（固定秒数）になる
+    ...(
       typeof card.animation_duration_ms === 'number'
       && Number.isInteger(card.animation_duration_ms)
       && card.animation_duration_ms > 0
       && card.animation_duration_ms <= 300_000
-        ? card.animation_duration_ms
-        : null,
-    rarity: card.rarity.slice(0, 64),
+        ? { animation_duration_ms: card.animation_duration_ms }
+        : {}
+    ),
   }
 }
 
