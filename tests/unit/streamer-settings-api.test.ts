@@ -1496,6 +1496,77 @@ describe('POST /api/streamer/settings', () => {
       expect(data.gachaSoundRulesPremiumRequired).toBe(true)
     })
 
+    it('accepts a rewardName-only change as a display-name cache refresh without tripping the plan gate (#991 item 4)', async () => {
+      // rewardName は Twitch 側表示名のキャッシュでプラン制限の実体ではない。
+      // Twitch 側で報酬名を変更するとクライアントは新しい名前で再送信するため、
+      // これをバイパス試行と誤判定すると表示名が永久に更新されない。
+      mockGetUserPlan.mockResolvedValue('basic')
+
+      const existingRules = [
+        { id: 'reward-rule', url: 'https://example.com/r.mp3', enabled: true, label: 'R', targetType: 'reward', rarity: null, rewardId: 'reward-1', rewardName: '古い報酬名' },
+      ]
+
+      const mockDbFixture = createDbFixture()
+        .withMaybeSingleResponse({ id: 'streamer123', twitch_user_id: 'streamer123', gacha_sound_rules: existingRules })
+        .build()
+
+      installDbFixture(mockDbFixture)
+
+      const request = new NextRequest('http://localhost:3000/api/streamer/settings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          streamerId: 'streamer123',
+          gachaSoundRules: [
+            { ...existingRules[0], rewardName: '新しい報酬名' },
+          ],
+        }),
+      })
+
+      const response = await POST(request)
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      // rewardName の更新が受け入れられ、バイパス扱いされない
+      expect(data.gachaSoundRules).toHaveLength(1)
+      expect(data.gachaSoundRules[0]).toMatchObject({ id: 'reward-rule', rewardName: '新しい報酬名', rewardId: 'reward-1' })
+      expect(data.gachaSoundRulesPremiumRequired).toBeUndefined()
+    })
+
+    it('still reverts rewardName together with the gated fields when a real gated field changed (#991 item 4 consistency)', async () => {
+      // targetType/rarity/rewardId の実体が改ざんされた場合は従来どおりバイパス
+      // 試行なので、スナップショットの一貫性のため rewardName も既存値へ差し戻す。
+      mockGetUserPlan.mockResolvedValue('basic')
+
+      const existingRules = [
+        { id: 'reward-rule', url: 'https://example.com/r.mp3', enabled: true, label: 'R', targetType: 'reward', rarity: null, rewardId: 'reward-1', rewardName: '古い報酬名' },
+      ]
+
+      const mockDbFixture = createDbFixture()
+        .withMaybeSingleResponse({ id: 'streamer123', twitch_user_id: 'streamer123', gacha_sound_rules: existingRules })
+        .build()
+
+      installDbFixture(mockDbFixture)
+
+      const request = new NextRequest('http://localhost:3000/api/streamer/settings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          streamerId: 'streamer123',
+          gachaSoundRules: [
+            // rewardId 自体を書き換えるバイパス試行 + rewardName も変更
+            { ...existingRules[0], rewardId: 'reward-2', rewardName: '新しい報酬名' },
+          ],
+        }),
+      })
+
+      const response = await POST(request)
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.gachaSoundRules).toHaveLength(1)
+      expect(data.gachaSoundRules[0]).toMatchObject({ id: 'reward-rule', rewardId: 'reward-1', rewardName: '古い報酬名' })
+      expect(data.gachaSoundRulesPremiumRequired).toBe(true)
+    })
+
     it('rejects duplicate submission of the same existing rule id, rather than persisting it twice (Issue #946 security fix)', async () => {
       // 【自動レビュー指摘（必須・修正済み）】idごとの重複除去が無かったため、
       // 同じidを持つ(かつgated fieldsが既存と一致する)ルールを配列内に複数回
