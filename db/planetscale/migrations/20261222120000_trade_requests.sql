@@ -2,7 +2,7 @@
 -- migration-providers: planetscale
 
 -- トレード募集（複数候補 choice / 提案募集 open）の設計。
--- 設計書: tasks/plans/trade-requests.md v3。
+-- 設計書: tasks/plans/trade-requests.md v4。
 --
 -- 追加のみ（新テーブル、関数の追加・置換）。既存の trade_offers / trade_auctions /
 -- 既存 RPC のシグネチャ・挙動は変更しない。募集候補と有効な提案は既存の
@@ -392,12 +392,28 @@ LANGUAGE sql STABLE AS $$
           FROM unnest(
             coalesce(p_choice_ids, ARRAY[]::uuid[]),
             coalesce(p_choice_quantities, ARRAY[]::smallint[])
-          ) WITH ORDINALITY AS x(card_id, quantity, ord)
-          LEFT JOIN public.trade_request_choices c
-            ON c.request_id = r.id AND c.position = x.ord
-          WHERE c.position IS NULL
-             OR c.quantity <> x.quantity
-             OR (c.card_id IS NOT NULL AND c.card_id <> x.card_id)
+          ) AS x(card_id, quantity)
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM public.trade_request_choices c
+            WHERE c.request_id = r.id
+              AND c.quantity = x.quantity
+              AND (c.card_id IS NULL OR c.card_id = x.card_id)
+          )
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM public.trade_request_choices c
+          WHERE c.request_id = r.id
+            AND NOT EXISTS (
+              SELECT 1
+              FROM unnest(
+                coalesce(p_choice_ids, ARRAY[]::uuid[]),
+                coalesce(p_choice_quantities, ARRAY[]::smallint[])
+              ) AS x(card_id, quantity)
+              WHERE x.quantity = c.quantity
+                AND (c.card_id IS NULL OR c.card_id = x.card_id)
+            )
         )
       )
     )
@@ -448,9 +464,12 @@ DECLARE
   v_choice_streamer public.streamers%ROWTYPE;
   v_mode text;
   v_open_count integer;
-  v_free_count integer;
+  v_locked_count integer;
   v_pos integer;
-  v_picked_ids uuid[];
+  v_selected_ids uuid[];
+  v_all_ids uuid[];
+  v_offset integer;
+  v_pinned_ids uuid[];
   v_choice_insert_count integer;
   v_extra_count integer;
 BEGIN
@@ -468,6 +487,7 @@ BEGIN
 
   v_choice_ids := coalesce(p_choice_card_ids, ARRAY[]::uuid[]);
   v_choice_quantities := coalesce(p_choice_quantities, ARRAY[]::smallint[]);
+  v_all_ids := ARRAY[]::uuid[];
   v_choice_count := cardinality(v_choice_ids);
   IF v_choice_count > 5
      OR cardinality(v_choice_quantities) <> v_choice_count THEN
@@ -627,17 +647,43 @@ BEGIN
       RETURN jsonb_build_object('success', false, 'error', 'REQUEST_LIMIT');
     END IF;
 
-    -- 候補ごとに必要枚数を満たす空きコピーがあることを、書き込み前に全部確認する。
+    -- 候補ごとに最古の空きコピーを必要枚数ぶん選び、全候補の ID を集める。
+    -- 最初の一括ロック待ちの間に新たに空いたコピーもここで見えることがあるため、
+    -- 選定した ID を改めてロックしてから所有・非拘束を数え直す（次の段）。
     FOR v_pos IN 1..v_choice_count LOOP
-      SELECT count(*) INTO v_free_count
-      FROM public.user_cards uc
-      WHERE uc.user_id = v_user_id
-        AND uc.card_id = v_choice_ids[v_pos]
-        AND NOT public.trade_copy_locked(uc.id);
-      IF v_free_count < v_choice_quantities[v_pos] THEN
+      SELECT array_agg(picked.id ORDER BY picked.obtained_at ASC, picked.id ASC)
+      INTO v_selected_ids
+      FROM (
+        SELECT uc.id, uc.obtained_at
+        FROM public.user_cards uc
+        WHERE uc.user_id = v_user_id
+          AND uc.card_id = v_choice_ids[v_pos]
+          AND NOT public.trade_copy_locked(uc.id)
+        ORDER BY uc.obtained_at ASC, uc.id ASC
+        LIMIT v_choice_quantities[v_pos]
+      ) AS picked;
+      IF coalesce(cardinality(v_selected_ids), 0) <> v_choice_quantities[v_pos] THEN
         RETURN jsonb_build_object('success', false, 'error', 'NOT_ENOUGH_CARDS');
       END IF;
+      v_all_ids := v_all_ids || v_selected_ids;
     END LOOP;
+
+    -- 選定した全コピーを id 昇順で再ロックし、ロック後の新しい文で
+    -- 募集主所有かつ非拘束であることを数え直す。待機中に他の出品・入札・
+    -- 移動が確定していればここで足りなくなり、二重拘束を防ぐ。
+    PERFORM 1
+    FROM public.user_cards uc
+    WHERE uc.id = ANY(v_all_ids)
+    ORDER BY uc.id
+    FOR UPDATE;
+    SELECT count(*) INTO v_locked_count
+    FROM public.user_cards uc
+    WHERE uc.id = ANY(v_all_ids)
+      AND uc.user_id = v_user_id
+      AND NOT public.trade_copy_locked(uc.id);
+    IF v_locked_count <> cardinality(v_all_ids) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'NOT_ENOUGH_CARDS');
+    END IF;
   ELSE
     SELECT count(*) INTO v_open_count
     FROM public.trade_requests
@@ -678,23 +724,13 @@ BEGIN
   END IF;
 
   IF v_choice_count > 0 THEN
-    -- 入力順（position）のまま、各候補カードの最古の空きコピーを必要枚数ぶん
-    -- 選び、代表1枚を choices、残りを extra_copies に登録する。ここまでの
-    -- 検証で全候補の空きコピーはロック済みかつ枚数確認済みなので、選定と
-    -- INSERT の間に状態は変わらない。
+    -- 入力順（position）のまま、確定・再ロック済みの ID を候補ごとに切り出し、
+    -- 代表1枚を choices、残りを extra_copies に登録する（ここで選び直さない）。
+    v_offset := 0;
     FOR v_pos IN 1..v_choice_count LOOP
-      SELECT array_agg(picked.id ORDER BY picked.obtained_at ASC, picked.id ASC)
-      INTO v_picked_ids
-      FROM (
-        SELECT uc.id, uc.obtained_at
-        FROM public.user_cards uc
-        WHERE uc.user_id = v_user_id
-          AND uc.card_id = v_choice_ids[v_pos]
-          AND NOT public.trade_copy_locked(uc.id)
-        ORDER BY uc.obtained_at ASC, uc.id ASC
-        LIMIT v_choice_quantities[v_pos]
-      ) AS picked;
-      IF coalesce(cardinality(v_picked_ids), 0) <> v_choice_quantities[v_pos] THEN
+      v_pinned_ids := v_all_ids[(v_offset + 1):(v_offset + v_choice_quantities[v_pos])];
+      v_offset := v_offset + v_choice_quantities[v_pos];
+      IF coalesce(cardinality(v_pinned_ids), 0) <> v_choice_quantities[v_pos] THEN
         RAISE EXCEPTION 'TRADE_REQUEST_CHOICE_SELECT_MISMATCH';
       END IF;
 
@@ -702,7 +738,7 @@ BEGIN
         request_id, position, user_card_id, card_id, streamer_id, card_snapshot, quantity
       )
       SELECT
-        v_request.id, v_pos, v_picked_ids[1], c.id, c.streamer_id,
+        v_request.id, v_pos, v_pinned_ids[1], c.id, c.streamer_id,
         jsonb_build_object('name', c.name, 'rarity', c.rarity, 'imageUrl', c.image_url),
         v_choice_quantities[v_pos]
       FROM public.cards c
@@ -714,7 +750,7 @@ BEGIN
 
       INSERT INTO public.trade_request_choice_extra_copies (request_id, position, user_card_id)
       SELECT v_request.id, v_pos, extra.user_card_id
-      FROM unnest(v_picked_ids[2:]) AS extra(user_card_id);
+      FROM unnest(v_pinned_ids[2:]) AS extra(user_card_id);
       GET DIAGNOSTICS v_extra_count = ROW_COUNT;
       IF v_extra_count <> v_choice_quantities[v_pos] - 1 THEN
         RAISE EXCEPTION 'TRADE_REQUEST_CHOICE_EXTRA_INSERT_MISMATCH';
@@ -1658,7 +1694,7 @@ $$;
 -- 10. コメント・権限
 -- ============================================================
 COMMENT ON TABLE public.trade_requests IS
-  'トレード募集。choice は候補カードから1枚選ぶ、open は相手の提案を採用する。詳細は tasks/plans/trade-requests.md v3。';
+  'トレード募集。choice は候補カードから1種類選び指定枚数を受け取る、open は相手の提案を採用する。詳細は tasks/plans/trade-requests.md v4。';
 COMMENT ON TABLE public.trade_request_choices IS
   'choice 募集の候補カード（quantity 1〜200枚）。open な募集の間、代表 user_card_id をコピー拘束する。';
 COMMENT ON TABLE public.trade_request_choice_extra_copies IS

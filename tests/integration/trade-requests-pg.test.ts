@@ -115,6 +115,29 @@ async function ownerOf(userCardId: string): Promise<string> {
   return rows[0].user_id as string;
 }
 
+async function waitForLockWait(
+  pid: number,
+  blockingPid?: number,
+  timeoutMs = 5000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const rows = blockingPid === undefined
+      ? await sql!`
+          SELECT 1 FROM pg_stat_activity
+          WHERE pid = ${pid} AND wait_event_type = 'Lock'
+        `
+      : await sql!`
+          SELECT 1 FROM pg_stat_activity
+          WHERE pid = ${pid}
+            AND ${blockingPid}::int = ANY(pg_blocking_pids(${pid}::int))
+        `;
+    if (rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out waiting for lock wait on pid ${pid}`);
+}
+
 beforeAll(async () => {
   if (!sql) return;
   await cleanup();
@@ -350,8 +373,10 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
   it("choice: validation, same card, ownership, request id conflict", async () => {
     const u1 = await newUser("choiceval-u1");
     const u2 = await newUser("choiceval-u2");
-    await giveCopies(u1, B, 1);
-    await giveCopies(u1, C, 1);
+    // Two copies each: the first open request locks one of each, leaving one
+    // free pair for the set-key / reordered replay checks below.
+    await giveCopies(u1, B, 2);
+    await giveCopies(u1, C, 2);
     await giveCopies(u2, A, 1);
 
     const { createTradeRequest } = await import("@/lib/trade-requests");
@@ -400,6 +425,66 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
       requestId: key,
     });
     expect(conflict).toEqual({ kind: "error", code: "TRADE_REQUEST_ID_CONFLICT" });
+    // Same set in a different order is the same request (set comparison);
+    // changing only the quantity conflicts.
+    const setKey = randomUUID();
+    const setCreated = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choices: [
+        { cardId: C, quantity: 1 },
+        { cardId: B, quantity: 1 },
+      ],
+      requestId: setKey,
+    });
+    expect(setCreated.kind).toBe("ok");
+    const reordered = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choices: [
+        { cardId: B, quantity: 1 },
+        { cardId: C, quantity: 1 },
+      ],
+      requestId: setKey,
+    });
+    expect(reordered.kind).toBe("ok");
+    if (reordered.kind === "ok") {
+      expect(reordered.request.id).toBe(setCreated.kind === "ok" ? setCreated.request.id : "");
+    }
+    const quantityConflict = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choices: [
+        { cardId: B, quantity: 2 },
+        { cardId: C, quantity: 1 },
+      ],
+      requestId: setKey,
+    });
+    expect(quantityConflict).toEqual({ kind: "error", code: "TRADE_REQUEST_ID_CONFLICT" });
+
+    // Direct RPC validation of the quantity array (invalid ranges / mismatched
+    // lengths / NULL array) all answer INVALID_REQUEST, not an exception.
+    const rpcInvalid: Array<{ ids: string; quantities: string | null }> = [
+      { ids: `{${B},${C}}`, quantities: "{0,1}" },
+      { ids: `{${B},${C}}`, quantities: "{201,1}" },
+      { ids: `{${B},${C}}`, quantities: "{1}" },
+      { ids: `{${B}}`, quantities: null },
+      { ids: `{${B}}`, quantities: "{NULL}" },
+    ];
+    for (const input of rpcInvalid) {
+      const quantitiesFragment = input.quantities === null
+        ? sql!`NULL::smallint[]`
+        : sql!`${input.quantities}::text::smallint[]`;
+      const result = await sql!`
+        SELECT public.create_trade_request(
+          ${u1.twitch}::text,
+          ${A}::uuid,
+          ${input.ids}::text::uuid[],
+          ${quantitiesFragment},
+          ${randomUUID()}::uuid
+        ) AS result`;
+      expect(result[0].result).toMatchObject({ success: false, error: "INVALID_REQUEST" });
+    }
   });
 
   it("open: proposal create → detail → accept → loser released + history row", async () => {
@@ -946,5 +1031,89 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     }
     const mineU1 = await listMyTradeRequests(u1.twitch);
     expect(mineU1.requests.some((request) => request.id === open.request.id)).toBe(true);
+  });
+
+  it("concurrent candidate-copy locking does not double-lock a new copy", async () => {
+    const u1 = await newUser("raceqty-u1");
+    const [b1] = await giveCopies(u1, B, 1);
+    const [c1] = await giveCopies(u1, C, 1);
+    // B1 is already listed in a committed open offer (so it is not a free candidate).
+    const listed = await sql!`
+      SELECT public.create_trade_offer(
+        ${u1.twitch}::text, ${B}::uuid, 1::smallint, ${A}::uuid, 1::smallint, ${randomUUID()}::uuid
+      ) AS result`;
+    expect(listed[0].result).toMatchObject({ success: true });
+    expect(await locked(b1!)).toBe(true);
+
+    // T3 holds a row lock on C1 (simulating an uncommitted listing of C).
+    const conn3 = await sql!.reserve();
+    const conn1 = await sql!.reserve();
+    const conn2 = await sql!.reserve();
+    let t1Promise: Promise<unknown> | null = null;
+    try {
+      await conn3`BEGIN`;
+      await conn3`SELECT 1 FROM user_cards WHERE id = ${c1!}::uuid FOR UPDATE`;
+
+      const pid1Rows = await conn1`SELECT pg_backend_pid() AS pid`;
+      const pid1 = Number(pid1Rows[0].pid);
+      // T1 creates a choice request B×1, C×1. Its first lock blocks on C1.
+      t1Promise = conn1`
+        SELECT public.create_trade_request(
+          ${u1.twitch}::text, ${A}::uuid,
+          ARRAY[${B}::uuid, ${C}::uuid], ARRAY[1, 1]::smallint[],
+          ${randomUUID()}::uuid
+        ) AS result`.then((rows) => rows[0].result as { success: boolean; error?: string });
+      // Swallow potential early rejection until awaited below.
+      void t1Promise.catch(() => {});
+      await waitForLockWait(pid1);
+
+      // A new free copy X of B arrives while T1 is parked on the D1 lock.
+      const xRows = await sql!`
+        INSERT INTO user_cards (user_id, card_id, obtained_at)
+        VALUES (${u1.id}::uuid, ${B}::uuid, now())
+        RETURNING id`;
+      const xId = xRows[0].id as string;
+
+      // T2 starts listing X (locks X FOR UPDATE; the offer row is uncommitted).
+      await conn2`BEGIN`;
+      const pid2Rows = await conn2`SELECT pg_backend_pid() AS pid`;
+      const pid2 = Number(pid2Rows[0].pid);
+      const t2Listing = await conn2`
+        SELECT public.create_trade_offer(
+          ${u1.twitch}::text, ${B}::uuid, 1::smallint, ${A}::uuid, 1::smallint, ${randomUUID()}::uuid
+        ) AS result`;
+      expect(t2Listing[0].result).toMatchObject({ success: true });
+
+      // Release T3: T1 resumes, sees X as free in the fresh snapshot, selects it,
+      // then blocks on the re-lock of X held by T2.
+      await conn3`COMMIT`;
+      await waitForLockWait(pid1, pid2);
+      await conn2`COMMIT`;
+
+      const result = await t1Promise;
+      expect(result).toEqual({ success: false, error: "NOT_ENOUGH_CARDS" });
+      // X is locked only by T2's open offer; no request/choices were written.
+      expect(await locked(xId)).toBe(true);
+      const offers = await sql!`
+        SELECT count(*)::int AS n FROM trade_offers
+        WHERE offered_user_card_id = ${xId}::uuid AND status = 'open'`;
+      expect(offers[0].n).toBe(1);
+      const choices = await sql!`
+        SELECT count(*)::int AS n FROM trade_request_choices
+        WHERE user_card_id = ${xId}::uuid`;
+      expect(choices[0].n).toBe(0);
+      const requests = await sql!`
+        SELECT count(*)::int AS n FROM trade_requests
+        WHERE requester_user_id = ${u1.id}::uuid`;
+      expect(requests[0].n).toBe(0);
+    } finally {
+      await conn1`ROLLBACK`.catch(() => {});
+      await conn2`ROLLBACK`.catch(() => {});
+      await conn3`ROLLBACK`.catch(() => {});
+      conn1.release();
+      conn2.release();
+      conn3.release();
+      if (t1Promise) await t1Promise.catch(() => {});
+    }
   });
 });

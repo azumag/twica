@@ -305,8 +305,32 @@ describe("trade requests migration: RPC の検証順序", () => {
     // 候補ごとの枚数検証と、代表 + 追加コピーの登録。
     expect(body).toContain("q.quantity < 1 OR q.quantity > 200");
     expect(body).toContain("v_choice_quantities[v_pos]");
+    // 選定した ID を再ロックして所有・非拘束を数え直し、INSERT では選び直さない
+    // （並行して空いた/別の出品が確保したコピーとの二重拘束を防ぐ）。
+    expect(body).toContain(
+      "PERFORM 1\n    FROM public.user_cards uc\n    WHERE uc.id = ANY(v_all_ids)\n    ORDER BY uc.id\n    FOR UPDATE;",
+    );
+    expect(body).toContain("IF v_locked_count <> cardinality(v_all_ids) THEN");
+    expect(body).toContain(
+      "v_pinned_ids := v_all_ids[(v_offset + 1):(v_offset + v_choice_quantities[v_pos])];",
+    );
+    expect(body.match(/array_agg\(picked\.id/g)).toHaveLength(1);
     expect(body).toContain("INSERT INTO public.trade_request_choice_extra_copies");
     expect(body).toContain("TRADE_REQUEST_CHOICE_EXTRA_INSERT_MISMATCH");
+  });
+
+  it("trade_request_create_matches は候補の並び順に依存せず card_id と quantity の集合で比較する", () => {
+    const body = functionBody("trade_request_create_matches", [
+      "p_trade_request_id uuid",
+      "p_wanted_card_id uuid",
+      "p_mode text",
+      "p_choice_ids uuid[]",
+      "p_choice_quantities smallint[]",
+    ]);
+    expect(body).toContain("coalesce(cardinality(p_choice_quantities), 0)");
+    expect(body).toContain("c.quantity = x.quantity");
+    expect(body).toContain("x.quantity = c.quantity");
+    expect(body).not.toContain("WITH ORDINALITY");
   });
 
   it("accept_trade_request_choice はリプレイを状態・可視性より前に判定し、選んだ候補だけロックする", () => {

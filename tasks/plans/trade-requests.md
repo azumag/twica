@@ -257,7 +257,8 @@ trade_copy_request_locked(p_user_card_id uuid) RETURNS boolean
    - **ロック直後に同じ `request_id` の募集が先行 commit していないか再確認する**（並行再送対策。内容一致ならリプレイ成功、不一致なら `REQUEST_ID_CONFLICT`）。この再確認は上限・枚数判定より前に置く。
    - 上限: `open` な募集が10件以上なら `REQUEST_LIMIT`。
    - 候補ごとに空きコピーが必要枚数（quantity）以上あることを書き込み前に確認する。足りなければ `NOT_ENOUGH_CARDS`。
-   - 入力順に、各候補カードの `obtained_at ASC, id ASC` の最古の空きコピーを quantity 枚選び、代表1枚を `trade_request_choices`、残りを `trade_request_choice_extra_copies` に登録する。選定と INSERT の間の状態変化はない（全空きコピーをロック済み）。INSERT 件数が合わなければ例外でロールバックする。
+   - 候補ごとに `obtained_at ASC, id ASC` の最古の空きコピーを quantity 枚選び、全候補の ID を集める（不足なら `NOT_ENOUGH_CARDS`）。最初の一括ロックは対象文のスナップショットにあったコピーしかロックしないため、集めた全 ID を改めて `id` 昇順で `FOR UPDATE` し、ロック後の新しい文で「募集主所有かつ非拘束」の件数が一致することを確認する（待機中に空いたコピーが他の出品・入札に取られていればここで `NOT_ENOUGH_CARDS`）。
+   - 確認後は選び直さず、確定した ID を position ごとに切り出し、代表1枚を `trade_request_choices`、残りを `trade_request_choice_extra_copies` に登録する。INSERT 件数が合わなければ例外でロールバックする。
 9. 候補がない場合（open）: 上限確認（`open` な募集が10件以上なら `REQUEST_LIMIT`）→ INSERT。
 10. INSERT:
    - choice: `trade_requests` + `trade_request_choices` + `trade_request_choice_extra_copies`
@@ -476,13 +477,14 @@ allowlist の判定は既存の通常出品と同じく「出品するカード�
 - 先頭で `SET LOCAL lock_timeout = '5s'` を設定する（`migration-transaction: required` / `migration-providers: planetscale`）。FK 追加で users / cards / streamers にもロックを取る。
 - 新テーブルには `updated_at` トリガーと、テーブル・関数それぞれの明示的な REVOKE / GRANT（`service_role` のみ）を付ける。
 - migration 適用後にアプリをデプロイする（migration-first）。旧アプリは新テーブル・新関数を参照しないため互換性は保たれる。
-- 新アプリは `trade_requests` / `trade_request_choices` / `trade_request_proposals` と新しい拘束関数を参照する。migration 未適用環境では 42P01/42883 になるため、migration の適用成功を確認してからアプリをデプロイする。
+- 新アプリは `trade_requests` / `trade_request_choices` / `trade_request_choice_extra_copies` / `trade_request_proposals` と新しい拘束関数を参照する。migration 未適用環境では 42P01/42883 になるため、migration の適用成功を確認してからアプリをデプロイする。
 - 既存の `trade_offers` / `trade_auctions` の RPC は変更しない（履歴行の INSERT は新 RPC 内で行う）。
 
 ## 10. テスト方針
 
 - マイグレーション契約テスト:
   - 新テーブル・制約・インデックス（特に `trade_request_choices.user_card_id` と全 FK 列のフルインデックス）
+  - `trade_request_choices.quantity`（1〜200）と `trade_request_choice_extra_copies` の複合PK・FK・逆引きインデックス、拘束判定2関数への組み込み
   - 置換する関数は「最新定義 + 意図した差分だけ」を文字列で固定（`20261217120000` の `create_trade_offer` 等を基準にする）
   - 旧シグネチャのラッパーが残ること
   - REVOKE/GRANT
@@ -504,6 +506,7 @@ allowlist の判定は既存の通常出品と同じく「出品するカード�
   - 成立済み募集の応諾者の users 行を削除できること（`accepted_by_user_id` の `ON DELETE SET NULL` と CHECK の整合）
   - choice / open の両方で `trade_requests.accepted_user_card_id` が A のコピーを指すこと
   - choice 成立が双方の `/trade/mine` 履歴に出ること
+  - choice の複数枚（quantity）: 指定枚数のロック・移転、履歴 `offered_quantity` と `trade_offer_extra_copies`、リプレイの枚数、200枚上限、空き枚数不足、quantity 違いの `REQUEST_ID_CONFLICT`
 
 ## 11. 代替案と採否
 
