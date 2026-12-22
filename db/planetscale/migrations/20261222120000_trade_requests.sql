@@ -779,12 +779,13 @@ BEGIN
     RETURN jsonb_build_object(
       'success', true,
       'tradeRequestId', v_request.id,
-      'receivedCardSnapshot', coalesce(v_history.wanted_card_snapshot, v_request.wanted_card_snapshot),
-      'givenCardSnapshot', v_history.offered_card_snapshot,
-      'receivedCardId', coalesce(v_history.wanted_card_id, v_request.wanted_card_id),
-      'givenCardId', v_history.offered_card_id,
-      'receivedUserCardId', v_history.accepted_user_card_id,
-      'givenUserCardId', v_history.offered_user_card_id,
+      -- 応諾者（呼び出し元）視点: 受け取るのは選ばれた候補、渡すのは募集の欲しいカード A。
+      'receivedCardSnapshot', v_history.offered_card_snapshot,
+      'givenCardSnapshot', coalesce(v_history.wanted_card_snapshot, v_request.wanted_card_snapshot),
+      'receivedCardId', v_history.offered_card_id,
+      'givenCardId', coalesce(v_history.wanted_card_id, v_request.wanted_card_id),
+      'receivedUserCardId', v_history.offered_user_card_id,
+      'givenUserCardId', v_history.accepted_user_card_id,
       'idempotentReplay', true
     );
   END IF;
@@ -970,12 +971,13 @@ BEGIN
   RETURN jsonb_build_object(
     'success', true,
     'tradeRequestId', v_request.id,
-    'receivedCardSnapshot', v_request.wanted_card_snapshot,
-    'givenCardSnapshot', v_choice.card_snapshot,
-    'receivedCardId', v_request.wanted_card_id,
-    'givenCardId', v_choice.card_id,
-    'receivedUserCardId', v_payer_ids[1],
-    'givenUserCardId', v_choice.user_card_id,
+    -- 応諾者（呼び出し元）視点: 受け取るのは選ばれた候補、渡すのは募集の欲しいカード A。
+    'receivedCardSnapshot', v_choice.card_snapshot,
+    'givenCardSnapshot', v_request.wanted_card_snapshot,
+    'receivedCardId', v_choice.card_id,
+    'givenCardId', v_request.wanted_card_id,
+    'receivedUserCardId', v_choice.user_card_id,
+    'givenUserCardId', v_payer_ids[1],
     'idempotentReplay', false
   );
 END;

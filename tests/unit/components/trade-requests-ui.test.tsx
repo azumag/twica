@@ -543,6 +543,68 @@ describe("TradeRequestDetailView", () => {
     expect(screen.getAllByText(ja.requestProposalWithdrawButton)).toHaveLength(1);
   });
 
+  it("open: re-proposing the same card after withdrawing uses a fresh idempotency key", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { success: true, proposalId: "prop-own" }))
+      .mockResolvedValueOnce(jsonResponse(200, { success: true, proposalId: "prop-own" }))
+      .mockResolvedValueOnce(jsonResponse(200, { success: true, proposalId: "prop-new" }));
+    const openRequest = request({
+      mode: "open",
+      choices: [],
+      offeredStreamerId: null,
+      offeredStreamer: null,
+      canAccept: "yes",
+      wantedOwnedCount: 1,
+    });
+    const catalog = [
+      {
+        streamer: { id: "streamer-1", twitchUsername: "chan", ...STREAMER },
+        cards: [
+          {
+            cardId: "card-d",
+            name: "Card D",
+            rarity: "rare",
+            imageUrl: null,
+            collectionNumber: 4,
+            isOwned: false,
+          } as WantableCard,
+        ],
+      },
+    ];
+    const view = (proposals: TradeRequestProposalDto[]) => (
+      <NextIntlClientProvider locale="ja" messages={jaMessages}>
+        <TradeRequestDetailView
+          detail={{ request: openRequest, proposals }}
+          isLoggedIn
+          loginHref="/login"
+          proposalCatalog={catalog}
+        />
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(view([]));
+    const wantedLabel = trJa("requestProposalWantedCardLabel", { streamer: "Chan" });
+    fireEvent.change(screen.getByLabelText(wantedLabel), { target: { value: "card-d" } });
+    fireEvent.click(screen.getByRole("button", { name: ja.requestProposalSubmit }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const firstKey = JSON.parse(fetchMock.mock.calls[0]![1].body).requestId;
+
+    // リフレッシュ後: 自分の active 提案が表示される。
+    rerender(view([proposal({ id: "prop-own", isOwnProposal: true, status: "active" })]));
+    fireEvent.click(screen.getByRole("button", { name: ja.requestProposalWithdrawButton }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1]![0]).toBe(
+      "/api/trades/requests/req-1/proposals/prop-own/withdraw",
+    );
+
+    // 取り下げ後: 同じカードをもう一度提案すると新しい requestId になる。
+    rerender(view([proposal({ id: "prop-own", isOwnProposal: true, status: "withdrawn" })]));
+    fireEvent.change(screen.getByLabelText(wantedLabel), { target: { value: "card-d" } });
+    fireEvent.click(screen.getByRole("button", { name: ja.requestProposalSubmit }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const secondKey = JSON.parse(fetchMock.mock.calls[2]![1].body).requestId;
+    expect(secondKey).not.toBe(firstKey);
+  });
+
   it("open: explains when the viewer does not own the wanted card", () => {
     wrap(
       <TradeRequestDetailView

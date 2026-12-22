@@ -291,8 +291,8 @@ describe("write endpoints for trade requests", () => {
       kind: "ok",
       data: {
         tradeRequestId: REQUEST_ID,
-        receivedCard: { name: "A", rarity: "common", imageUrl: null, collectionNumber: null },
-        givenCard: { name: "B", rarity: "common", imageUrl: null, collectionNumber: null },
+        receivedCard: { name: "Card B", rarity: "common", imageUrl: null, collectionNumber: null },
+        givenCard: { name: "Card A", rarity: "common", imageUrl: null, collectionNumber: null },
         idempotentReplay: false,
       },
     });
@@ -312,8 +312,8 @@ describe("write endpoints for trade requests", () => {
     });
     expect(await response.json()).toMatchObject({
       success: true,
-      receivedCard: { name: "A" },
-      givenCard: { name: "B" },
+      receivedCard: { name: "Card B" },
+      givenCard: { name: "Card A" },
     });
   });
 

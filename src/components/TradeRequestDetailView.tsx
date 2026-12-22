@@ -171,6 +171,9 @@ export default function TradeRequestDetailView({
       { wantedCardId: proposalWantedCardId, requestId: proposalRequestRef.current.id },
     );
     if (result.ok) {
+      // 成功後は同じカードを再提案するときに新しい冪等キーを使う
+      // （取り下げ後に同じキーを送ると withdrawn 行のリプレイが返る）。
+      proposalRequestRef.current = null;
       setNoticeText(t("requestProposalCreated"));
       setProposalWantedCardId("");
       router.refresh();

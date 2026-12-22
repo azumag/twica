@@ -198,8 +198,9 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     });
     expect(accepted.kind).toBe("ok");
     if (accepted.kind !== "ok") throw new Error("accept failed");
-    expect(accepted.data.receivedCard.name).toBe("Card A");
-    expect(accepted.data.givenCard.name).toBe("Card B");
+    // 応諾者（u2）視点: 選んだ候補 B を受け取り、A を渡す。
+    expect(accepted.data.receivedCard.name).toBe("Card B");
+    expect(accepted.data.givenCard.name).toBe("Card A");
     expect(await ownerOf(b1!)).toBe(u2.id);
     expect(await ownerOf(a1!)).toBe(u1.id);
     expect(await locked(b2!)).toBe(false);
@@ -221,7 +222,11 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
       requestIdempotency: acceptKey,
     });
     expect(replay.kind).toBe("ok");
-    if (replay.kind === "ok") expect(replay.data.idempotentReplay).toBe(true);
+    if (replay.kind === "ok") {
+      expect(replay.data.idempotentReplay).toBe(true);
+      expect(replay.data.receivedCard.name).toBe("Card B");
+      expect(replay.data.givenCard.name).toBe("Card A");
+    }
     const conflict = await acceptTradeRequestChoice({
       twitchUserId: u2.twitch,
       requestId,
