@@ -4,6 +4,12 @@ import {
   listTradeCollections,
   type TradeCollectionSection,
 } from "@/lib/trade-collections";
+import {
+  listMyTradeRequests,
+  listTradeRequests,
+  type TradeRequestDto,
+  type TradeRequestProposalDto,
+} from "@/lib/trade-requests";
 import type { TradeListPage } from "@/lib/use-trade-list";
 
 /**
@@ -65,6 +71,34 @@ export async function loadInitialTradeCollections(
     return await listTradeCollections({ twitchUserId, sort });
   } catch (error) {
     logger.warn("Trade hub collection prefetch failed; showing the retry state", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * Server prefetch of the hub's trade-request tab: open requests visible to the
+ * viewer plus their own requests/proposals. On failure returns null so the tab
+ * shows an error with a retry link instead of failing the whole hub page.
+ */
+export async function loadInitialTradeRequests(twitchUserId: string): Promise<{
+  openRequests: TradeRequestDto[];
+  myRequests: TradeRequestDto[];
+  myProposals: TradeRequestProposalDto[];
+} | null> {
+  try {
+    const [open, mine] = await Promise.all([
+      listTradeRequests({ twitchUserId, page: 1 }),
+      listMyTradeRequests(twitchUserId),
+    ]);
+    return {
+      openRequests: open.requests,
+      myRequests: mine.requests,
+      myProposals: mine.proposals,
+    };
+  } catch (error) {
+    logger.warn("Trade hub request tab prefetch failed; showing the retry state", {
       error: error instanceof Error ? error.message : String(error),
     });
     return null;

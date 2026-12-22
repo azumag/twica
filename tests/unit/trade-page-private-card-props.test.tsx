@@ -143,7 +143,7 @@ const LIST_ROW = {
     twitchProfileImageUrl: null,
   },
   acceptedBy: { id: null, twitchUsername: null, twitchDisplayName: null, twitchProfileImageUrl: null },
-  acceptState: null,
+  acceptCounts: null,
   tradeableState: false,
 };
 
@@ -158,7 +158,7 @@ const COLLECTION_LIST_ROW = {
   wantedStreamer: LIST_ROW.wantedStreamer,
   offerer: LIST_ROW.offerer,
   acceptedBy: LIST_ROW.acceptedBy,
-  acceptState: "yes",
+  acceptCounts: { owned: 1, free: 1 },
   placement: {
     id: STREAMER_ID,
     twitchUsername: "chan",

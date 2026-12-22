@@ -153,7 +153,7 @@ function offerRow(overrides: Record<string, unknown> = {}) {
     wantedStreamer: OTHER_COLLECTION,
     offerer: OFFERER,
     acceptedBy: NO_USER,
-    acceptState: "yes",
+    acceptCounts: { owned: 1, free: 1 },
     placement: COLLECTION,
     placementStreamerId: COLLECTION_ID,
     rn: 1,
@@ -272,7 +272,7 @@ describe("listTradeOffersByCollection (#2079)", () => {
     expect(render((ranked!.fields.latestCreatedAt as { sql: SQL }).sql).sql).toContain("max(");
 
     // rn <= 5 is part of the outer SQL, not a TypeScript slice.
-    const finalCall = pg.selectCalls.find((call) => "acceptState" in call.fields);
+    const finalCall = pg.selectCalls.find((call) => "acceptCounts" in call.fields);
     expect(finalCall).toBeDefined();
     expect(render(finalCall!.where).sql).toMatch(/"rn" <= \$/);
     // The preview size is a named constant shared with the auction list.
@@ -329,6 +329,7 @@ describe("listTradeOffersByCollection (#2079)", () => {
     expect(JSON.stringify(groups[0].offers)).not.toContain(SECRET);
     // canAccept rides along with the list so the existing accept modal works.
     expect(groups[0].offers[0].canAccept).toBe("yes");
+    expect(groups[0].offers[0].wantedOwnedCount).toBe(1);
     // /mine-only flags are not introduced here.
     expect(groups[0].offers[0]).not.toHaveProperty("tradeable");
   });
@@ -388,7 +389,7 @@ describe("listTradeOffersByCollection (#2079)", () => {
     });
 
     expect(groups[0].offers).toHaveLength(1);
-    const finalCall = pg.selectCalls.find((call) => "acceptState" in call.fields);
+    const finalCall = pg.selectCalls.find((call) => "acceptCounts" in call.fields);
     const where = render(finalCall!.where).sql;
     // page 2 of TRADE_PAGE_SIZE = 20 → rn in (20, 40].
     expect(where).toMatch(/"rn" > \$/);

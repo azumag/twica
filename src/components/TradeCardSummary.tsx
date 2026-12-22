@@ -43,14 +43,22 @@ interface TradeCardSummaryProps {
    * mistaken for a 1:1 trade.
    */
   quantity?: number;
+  /**
+   * Copies of this card the viewer currently owns. Shown on the give side of
+   * the trade board / accept dialog so the acceptor can tell at a glance
+   * whether they have enough copies. Omitted when the count is unavailable
+   * (anonymous viewers, own offers, /mine rows, stale cached rows).
+   */
+  ownedCount?: number;
 }
 
 /**
  * Compact card tile for the trade UI.
  *
- * Deliberately simpler than CollectionCard (no detail link / number / owned
- * count): trade rows only need "which card, which rarity, which channel".
- * Images go through the same Cloudflare Images preset as the collection grid.
+ * Deliberately simpler than CollectionCard (no detail link / number): trade
+ * rows need "which card, which rarity, which channel", plus the optional
+ * viewer-owned count on the give side of the accept flow. Images go through
+ * the same Cloudflare Images preset as the collection grid.
  *
  * カード名の表示（#2070 フォローアップ / C4a）:
  * トレード・オークションの全画面（ボード、応諾/キャンセル確認、/trade(/mine)、
@@ -66,6 +74,7 @@ export default function TradeCardSummary({
   streamer,
   size = "sm",
   quantity = 1,
+  ownedCount,
 }: TradeCardSummaryProps) {
   const t = useTranslations("trade");
   const tRarity = useTranslations("rarity");
@@ -111,6 +120,11 @@ export default function TradeCardSummary({
           {quantity > 1 && (
             <span className="rounded bg-purple-600 px-1.5 py-0.5 text-xs font-semibold text-white">
               {t("quantityBadge", { count: quantity })}
+            </span>
+          )}
+          {typeof ownedCount === "number" && (
+            <span className="rounded bg-gray-700 px-1.5 py-0.5 text-xs text-gray-100">
+              {t("ownedCountBadge", { count: ownedCount })}
             </span>
           )}
           {card.rarity && (

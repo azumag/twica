@@ -10,6 +10,7 @@ import { tradeLoginHref } from "@/lib/trade-client";
 import {
   loadInitialOpenTradePage,
   loadInitialTradeCollections,
+  loadInitialTradeRequests,
 } from "@/lib/trade-page-data";
 import MyTrades from "@/components/MyTrades";
 import TradeCollections from "@/components/TradeCollections";
@@ -17,6 +18,7 @@ import TradeGuideLink from "@/components/TradeGuideLink";
 import TradeListedNotice, {
   type TradeListedKind,
 } from "@/components/TradeListedNotice";
+import TradeRequestsView from "@/components/TradeRequestsView";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -32,7 +34,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 function parseTradeListed(
   value: string | string[] | undefined,
 ): TradeListedKind | null {
-  return value === "offer" || value === "auction" ? value : null;
+  return value === "offer" || value === "auction" || value === "request" ? value : null;
 }
 
 /**
@@ -83,17 +85,22 @@ export default async function TradeHubPage({
   const listed = parseTradeListed(query.listed);
   // Exact match only: an unknown or repeated ?tab falls back to the trade tab.
   const isExchangeTab = CARD_EXCHANGE_UI_VISIBLE && query.tab === "exchange";
+  const isRequestsTab = !isExchangeTab && query.tab === "requests";
 
   // The translations and the active tab's data are independent, so start them
   // together after the auth decision and before rendering. The inactive tab's
   // queries are skipped entirely.
-  const [t, tGuide, initialOpen, initialCollections, exchangeStreamers] = await Promise.all([
-    getTranslations("trade"),
-    getTranslations("tradeGuidePage"),
-    isExchangeTab ? null : loadInitialOpenTradePage(session.twitchUserId),
-    isExchangeTab ? null : loadInitialTradeCollections(session.twitchUserId, sort),
-    isExchangeTab ? listViewerExchangeShopStreamers(session.twitchUserId) : [],
-  ]);
+  const [t, tGuide, initialOpen, initialCollections, exchangeStreamers, requestData] =
+    await Promise.all([
+      getTranslations("trade"),
+      getTranslations("tradeGuidePage"),
+      isExchangeTab || isRequestsTab ? null : loadInitialOpenTradePage(session.twitchUserId),
+      isExchangeTab || isRequestsTab
+        ? null
+        : loadInitialTradeCollections(session.twitchUserId, sort),
+      isExchangeTab ? listViewerExchangeShopStreamers(session.twitchUserId) : [],
+      isRequestsTab ? loadInitialTradeRequests(session.twitchUserId) : Promise.resolve(null),
+    ]);
 
   /*
    * Remount <MyTrades> on every server render (#2079 review).
@@ -151,15 +158,22 @@ export default async function TradeHubPage({
         </div>
       </div>
 
-      {CARD_EXCHANGE_UI_VISIBLE && (
-        <nav aria-label={t("hubTabsLabel")} className="mb-4 flex gap-2 overflow-x-auto">
-          <Link
-            href="/trade"
-            aria-current={!isExchangeTab ? "page" : undefined}
-            className={tabClass(!isExchangeTab)}
-          >
-            {t("hubTabTrade")}
-          </Link>
+      <nav aria-label={t("hubTabsLabel")} className="mb-4 flex gap-2 overflow-x-auto">
+        <Link
+          href="/trade"
+          aria-current={!isExchangeTab && !isRequestsTab ? "page" : undefined}
+          className={tabClass(!isExchangeTab && !isRequestsTab)}
+        >
+          {t("hubTabTrade")}
+        </Link>
+        <Link
+          href="/trade?tab=requests"
+          aria-current={isRequestsTab ? "page" : undefined}
+          className={tabClass(isRequestsTab)}
+        >
+          {t("hubTabRequests")}
+        </Link>
+        {CARD_EXCHANGE_UI_VISIBLE && (
           <Link
             href="/trade?tab=exchange"
             aria-current={isExchangeTab ? "page" : undefined}
@@ -167,8 +181,8 @@ export default async function TradeHubPage({
           >
             {t("hubTabExchange")}
           </Link>
-        </nav>
-      )}
+        )}
+      </nav>
 
       {isExchangeTab ? (
         <section aria-labelledby="trade-exchange-heading">
@@ -205,6 +219,33 @@ export default async function TradeHubPage({
                 </li>
               ))}
             </ul>
+          )}
+        </section>
+      ) : isRequestsTab ? (
+        <section aria-labelledby="trade-requests-heading">
+          {listed && <TradeListedNotice kind={listed} />}
+          <h2 id="trade-requests-heading" className="mb-4 text-xl font-semibold text-white">
+            {t("hubRequestsTitle")}
+          </h2>
+          {requestData === null ? (
+            <div
+              role="alert"
+              className="flex flex-col items-center gap-3 rounded-xl bg-red-900/40 p-4 text-sm text-red-200 sm:flex-row sm:justify-between"
+            >
+              <span>{t("requestsLoadError")}</span>
+              <Link
+                href="/trade?tab=requests"
+                className="rounded-lg bg-gray-700 px-4 py-2 text-white hover:bg-gray-600"
+              >
+                {t("retryButton")}
+              </Link>
+            </div>
+          ) : (
+            <TradeRequestsView
+              openRequests={requestData.openRequests}
+              myRequests={requestData.myRequests}
+              myProposals={requestData.myProposals}
+            />
           )}
         </section>
       ) : (

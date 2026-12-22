@@ -3,8 +3,8 @@
 import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 
-/** The only ?listed values the hub accepts (#2080). */
-export type TradeListedKind = "offer" | "auction";
+/** The only ?listed values the hub accepts (#2080 / 20261222120000). */
+export type TradeListedKind = "offer" | "auction" | "request";
 
 /**
  * One-shot confirmation shown on /trade after the unified create form
@@ -37,12 +37,18 @@ export default function TradeListedNotice({ kind }: { kind: TradeListedKind }) {
     window.history.replaceState(window.history.state, "", url);
   }, [kind]);
 
+  const noticeKey =
+    kind === "auction"
+      ? "auctionListedNotice"
+      : kind === "request"
+        ? "requestListedNotice"
+        : "listedNotice";
   return (
     <div
       role="status"
       className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100"
     >
-      <p>{t(kind === "auction" ? "auctionListedNotice" : "listedNotice")}</p>
+      <p>{t(noticeKey)}</p>
     </div>
   );
 }
