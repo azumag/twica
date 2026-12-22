@@ -1003,6 +1003,66 @@ export const tradeOfferExtraCopies = pgTable('trade_offer_extra_copies', {
 })
 
 // -----------------------------------------------------------------------------
+// trade_requests / trade_request_choices / trade_request_proposals
+// （トレード募集: 複数候補 choice / 提案募集 open。20261222120000）
+//
+// 設計書: tasks/plans/trade-requests.md v3。
+// 書き込みはすべて 20261222120000 の RPC（create/cancel/accept choice/
+// create/withdraw/accept proposal）が行う。アプリは読み取りと DTO 組み立てに
+// だけ使う。募集候補と active な提案のコピーは trade_copy_locked が拘束する。
+// -----------------------------------------------------------------------------
+export const tradeRequests = pgTable('trade_requests', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  requester_user_id: uuid('requester_user_id').notNull(),
+  wanted_card_id: uuid('wanted_card_id'),
+  wanted_streamer_id: uuid('wanted_streamer_id').notNull(),
+  wanted_card_snapshot: jsonb('wanted_card_snapshot').$type<Json>().notNull(),
+  // 'choice' | 'open'（CHECK 制約は DB 側で担保）
+  mode: text('mode').notNull(),
+  offered_streamer_id: uuid('offered_streamer_id'),
+  // 'open' | 'completed' | 'cancelled'
+  status: text('status').notNull().default('open'),
+  request_id: uuid('request_id').notNull(),
+  accepted_by_user_id: uuid('accepted_by_user_id'),
+  accepted_request_id: uuid('accepted_request_id'),
+  accepted_choice_position: smallint('accepted_choice_position'),
+  accepted_proposal_id: uuid('accepted_proposal_id'),
+  accepted_user_card_id: uuid('accepted_user_card_id'),
+  completed_at: timestamp('completed_at', { withTimezone: true, mode: 'string' }),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
+export const tradeRequestChoices = pgTable('trade_request_choices', {
+  request_id: uuid('request_id').notNull(),
+  position: smallint('position').notNull(),
+  user_card_id: uuid('user_card_id').notNull(),
+  card_id: uuid('card_id'),
+  streamer_id: uuid('streamer_id').notNull(),
+  card_snapshot: jsonb('card_snapshot').$type<Json>().notNull(),
+})
+
+export const tradeRequestProposals = pgTable('trade_request_proposals', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  request_id: uuid('request_id').notNull(),
+  proposer_user_id: uuid('proposer_user_id').notNull(),
+  offered_user_card_id: uuid('offered_user_card_id').notNull(),
+  offered_card_id: uuid('offered_card_id'),
+  offered_streamer_id: uuid('offered_streamer_id').notNull(),
+  offered_card_snapshot: jsonb('offered_card_snapshot').$type<Json>().notNull(),
+  wanted_card_id: uuid('wanted_card_id'),
+  wanted_streamer_id: uuid('wanted_streamer_id').notNull(),
+  wanted_card_snapshot: jsonb('wanted_card_snapshot').$type<Json>().notNull(),
+  // 'active' | 'won' | 'lost' | 'withdrawn' | 'cancelled'
+  status: text('status').notNull().default('active'),
+  request_idempotency: uuid('request_idempotency').notNull(),
+  accepted_user_card_id: uuid('accepted_user_card_id'),
+  completed_at: timestamp('completed_at', { withTimezone: true, mode: 'string' }),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
+// -----------------------------------------------------------------------------
 // trade_auctions / trade_auction_bids / trade_auction_bid_items（オークション形式の出品）
 // 根拠: 20261018030000_trade_auctions.sql（Issue #1791）、
 //       20261211000000（出品側の複数枚指定 offered_quantity / trade_auction_extra_copies）

@@ -1,0 +1,596 @@
+// Real-PostgreSQL contract test for trade requests (20261222120000_trade_requests.sql).
+// Design: tasks/plans/trade-requests.md v3.
+//
+// Dedicated disposable PostgreSQL only (same policy as the other *-pg.test.ts
+// suites). Without TRADE_TEST_DATABASE_URL the suite is skipped.
+import { randomUUID } from "node:crypto";
+
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import * as schema from "@/lib/db/schema";
+
+const url = process.env.TRADE_TEST_DATABASE_URL;
+const handle = vi.hoisted(() => ({
+  current: null as null | { db: unknown; sql: unknown },
+}));
+
+vi.mock("@/lib/db/client", () => ({
+  getDb: async () => {
+    if (!handle.current) throw new Error("TRADE_TEST_DATABASE_URL handle not initialised");
+    return handle.current;
+  },
+}));
+vi.mock("@/lib/db/retry", () => ({
+  withDbRetry: async (fn: () => Promise<unknown>) => fn(),
+}));
+vi.mock("@/lib/logger.server", () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+const sql = url ? postgres(url, { max: 8, onnotice: () => {} }) : null;
+if (sql) handle.current = { db: drizzle(sql, { schema }), sql };
+
+// Deterministic streamers/cards (prefix 7e300000… reserved for this suite).
+const id = (n: number) => `7e300000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const S1 = id(1);
+const S2 = id(2);
+const A = id(11);
+const B = id(12);
+const C = id(13);
+const D = id(14);
+const E = id(15);
+const USER_PREFIX = "trq-";
+
+type User = { id: string; twitch: string };
+
+async function newUser(label: string): Promise<User> {
+  const twitch = `${USER_PREFIX}${label}-${randomUUID().slice(0, 8)}`;
+  const rows = await sql!`
+    INSERT INTO users (twitch_user_id, twitch_username, twitch_display_name)
+    VALUES (${twitch}, ${twitch}, ${label}) RETURNING id`;
+  return { id: rows[0].id as string, twitch };
+}
+
+async function giveCopies(user: User, cardId: string, n: number): Promise<string[]> {
+  const rows = await sql!`
+    WITH inserted AS (
+      INSERT INTO user_cards (user_id, card_id, obtained_at)
+      SELECT ${user.id}::uuid, ${cardId}::uuid, now() - make_interval(secs => 1000 + ${n}::int - g)
+      FROM generate_series(1, ${n}::int) AS g
+      RETURNING id, obtained_at
+    )
+    SELECT id FROM inserted ORDER BY obtained_at, id`;
+  return rows.map((row) => row.id as string);
+}
+
+async function cleanup() {
+  if (!sql) return;
+  const users = sql`SELECT id FROM users WHERE twitch_user_id LIKE ${`${USER_PREFIX}%`}`;
+  await sql`DELETE FROM trade_requests WHERE requester_user_id IN (${users})`;
+  await sql`DELETE FROM trade_request_proposals WHERE proposer_user_id IN (${users})`;
+  await sql`DELETE FROM trade_offers WHERE offerer_user_id IN (${users}) OR accepted_by_user_id IN (${users})`;
+  await sql`DELETE FROM user_cards WHERE user_id IN (${users})`;
+  await sql`DELETE FROM users WHERE twitch_user_id LIKE ${`${USER_PREFIX}%`}`;
+  await sql`DELETE FROM cards WHERE streamer_id IN (${S1}, ${S2})`;
+  await sql`DELETE FROM streamers WHERE id IN (${S1}, ${S2})`;
+}
+
+async function seed() {
+  const s = sql!;
+  const streamer = (sid: string, label: string) => s`
+    INSERT INTO streamers (
+      id, twitch_user_id, twitch_username, twitch_display_name,
+      trade_enabled, cross_channel_trade_enabled, show_unowned_cards,
+      show_unowned_card_details, show_unowned_card_name, show_unowned_card_image,
+      show_unowned_card_description
+    ) VALUES (
+      ${sid}, ${`trq-${label}`}, ${`trq-${label}`}, ${`TRQ ${label}`},
+      true, true, true, true, true, true, true
+    )`;
+  await streamer(S1, "one");
+  await streamer(S2, "two");
+  for (const [cardId, streamerId, name] of [
+    [A, S1, "Card A"],
+    [B, S1, "Card B"],
+    [C, S1, "Card C"],
+    [D, S2, "Card D"],
+    [E, S1, "Card E"],
+  ] as const) {
+    await s`INSERT INTO cards (id, streamer_id, name, rarity, drop_rate, is_active)
+      VALUES (${cardId}, ${streamerId}, ${name}, 'common', 0.1, true)`;
+  }
+}
+
+async function locked(cardId: string): Promise<boolean> {
+  const rows = await sql!`SELECT public.trade_copy_locked(${cardId}::uuid) AS v`;
+  return rows[0].v === true;
+}
+
+async function ownerOf(userCardId: string): Promise<string> {
+  const rows = await sql!`SELECT user_id FROM user_cards WHERE id = ${userCardId}::uuid`;
+  return rows[0].user_id as string;
+}
+
+beforeAll(async () => {
+  if (!sql) return;
+  await cleanup();
+  await seed();
+});
+
+afterAll(async () => {
+  if (!sql) return;
+  await cleanup();
+  await sql.end({ timeout: 5 });
+});
+
+describe.skipIf(!url)("trade requests (20261222120000)", () => {
+  it("choice: create → list/detail → accept → history row and idempotent replay", async () => {
+    const u1 = await newUser("choice-u1");
+    const u2 = await newUser("choice-u2");
+    const u3 = await newUser("choice-u3");
+    const [b1, b2] = await giveCopies(u1, B, 2);
+    const [c1] = await giveCopies(u1, C, 1);
+    const [a1, a2] = await giveCopies(u2, A, 2);
+    const [a3] = await giveCopies(u3, A, 1);
+
+    const { createTradeRequest, listTradeRequests, getTradeRequestDetail, acceptTradeRequestChoice } =
+      await import("@/lib/trade-requests");
+    const created = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [B, C],
+      requestId: randomUUID(),
+    });
+    expect(created.kind).toBe("ok");
+    if (created.kind !== "ok") throw new Error("create failed");
+    const requestId = created.request.id;
+    expect(created.request.mode).toBe("choice");
+    expect(created.request.choices.map((choice) => choice.position)).toEqual([1, 2]);
+    expect(created.request.choices[0]?.card.name).toBe("Card B");
+    expect(created.request.isOwnRequest).toBe(true);
+
+    // The oldest copy of each candidate is locked; same-card free copies stay free.
+    expect(await locked(b1!)).toBe(true);
+    expect(await locked(b2!)).toBe(false);
+    expect(await locked(c1!)).toBe(true);
+    expect(await locked(a1!)).toBe(false);
+
+    const listForU2 = await listTradeRequests({ twitchUserId: u2.twitch, page: 1 });
+    const rowU2 = listForU2.requests.find((request) => request.id === requestId);
+    expect(rowU2).toMatchObject({
+      mode: "choice",
+      isOwnRequest: false,
+      canAccept: "yes",
+      wantedOwnedCount: 2,
+    });
+    const listForU3 = await listTradeRequests({ twitchUserId: u3.twitch, page: 1 });
+    expect(listForU3.requests.find((request) => request.id === requestId)).toMatchObject({
+      canAccept: "yes",
+      wantedOwnedCount: 1,
+    });
+
+    const detailU2 = await getTradeRequestDetail({ requestId, twitchUserId: u2.twitch });
+    expect(detailU2?.request.id).toBe(requestId);
+    expect(detailU2?.proposals).toEqual([]);
+    const detailU1 = await getTradeRequestDetail({ requestId, twitchUserId: u1.twitch });
+    expect(detailU1?.request.isOwnRequest).toBe(true);
+    expect(detailU1?.request.wantedOwnedCount).toBeUndefined();
+
+    // Self accept is rejected.
+    const self = await acceptTradeRequestChoice({
+      twitchUserId: u1.twitch,
+      requestId,
+      chosenPosition: 1,
+      requestIdempotency: randomUUID(),
+    });
+    expect(self).toEqual({ kind: "error", code: "TRADE_REQUEST_SELF_ACTION" });
+
+    const acceptKey = randomUUID();
+    const accepted = await acceptTradeRequestChoice({
+      twitchUserId: u2.twitch,
+      requestId,
+      chosenPosition: 1,
+      requestIdempotency: acceptKey,
+    });
+    expect(accepted.kind).toBe("ok");
+    if (accepted.kind !== "ok") throw new Error("accept failed");
+    expect(accepted.data.receivedCard.name).toBe("Card A");
+    expect(accepted.data.givenCard.name).toBe("Card B");
+    expect(await ownerOf(b1!)).toBe(u2.id);
+    expect(await ownerOf(a1!)).toBe(u1.id);
+    expect(await locked(b2!)).toBe(false);
+    expect(await locked(c1!)).toBe(false);
+    expect(await locked(a2!)).toBe(false);
+
+    // History row is visible to both sides via /trade/mine offers.
+    const { listMyTradeOffers } = await import("@/lib/trade");
+    const mineU1 = await listMyTradeOffers(u1.twitch, { status: "completed", page: 1 });
+    expect(mineU1.offers.some((offer) => offer.id === accepted.data.tradeRequestId || offer.offeredCard.name === "Card B")).toBe(true);
+    const mineU2 = await listMyTradeOffers(u2.twitch, { status: "completed", page: 1 });
+    expect(mineU2.offers.length).toBeGreaterThanOrEqual(1);
+
+    // Idempotent replay returns the same success; a different position conflicts.
+    const replay = await acceptTradeRequestChoice({
+      twitchUserId: u2.twitch,
+      requestId,
+      chosenPosition: 1,
+      requestIdempotency: acceptKey,
+    });
+    expect(replay.kind).toBe("ok");
+    if (replay.kind === "ok") expect(replay.data.idempotentReplay).toBe(true);
+    const conflict = await acceptTradeRequestChoice({
+      twitchUserId: u2.twitch,
+      requestId,
+      chosenPosition: 2,
+      requestIdempotency: acceptKey,
+    });
+    expect(conflict).toEqual({ kind: "error", code: "TRADE_REQUEST_ID_CONFLICT" });
+
+    // Another user can no longer accept a completed request.
+    const late = await acceptTradeRequestChoice({
+      twitchUserId: u3.twitch,
+      requestId,
+      chosenPosition: 2,
+      requestIdempotency: randomUUID(),
+    });
+    expect(late).toEqual({ kind: "error", code: "TRADE_REQUEST_NOT_OPEN" });
+    expect(await ownerOf(a3!)).toBe(u3.id);
+  });
+
+  it("choice: validation, same card, ownership, request id conflict", async () => {
+    const u1 = await newUser("choiceval-u1");
+    const u2 = await newUser("choiceval-u2");
+    await giveCopies(u1, B, 1);
+    await giveCopies(u1, C, 1);
+    await giveCopies(u2, A, 1);
+
+    const { createTradeRequest } = await import("@/lib/trade-requests");
+    const duplicate = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [B, B],
+      requestId: randomUUID(),
+    });
+    expect(duplicate).toEqual({ kind: "error", code: "INVALID_REQUEST" });
+    const notOwned = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [E],
+      requestId: randomUUID(),
+    });
+    expect(notOwned).toEqual({ kind: "error", code: "TRADE_CARD_NOT_OWNED" });
+    // Candidate includes the same card as wanted.
+    const same = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: B,
+      choiceCardIds: [B],
+      requestId: randomUUID(),
+    });
+    expect(same).toEqual({ kind: "error", code: "TRADE_SAME_CARD" });
+
+    const key = randomUUID();
+    const ok = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [B, C],
+      requestId: key,
+    });
+    expect(ok.kind).toBe("ok");
+    const replay = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [B, C],
+      requestId: key,
+    });
+    expect(replay.kind).toBe("ok");
+    const conflict = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [B],
+      requestId: key,
+    });
+    expect(conflict).toEqual({ kind: "error", code: "TRADE_REQUEST_ID_CONFLICT" });
+  });
+
+  it("open: proposal create → detail → accept → loser released + history row", async () => {
+    const u1 = await newUser("open-u1");
+    const u2 = await newUser("open-u2");
+    const u3 = await newUser("open-u3");
+    const [d1, d2] = await giveCopies(u1, D, 2);
+    const [a1] = await giveCopies(u2, A, 1);
+    const [a2] = await giveCopies(u3, A, 1);
+    await giveCopies(u2, E, 1);
+
+    const {
+      createTradeRequest,
+      createTradeRequestProposal,
+      getTradeRequestDetail,
+      acceptTradeRequestProposal,
+      withdrawTradeRequestProposal,
+    } = await import("@/lib/trade-requests");
+
+    const created = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [],
+      requestId: randomUUID(),
+    });
+    expect(created.kind).toBe("ok");
+    if (created.kind !== "ok") throw new Error("create failed");
+    const requestId = created.request.id;
+    expect(created.request.mode).toBe("open");
+    expect(created.request.choices).toEqual([]);
+
+    // U2 proposes A for D (D is owned by U1); U3 proposes A for D too.
+    const propKey = randomUUID();
+    const prop2 = await createTradeRequestProposal({
+      twitchUserId: u2.twitch,
+      requestId,
+      wantedCardId: D,
+      requestIdempotency: propKey,
+    });
+    expect(prop2.kind).toBe("ok");
+    if (prop2.kind !== "ok") throw new Error("proposal failed");
+    expect(await locked(a1!)).toBe(true);
+    expect(await locked(a2!)).toBe(false);
+    const propReplay = await createTradeRequestProposal({
+      twitchUserId: u2.twitch,
+      requestId,
+      wantedCardId: D,
+      requestIdempotency: propKey,
+    });
+    expect(propReplay).toEqual({ kind: "ok", proposalId: prop2.proposalId });
+    const propConflict = await createTradeRequestProposal({
+      twitchUserId: u2.twitch,
+      requestId,
+      wantedCardId: E,
+      requestIdempotency: propKey,
+    });
+    expect(propConflict).toEqual({ kind: "error", code: "TRADE_REQUEST_ID_CONFLICT" });
+    const second = await createTradeRequestProposal({
+      twitchUserId: u2.twitch,
+      requestId,
+      wantedCardId: E,
+      requestIdempotency: randomUUID(),
+    });
+    expect(second).toEqual({ kind: "error", code: "PROPOSAL_ALREADY_EXISTS" });
+
+    const prop3 = await createTradeRequestProposal({
+      twitchUserId: u3.twitch,
+      requestId,
+      wantedCardId: D,
+      requestIdempotency: randomUUID(),
+    });
+    expect(prop3.kind).toBe("ok");
+    if (prop3.kind !== "ok") throw new Error("proposal 3 failed");
+
+    // Requester sees both proposals with canAccept (owns 2 D copies); others see only their own.
+    const detailU1 = await getTradeRequestDetail({ requestId, twitchUserId: u1.twitch });
+    expect(detailU1?.proposals).toHaveLength(2);
+    for (const proposal of detailU1!.proposals) {
+      expect(proposal.canAccept).toBe("yes");
+      expect(proposal.wantedOwnedCount).toBe(2);
+    }
+    const detailU2 = await getTradeRequestDetail({ requestId, twitchUserId: u2.twitch });
+    expect(detailU2?.proposals.map((proposal) => proposal.id)).toEqual([prop2.proposalId]);
+    expect(detailU2?.proposals[0]?.canAccept).toBeUndefined();
+    // Anonymous / uninvolved viewers see no proposals.
+    const detailAnon = await getTradeRequestDetail({ requestId });
+    expect(detailAnon?.proposals).toEqual([]);
+
+    // Proposer cannot withdraw someone else's proposal; requester cannot either.
+    expect(await withdrawTradeRequestProposal({
+      twitchUserId: u1.twitch,
+      requestId,
+      proposalId: prop2.proposalId,
+    })).toEqual({ kind: "error", code: "PROPOSAL_NOT_FOUND" });
+
+    const acceptKey = randomUUID();
+    const accepted = await acceptTradeRequestProposal({
+      twitchUserId: u1.twitch,
+      requestId,
+      proposalId: prop2.proposalId,
+      requestIdempotency: acceptKey,
+    });
+    expect(accepted.kind).toBe("ok");
+    if (accepted.kind !== "ok") throw new Error("accept proposal failed");
+    expect(accepted.data.receivedCard.name).toBe("Card A");
+    expect(accepted.data.givenCard.name).toBe("Card D");
+    expect(await ownerOf(a1!)).toBe(u1.id);
+    expect(await ownerOf(d1!)).toBe(u2.id);
+    // Losing proposal A copy is released (a2 remains U3), D copy stays with U1.
+    expect(await locked(a2!)).toBe(false);
+    expect(await ownerOf(a2!)).toBe(u3.id);
+    expect(await ownerOf(d2!)).toBe(u1.id);
+
+    const proposalStatuses = await sql!`
+      SELECT id, status FROM trade_request_proposals
+      WHERE request_id = ${requestId}::uuid ORDER BY status`;
+    expect(proposalStatuses.map((row) => row.status).sort()).toEqual(["lost", "won"]);
+
+    // Accepted proposer user can be deleted: completion CHECK does not require accepted_by_user_id.
+    await sql!`DELETE FROM users WHERE id = ${u2.id}::uuid`;
+    const requestRow = await sql!`SELECT status, accepted_by_user_id FROM trade_requests WHERE id = ${requestId}::uuid`;
+    expect(requestRow[0].status).toBe("completed");
+    expect(requestRow[0].accepted_by_user_id).toBeNull();
+
+    const replay = await acceptTradeRequestProposal({
+      twitchUserId: u1.twitch,
+      requestId,
+      proposalId: prop2.proposalId,
+      requestIdempotency: acceptKey,
+    });
+    expect(replay.kind).toBe("ok");
+    if (replay.kind === "ok") expect(replay.data.idempotentReplay).toBe(true);
+  });
+
+  it("open: proposal rejected when wanted card is not visible to requester", async () => {
+    const u1 = await newUser("vis-u1");
+    const u2 = await newUser("vis-u2");
+    await giveCopies(u2, A, 1);
+    await giveCopies(u2, E, 1);
+    // Private streamer: no owned card by u1 and show_unowned_cards=false.
+    const privStreamer = randomUUID();
+    const privCard = randomUUID();
+    await sql!`
+      INSERT INTO streamers (id, twitch_user_id, twitch_username, twitch_display_name,
+        trade_enabled, cross_channel_trade_enabled, show_unowned_cards)
+      VALUES (${privStreamer}::uuid, ${`trq-vis-${privStreamer.slice(0, 8)}`}, ${`trq-vis-${privStreamer.slice(0, 8)}`}, 'Private', true, true, false)`;
+    await sql!`INSERT INTO cards (id, streamer_id, name, rarity, drop_rate, is_active)
+      VALUES (${privCard}::uuid, ${privStreamer}::uuid, 'Secret', 'common', 0.1, true)`;
+
+    const { createTradeRequest, createTradeRequestProposal } = await import("@/lib/trade-requests");
+    const created = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [],
+      requestId: randomUUID(),
+    });
+    if (created.kind !== "ok") throw new Error("create failed");
+    const rejected = await createTradeRequestProposal({
+      twitchUserId: u2.twitch,
+      requestId: created.request.id,
+      wantedCardId: privCard,
+      requestIdempotency: randomUUID(),
+    });
+    expect(rejected).toEqual({ kind: "error", code: "TRADE_WANTED_CARD_UNAVAILABLE" });
+  });
+
+  it("cancel and withdraw release candidate/proposal copies", async () => {
+    const u1 = await newUser("cancel-u1");
+    const u2 = await newUser("cancel-u2");
+    const [b1] = await giveCopies(u1, B, 1);
+    const [a1] = await giveCopies(u2, A, 1);
+    await giveCopies(u1, C, 1);
+
+    const {
+      createTradeRequest,
+      createTradeRequestProposal,
+      cancelTradeRequest,
+      withdrawTradeRequestProposal,
+    } = await import("@/lib/trade-requests");
+    const created = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [B, C],
+      requestId: randomUUID(),
+    });
+    if (created.kind !== "ok") throw new Error("create failed");
+    const requestId = created.request.id;
+    expect(await cancelTradeRequest({ twitchUserId: u2.twitch, requestId })).toEqual({
+      kind: "error",
+      code: "TRADE_REQUEST_NOT_FOUND",
+    });
+    expect(await cancelTradeRequest({ twitchUserId: u1.twitch, requestId })).toEqual({
+      kind: "ok",
+      id: requestId,
+    });
+    expect(await locked(b1!)).toBe(false);
+    expect(await cancelTradeRequest({ twitchUserId: u1.twitch, requestId })).toEqual({
+      kind: "error",
+      code: "TRADE_REQUEST_NOT_OPEN",
+    });
+
+    // Withdraw proposal releases its offered copy.
+    const open = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [],
+      requestId: randomUUID(),
+    });
+    if (open.kind !== "ok") throw new Error("open create failed");
+    const proposal = await createTradeRequestProposal({
+      twitchUserId: u2.twitch,
+      requestId: open.request.id,
+      wantedCardId: B,
+      requestIdempotency: randomUUID(),
+    });
+    if (proposal.kind !== "ok") throw new Error("proposal failed");
+    expect(await locked(a1!)).toBe(true);
+    const withdrawn = await withdrawTradeRequestProposal({
+      twitchUserId: u2.twitch,
+      requestId: open.request.id,
+      proposalId: proposal.proposalId,
+    });
+    expect(withdrawn).toEqual({ kind: "ok", proposalId: proposal.proposalId });
+    expect(await locked(a1!)).toBe(false);
+    const replay = await withdrawTradeRequestProposal({
+      twitchUserId: u2.twitch,
+      requestId: open.request.id,
+      proposalId: proposal.proposalId,
+    });
+    expect(replay).toEqual({ kind: "ok", proposalId: proposal.proposalId });
+  });
+
+  it("candidate and proposal copies are excluded from existing trade accept", async () => {
+    const u1 = await newUser("lock-u1");
+    const u2 = await newUser("lock-u2");
+    const [b1] = await giveCopies(u1, B, 1);
+    await giveCopies(u2, A, 2);
+    await giveCopies(u2, C, 1);
+
+    const { createTradeRequest } = await import("@/lib/trade-requests");
+    const created = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [B],
+      requestId: randomUUID(),
+    });
+    if (created.kind !== "ok") throw new Error("create failed");
+    expect(await locked(b1!)).toBe(true);
+
+    // u2 offers A wanting B; accepting would need u1's only B copy which is locked.
+    const offerRows = await sql!`
+      SELECT create_trade_offer(${u2.twitch}::text, ${A}::uuid, 1::smallint, ${B}::uuid, 1::smallint, ${randomUUID()}::uuid) AS result`;
+    const offer = offerRows[0].result as { success: boolean; offer?: { id: string } };
+    expect(offer.success).toBe(true);
+    expect(offer.offer?.id).toBeTruthy();
+    const acceptRows = await sql!`
+      SELECT accept_trade_offer(${u1.twitch}::text, ${offer.offer!.id}::uuid, ${randomUUID()}::uuid, 1::smallint, 1::smallint) AS result`;
+    const accepted = acceptRows[0].result as { success: boolean; error?: string };
+    expect(accepted).toEqual({ success: false, error: "CARD_NOT_OWNED" });
+  });
+
+  it("only one of two concurrent choice accepts succeeds", async () => {
+    const u1 = await newUser("race-u1");
+    const u2 = await newUser("race-u2");
+    const u3 = await newUser("race-u3");
+    await giveCopies(u1, B, 1);
+    await giveCopies(u1, C, 1);
+    const [a2] = await giveCopies(u2, A, 1);
+    const [a3] = await giveCopies(u3, A, 1);
+
+    const { createTradeRequest, acceptTradeRequestChoice } = await import("@/lib/trade-requests");
+    const created = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [B, C],
+      requestId: randomUUID(),
+    });
+    if (created.kind !== "ok") throw new Error("create failed");
+    const requestId = created.request.id;
+
+    const [r2, r3] = await Promise.all([
+      acceptTradeRequestChoice({
+        twitchUserId: u2.twitch,
+        requestId,
+        chosenPosition: 1,
+        requestIdempotency: randomUUID(),
+      }),
+      acceptTradeRequestChoice({
+        twitchUserId: u3.twitch,
+        requestId,
+        chosenPosition: 2,
+        requestIdempotency: randomUUID(),
+      }),
+    ]);
+    const successes = [r2, r3].filter((result) => result.kind === "ok");
+    expect(successes).toHaveLength(1);
+    expect([r2, r3].some((result) => result.kind === "error")).toBe(true);
+    // Only one of the two A copies moved to u1; loser keeps their copy.
+    const aOwners = await Promise.all([ownerOf(a2!), ownerOf(a3!)]);
+    expect(aOwners.filter((owner) => owner === u1.id)).toHaveLength(1);
+  });
+});

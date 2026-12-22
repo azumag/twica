@@ -1807,7 +1807,7 @@ function copyCountsFor(viewerUserId: SQL, withoutAuctions: boolean) {
   )`;
 }
 
-type TradeCopyCounts = { owned: number; free: number };
+export type TradeCopyCounts = { owned: number; free: number };
 
 /**
  * Parse the JSONB copy counts returned by copyCountsFor().
@@ -1818,7 +1818,7 @@ type TradeCopyCounts = { owned: number; free: number };
  * as "counts unavailable" (fail closed: canAccept and the owned-count badge
  * are omitted rather than showing a wrong number).
  */
-function parseCopyCounts(value: unknown): TradeCopyCounts | null {
+export function parseCopyCounts(value: unknown): TradeCopyCounts | null {
   let parsed = value;
   if (typeof parsed === "string") {
     try {
@@ -1855,7 +1855,7 @@ function parseCopyCounts(value: unknown): TradeCopyCounts | null {
  * single SQL count query also supplies the owned count displayed to the
  * acceptor (previously the state was computed inside the SQL subquery).
  */
-function acceptStateFromCounts(
+export function acceptStateFromCounts(
   counts: TradeCopyCounts,
   wantedQuantity: number,
 ): TradeCanAccept {

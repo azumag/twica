@@ -433,6 +433,72 @@
     "reviewedAt": "2026-10-17"
   },
   {
+    "path": "/api/trades/requests",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "トレード募集の作成（choice / open, 20261222120000）。create_trade_request DB関数がtrade_requestsと候補コピーの拘束を書き込むためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-22"
+  },
+  {
+    "path": "/api/trades/requests/[id]/accept",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "choice 募集への応諾。accept_trade_request_choice DB関数がuser_cards所有権とtrade_requests状態を書き換え、完了済みtrade_offers履歴行を作るためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-22"
+  },
+  {
+    "path": "/api/trades/requests/[id]/cancel",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "トレード募集のキャンセル（open→cancelled）。cancel_trade_request DB関数が募集と proposal の状態を書き換えるためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-22"
+  },
+  {
+    "path": "/api/trades/requests/[id]/proposals",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "提案募集への提案作成。create_trade_request_proposal DB関数がtrade_request_proposalsと提案コピーの拘束を書き込むためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-22"
+  },
+  {
+    "path": "/api/trades/requests/[id]/proposals/[proposalId]/withdraw",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "提案の取り下げ。withdraw_trade_request_proposal DB関数が提案状態を書き換え、拘束コピーを解放するためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-22"
+  },
+  {
+    "path": "/api/trades/requests/[id]/proposals/[proposalId]/accept",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "提案の採用。accept_trade_request_proposal DB関数がuser_cards所有権と募集・提案状態を書き換え、完了済みtrade_offers履歴行を作るためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-22"
+  },
+  {
     "path": "/api/tos/accept",
     "methods": [
       "POST"

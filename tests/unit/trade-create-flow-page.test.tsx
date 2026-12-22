@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 
 /**
  * #2080: unified listing flow /trade/new.
@@ -48,6 +48,11 @@ vi.mock("@/lib/trade-create-flow", async (importOriginal) => {
 vi.mock("@/components/TradeCreateForm", () => ({
   default: (props: Record<string, unknown>) => (
     <div data-testid="trade-create-form" data-props={JSON.stringify(props)} />
+  ),
+}));
+vi.mock("@/components/TradeRequestCreateForm", () => ({
+  default: (props: Record<string, unknown>) => (
+    <div data-testid="trade-request-create-form" data-props={JSON.stringify(props)} />
   ),
 }));
 
@@ -436,5 +441,126 @@ describe("/trade/new step summaries", () => {
       "/trade/new?kind=offer",
       `/trade/new?kind=offer&give=${GIVE}`,
     ]);
+  });
+});
+
+describe("/trade/new request kind (20261222120000)", () => {
+  function requestFormProps() {
+    return JSON.parse(
+      screen.getByTestId("trade-request-create-form").getAttribute("data-props")!,
+    ) as Record<string, unknown>;
+  }
+
+  it("adds the request choice on step 1 and asks how to request for kind=request", async () => {
+    render(await TradeNewPage({ searchParams: query({}) }));
+    expect(screen.getByRole("link", { name: /createKindRequest/ })).toHaveAttribute(
+      "href",
+      "/trade/new?kind=request",
+    );
+    cleanup();
+    render(await TradeNewPage({ searchParams: query({ kind: "request" }) }));
+    expect(screen.getByRole("link", { name: /createRequestModeChoice/ })).toHaveAttribute(
+      "href",
+      "/trade/new?kind=request&mode=choice",
+    );
+    expect(screen.getByRole("link", { name: /createRequestModeOpen/ })).toHaveAttribute(
+      "href",
+      "/trade/new?kind=request&mode=open",
+    );
+    expect(mocks.loadTradeCreateFormData).not.toHaveBeenCalled();
+  });
+
+  it("open mode chooses the wanted collection and passes the wanted catalogue", async () => {
+    const first = render(
+      await TradeNewPage({ searchParams: query({ kind: "request", mode: "open" }) }),
+    );
+    expect(screen.getByText("createRequestWantedCollectionTitle")).toBeInTheDocument();
+    expect(mocks.listCrossTradePartnerStreamers).not.toHaveBeenCalled();
+    first.unmount();
+
+    render(
+      await TradeNewPage({ searchParams: query({ kind: "request", mode: "open", want: WANT }) }),
+    );
+    expect(mocks.loadTradeCreateFormData).toHaveBeenCalledWith({
+      viewerId: "viewer-1",
+      giveStreamerId: WANT,
+      wantStreamerId: WANT,
+    });
+    expect(requestFormProps()).toMatchObject({
+      mode: "open",
+      wantedStreamerName: "Want Channel",
+      ownedCopies: [],
+    });
+  });
+
+  it("choice mode requires a candidate collection and a cross-allowed wanted collection", async () => {
+    mocks.listCrossTradePartnerStreamers.mockResolvedValue([
+      {
+        id: WANT,
+        twitchUsername: "want",
+        twitchDisplayName: "Want Channel",
+        twitchProfileImageUrl: null,
+      },
+    ]);
+    const first = render(
+      await TradeNewPage({ searchParams: query({ kind: "request", mode: "choice" }) }),
+    );
+    expect(screen.getByText("createFlowStepGiveCandidates")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Give Channel/ })).toHaveAttribute(
+      "href",
+      `/trade/new?kind=request&give=${GIVE}&mode=choice`,
+    );
+    first.unmount();
+
+    render(
+      await TradeNewPage({
+        searchParams: query({
+          kind: "request",
+          mode: "choice",
+          give: GIVE,
+          want: WANT,
+        }),
+      }),
+    );
+    expect(mocks.listCrossTradePartnerStreamers).toHaveBeenCalledWith("viewer-1", GIVE);
+    expect(requestFormProps()).toMatchObject({
+      mode: "choice",
+      candidateStreamerName: "Give Channel",
+      wantedStreamerName: "Want Channel",
+      ownedCopies: formData().ownedCopies,
+    });
+  });
+
+  it("rejects an unselectable wanted collection in the URL and keeps the step visible", async () => {
+    mocks.loadTradeCreateFormData.mockClear();
+    render(
+      await TradeNewPage({
+        searchParams: query({
+          kind: "request",
+          mode: "choice",
+          give: GIVE,
+          want: OTHER,
+        }),
+      }),
+    );
+    expect(screen.getByText("createRequestWantedCollectionTitle")).toBeInTheDocument();
+    expect(screen.queryByTestId("trade-request-create-form")).toBeNull();
+    expect(mocks.loadTradeCreateFormData).not.toHaveBeenCalled();
+  });
+
+  it("fills allowedWantedCardIds from the candidate streamer's restriction map", async () => {
+    mocks.listCrossTradePartnerStreamers.mockResolvedValue([]);
+    mocks.loadTradeCreateFormData.mockResolvedValue({
+      ...formData(),
+      allowedWantedByOfferedCardId: { "card-1": ["card-2"] },
+    });
+    render(
+      await TradeNewPage({
+        searchParams: query({ kind: "request", mode: "choice", give: GIVE, want: GIVE }),
+      }),
+    );
+    expect(requestFormProps()).toMatchObject({
+      allowedWantedCardIds: ["card-2"],
+    });
   });
 });

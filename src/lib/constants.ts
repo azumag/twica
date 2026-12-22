@@ -335,6 +335,19 @@ export const ERROR_MESSAGES = {
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: 'The streamer does not allow bidding this card on the listed card',
   TRADE_NOT_ENOUGH_CARDS: 'You do not have enough free copies of this card',
   TRADE_AUCTION_QUANTITY_MISMATCH: 'This auction changed since it was displayed. Please reload and try again',
+  // Trade requests (20261222120000: choice 募集 / open 提案募集)
+  TRADE_REQUEST_NOT_FOUND: 'Trade request not found',
+  TRADE_REQUEST_NOT_OPEN: 'This trade request is no longer open',
+  TRADE_REQUEST_UNAVAILABLE: 'This trade request is not currently available',
+  TRADE_REQUEST_LIMIT: 'You have reached the maximum number of open trade requests',
+  TRADE_REQUEST_ID_CONFLICT: 'This operation conflicts with a previous one. Reload and try again',
+  TRADE_REQUEST_SELF_ACTION: 'You cannot accept or propose on your own trade request',
+  TRADE_REQUEST_BUSY: 'Trade request processing is busy. Please try again',
+  PROPOSAL_NOT_FOUND: 'Proposal not found',
+  PROPOSAL_NOT_ACTIVE: 'This proposal is no longer active',
+  PROPOSAL_ALREADY_EXISTS: 'You already have an active proposal on this request',
+  PROPOSAL_INVALID: 'This proposal can no longer be completed',
+  PROPOSAL_LIMIT: 'You have reached the maximum number of proposals',
   UNEXPECTED_ERROR: 'Unexpected error',
 
   // File upload errors
