@@ -1,4 +1,4 @@
-# トレード募集（複数候補・提案募集）設計 v3
+# トレード募集（複数候補・提案募集）設計 v4
 
 ## 1. 背景と目的
 
@@ -16,7 +16,7 @@
 
 - 募集は「欲しいカードAを1枚」とする。募集の枚数は常に1で、数量列は持たない。
 - 募集には次の2モードがある。
-  - **候補選択型（choice）**: 募集主が渡せる候補カードを1〜5枚指定する。各候補は1枚ずつ。応じる側は候補から1枚を選んで成立させる。
+  - **候補選択型（choice）**: 募集主が渡せる候補カードを1〜5種類指定する。候補ごとに渡す枚数（1〜200枚、既存の出品枚数上限と同じ）を指定できる。応じる側は候補から1種類を選び、その候補の枚数を受け取って A を1枚渡す。
   - **提案募集型（open）**: 募集主は欲しいカードAだけを指定する。Aを持っている他ユーザーが「Aを出す代わりにBが欲しい」という提案を出し、募集主が1件を選んで成立させる。
 - choice の候補カードは、既存の出品と同じく **すべて同じ配信者（コレクション）のカード** に限る。これによりクロス判定と交換対象制限（allowlist）を候補ごとに複雑化しない。
 - 提案は **既存 `trade_offers` を再利用せず、専用テーブル `trade_request_proposals`** に持つ。これにより公開ボード・通常出品上限・オークション・既存応諾 RPC・旧アプリ互換への影響を構造的に避ける。
@@ -92,6 +92,7 @@
 | `card_id` | uuid | NULL。`cards(id) ON DELETE SET NULL` |
 | `streamer_id` | uuid | NOT NULL。`streamers(id) ON DELETE CASCADE` |
 | `card_snapshot` | jsonb | NOT NULL |
+| `quantity` | smallint | NOT NULL DEFAULT 1, CHECK 1..200（その候補を選んだときに渡す枚数） |
 
 制約:
 
@@ -99,12 +100,29 @@
 - UNIQUE `(request_id, user_card_id)`
 - UNIQUE `(request_id, card_id)`（同じカード種別を候補に重複させない。NULL は複数可だが RPC が重複を拒否）
 - CHECK `position BETWEEN 1 AND 5`
+- CHECK `quantity BETWEEN 1 AND 200`
 
 インデックス:
 
 - `(user_card_id)`（`trade_copy_locked` の逆引き。最重要）
 - `(card_id)`
 - `(streamer_id)`
+
+### 3.2.1 `trade_request_choice_extra_copies`
+
+choice 候補の代表コピー（`trade_request_choices.user_card_id`）以外のコピー。
+
+| 列 | 型 | 制約・意味 |
+| --- | --- | --- |
+| `request_id` | uuid | NOT NULL |
+| `position` | smallint | NOT NULL, 1..5 |
+| `user_card_id` | uuid | NOT NULL（FK なし） |
+
+- PRIMARY KEY `(request_id, position, user_card_id)`
+- FOREIGN KEY `(request_id, position)` REFERENCES `trade_request_choices(request_id, position) ON DELETE CASCADE`
+- インデックス `(user_card_id)`（拘束判定の逆引き）
+
+候補カードの全コピー（代表 + 追加）が、募集が `open` の間コピー拘束される。
 
 ### 3.3 `trade_request_proposals`
 
@@ -159,6 +177,7 @@ trade_copy_request_locked(p_user_card_id uuid) RETURNS boolean
 ```
 
 - `trade_request_choices` で `open` な募集に紐づくコピー
+- `trade_request_choice_extra_copies` で `open` な募集に紐づく追加コピー
 - `trade_request_proposals` で `status = 'active'` かつ親募集が `open` な提案の `offered_user_card_id`
 
 のいずれかなら TRUE。
@@ -216,12 +235,12 @@ trade_copy_request_locked(p_user_card_id uuid) RETURNS boolean
 
 ### 5.1 `create_trade_request`
 
-引数: `p_twitch_user_id text, p_wanted_card_id uuid, p_choice_card_ids uuid[], p_request_id uuid`
+引数: `p_twitch_user_id text, p_wanted_card_id uuid, p_choice_card_ids uuid[], p_choice_quantities smallint[], p_request_id uuid`
 
 1. 引数・ユーザー解決。
 2. 募集主の `users` 行を `FOR NO KEY UPDATE` でロックし、募集主単位の作成を直列化する（open はコピーロックがないため必須。choice も同じ順序に揃える）。
 3. 冪等リプレイ: `(requester_user_id, request_id)` が既にあれば、要求した `wanted_card_id` / mode / 候補集合が一致するときだけ成功を返す。不一致は `REQUEST_ID_CONFLICT`。カード定義削除で既存行の card id が NULL の場合は、その比較だけを省略して冪等成功とする。
-4. 候補配列を正規化（NULL は空配列）。候補が1〜5枚を超える・重複する場合は `INVALID_REQUEST`。
+4. 候補配列と枚数配列を正規化（NULL は空配列）。候補が1〜5種類を超える、配列長が一致しない、カードが重複する、または枚数が1〜200の整数でない場合は `INVALID_REQUEST`。
 5. 候補がある場合:
    - 候補の所有確認: 各候補カードについて募集主が1枚以上所持していなければ `CARD_NOT_OWNED`。
    - 候補カードの存在・active を確認（不存在は所有確認で弾かれる）。無効は `OFFERED_CARD_INACTIVE`。
@@ -237,11 +256,11 @@ trade_copy_request_locked(p_user_card_id uuid) RETURNS boolean
    - 候補カード集合について `user_id = 募集主 AND card_id = ANY(...) AND NOT trade_copy_locked(id)` を `ORDER BY id FOR UPDATE` で全ロック。
    - **ロック直後に同じ `request_id` の募集が先行 commit していないか再確認する**（並行再送対策。内容一致ならリプレイ成功、不一致なら `REQUEST_ID_CONFLICT`）。この再確認は上限・枚数判定より前に置く。
    - 上限: `open` な募集が10件以上なら `REQUEST_LIMIT`。
-   - ロック後の新しい文で、カードごとに `obtained_at ASC, id ASC` の最古の空きコピーを1枚選ぶ。
-   - 選定コピーを再ロックし、所有と非拘束を数え直す。足りなければ `NOT_ENOUGH_CARDS`。
+   - 候補ごとに空きコピーが必要枚数（quantity）以上あることを書き込み前に確認する。足りなければ `NOT_ENOUGH_CARDS`。
+   - 入力順に、各候補カードの `obtained_at ASC, id ASC` の最古の空きコピーを quantity 枚選び、代表1枚を `trade_request_choices`、残りを `trade_request_choice_extra_copies` に登録する。選定と INSERT の間の状態変化はない（全空きコピーをロック済み）。INSERT 件数が合わなければ例外でロールバックする。
 9. 候補がない場合（open）: 上限確認（`open` な募集が10件以上なら `REQUEST_LIMIT`）→ INSERT。
 10. INSERT:
-   - choice: `trade_requests` + `trade_request_choices`
+   - choice: `trade_requests` + `trade_request_choices` + `trade_request_choice_extra_copies`
    - open: `trade_requests` のみ
    - 一意制約違反（並行する同一 `request_id`）は `ON CONFLICT DO NOTHING` / 23505 捕捉で既存行を読み直し、内容一致ならリプレイ成功、不一致なら `REQUEST_ID_CONFLICT`。
 11. 成功 JSONB（request 行 + choices 配列 + `idempotentReplay`）を返す。
@@ -265,16 +284,16 @@ trade_copy_request_locked(p_user_card_id uuid) RETURNS boolean
 4. ゲート再確認: A が存在・active・wantable、A配信者・候補配信者の `trade_enabled`、クロス時は両 `cross_channel_trade_enabled`、候補配信者の allowlist に A。A の定義が削除済み（`wanted_card_id IS NULL`）なら募集を `cancelled` にして `REQUEST_INVALID` を返す。A が無効化・非公開・非 wantable の場合はキャンセルせず `REQUEST_INVALID`。
 5. 選ばれた位置の候補が存在し、カード定義が active であること。候補のカード定義が削除済みなら `REQUEST_INVALID`。
    さらに §4.3 の公開条件を再確認する: 全候補が存在・active で応諾者から可視、A が active・wantable、ゲート・allowlist を満たす。満たさなければ `REQUEST_INVALID`（募集はキャンセルしない）。
-6. ロック: **選ばれた候補コピー1枚**と、応諾者の A の空きコピー候補を、1つの文で `id` 昇順に `FOR UPDATE`（未選択の候補は募集行ロックで直列化されるためロックしない）。
-7. 選ばれた候補コピーが募集主所有で、この募集以外の拘束に使われていないことを確認（`trade_copy_locked_excluding(..., p_request_id, NULL)`）。不整合なら `REQUEST_INVALID`（募集はキャンセルしない。他の候補・再作成は妨げない）。
+6. ロック: **選ばれた候補の全コピー（代表 + 追加の quantity 枚）**と、応諾者の A の空きコピー候補を、1つの文で `id` 昇順に `FOR UPDATE`（未選択の候補は募集行ロックで直列化されるためロックしない）。
+7. 選ばれた候補の全コピーが数量分そろって募集主所有で、この募集以外の拘束に使われていないことを確認（`trade_copy_locked_excluding(..., p_request_id, NULL)`）。不整合なら `REQUEST_INVALID`（募集はキャンセルしない。他の候補・再作成は妨げない）。
 8. 応諾者の A コピーを既存と同じ3段構成で選定・再ロック・枚数再確認（1枚）。足りなければ `CARD_NOT_OWNED`。
 9. 所有権移転:
-   - 選ばれた候補コピー: 募集主 → 応諾者
+   - 選ばれた候補の全コピー（quantity 枚）: 募集主 → 応諾者
    - A コピー: 応諾者 → 募集主
-   - 更新件数が1件でなければ例外でロールバック。
+   - 更新件数がそれぞれ quantity 件・1件でなければ例外でロールバック。
 10. 募集を `completed` に更新（`accepted_by_user_id`, `accepted_choice_position`, `accepted_request_id`, `accepted_user_card_id` = 応諾者が渡した A コピー, `completed_at = now()`）。他の候補コピーは status 変更で自動的に解放される。
-11. 履歴行を `trade_offers` に INSERT する（§5.6）。募集主視点: offered = 選ばれた候補、wanted = A。
-12. 成功 JSONB（候補スナップショット、Aスナップショット、コピー id、`idempotentReplay`）を返す。
+11. 履歴行を `trade_offers` に INSERT する（§5.6）。募集主視点: offered = 選ばれた候補（`offered_quantity = quantity`、代表以外のコピーは `trade_offer_extra_copies`）、wanted = A（1枚）。
+12. 成功 JSONB（応諾者視点: 受け取る候補スナップショット、渡す A スナップショット、コピー id、`receivedQuantity = quantity`、`givenQuantity = 1`、`idempotentReplay`）を返す。冪等リプレイでは履歴行（`offered_quantity` を含む）から同じ値を返す。
 
 ### 5.4 `create_trade_request_proposal`
 
@@ -330,10 +349,10 @@ trade_copy_request_locked(p_user_card_id uuid) RETURNS boolean
 choice / open の成立時に、双方の `/trade/mine` 履歴に出るよう `trade_offers` に **`status = 'completed'` の行を1行** INSERT する。
 
 - `offerer_user_id` = 募集主
-- `offered_user_card_id` = 募集主が渡したコピー（choice: 選ばれた候補、open: B）
+- `offered_user_card_id` = 募集主が渡した代表コピー（choice: 選ばれた候補の代表、open: B）
 - `offered_card_id` / `offered_streamer_id` / `offered_card_snapshot` = そのカード
 - `wanted_card_id` / `wanted_streamer_id` / `wanted_card_snapshot` = A
-- `wanted_quantity = 1`, `offered_quantity = 1`
+- `wanted_quantity = 1`、`offered_quantity` = choice は選ばれた候補の数量（1〜200）、open は1。choice で2枚以上なら残りのコピーを `trade_offer_extra_copies` に登録する
 - `status = 'completed'`, `accepted_by_user_id` = 応諾者/提案者
 - `accepted_user_card_id` = 応諾者/提案者が渡した A コピー
 - `accepted_request_id` = 成立操作の `p_request_id`
@@ -353,7 +372,7 @@ allowlist の判定は既存の通常出品と同じく「出品するカード�
 
 - `TradeRequestDto`
   - `id`, `requester`, `wantedCard`（A）, `mode`
-  - `choices: TradeRequestChoiceDto[]`（choice のみ、`position` 付き）
+  - `choices: TradeRequestChoiceDto[]`（choice のみ、`position` と `quantity` 付き）
   - `offeredStreamer` / `wantedStreamer`
   - `status`, `createdAt`, `updatedAt`, `completedAt`
   - `isOwnRequest`
@@ -387,7 +406,7 @@ allowlist の判定は既存の通常出品と同じく「出品するカード�
 | --- | --- |
 | `GET /api/trades/requests` | 募集一覧（`streamerId`, `page`）。ログイン必須（ハブ用）・`tradeRead` |
 | `GET /api/trades/requests/mine` | 自分の募集・自分の提案一覧。ログイン必須 |
-| `POST /api/trades/requests` | 募集作成（認証・CSRF・`tradeWrite`） |
+| `POST /api/trades/requests` | 募集作成（認証・CSRF・`tradeWrite`。body: `{ wantedCardId, choices?: Array<{ cardId, quantity }>, requestId }`） |
 | `GET /api/trades/requests/[id]` | 募集詳細（提案一覧を含む。閲覧者依存） |
 | `POST /api/trades/requests/[id]/cancel` | 募集キャンセル（募集主のみ） |
 | `POST /api/trades/requests/[id]/accept` | 候補選択型の応諾（`chosenPosition`, `requestId`） |
@@ -410,7 +429,7 @@ allowlist の判定は既存の通常出品と同じく「出品するカード�
   - 「募集一覧」: 閲覧者の所持コレクションを求める `open` な募集。
   - 「自分の募集・提案」: 自分の募集（status 問わず、ゲートで絞らない）と自分の active 提案。キャンセル・取り下げボタン。
   - 上部に「募集する」ボタン（`/trade/new?kind=request`）。
-- 募集行に、求めるカード（A）、候補カード一覧または「提案受付中」、募集主、作成日時、操作ボタンを表示。choice の行では既存の所持数表示と同じく A の所持数を表示する。
+- 募集行に、求めるカード（A）、候補カード一覧（quantity 付き）または「提案受付中」、募集主、作成日時、操作ボタンを表示。choice の行では既存の所持数表示と同じく A の所持数を表示する。
 
 ### 7.2 募集作成
 
@@ -420,7 +439,7 @@ allowlist の判定は既存の通常出品と同じく「出品するカード�
 2. 募集の渡し方: 「候補カードを指定する」場合は候補コレクションを選択。「相手に提案してもらう」場合はスキップ（open）。
 3. 欲しいカードのコレクションを選択。
 4. カード選択:
-   - choice: 渡す候補（1〜5枚、各1枚）と欲しいカード（1枚）を選択。
+   - choice: 渡す候補（1〜5種類、各1〜200枚）と欲しいカード（1枚）を選択。候補は選択後に枚数を指定でき、初期値は1枚。
    - open: 欲しいカード（1枚）だけを選択。
 - 既存の `TradeCreateForm` のカード選択 UI・可視性フィルターを再利用し、`kind=request` 用のフォーム分岐を追加する。
 - 作成成功後は `/trade?tab=requests&listed=request` で通知する。
@@ -524,3 +543,15 @@ v1 レビューの必須指摘は次のように解消した。
 - 提案 INSERT の 23505 は制約名で「冪等キー衝突（リプレイ）」と「1人1提案の衝突（`PROPOSAL_ALREADY_EXISTS`）」を区別する。
 - 所有権移転では `obtained_at = now()` も更新する。
 - ロック対象は ID 配列を集めてから `id = ANY(...)` を `ORDER BY id FOR UPDATE` でロックする2文構成にする（`user_cards` の全表走査を避ける）。
+
+## 13. v4: 候補の複数枚対応（2026-12-22 追加要件）
+
+ユーザー追加要件: 「候補は各1枚ではなく、複数枚可能にしてほしい（上限200くらい）」。
+オークションは対象外のまま。
+
+- choice の候補を「カード種別 × 枚数」に拡張する。候補数は1〜5種類、各候補の枚数は1〜200枚（既存の `TRADE_MAX_OFFERED_QUANTITY = 200` と同じ上限）。
+- `trade_request_choices.quantity` と `trade_request_choice_extra_copies` を追加し、候補の全コピーを `open` な募集の間拘束する。
+- `create_trade_request` は候補ごとの枚数配列を受け取り、各候補の最古の空きコピーを quantity 枚選定して代表 + 追加コピーとして登録する。冪等比較は card id と quantity の組で行う。
+- `accept_trade_request_choice` は選ばれた候補の全コピー（quantity 枚）と応諾者の A 1枚を交換する。履歴 `trade_offers` は `offered_quantity = quantity`、残りコピーを `trade_offer_extra_copies` に登録する。応諾者視点の応答に `receivedQuantity` / `givenQuantity` を追加する。
+- UI: 作成フォームで候補ごとに枚数（初期1、最大は空きコピー数と200の小さい方）を指定できる。一覧・詳細・応諾確認モーダルは候補の数量バッジ（×N）と受け取り枚数を表示する。
+- API: `POST /api/trades/requests` の body を `choices: [{ cardId, quantity }]` に変更（未リリースのため旧 `choiceCardIds` は持たない）。

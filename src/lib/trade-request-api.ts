@@ -2,7 +2,14 @@ import { type NextResponse } from "next/server";
 
 import type { TradeApiErrorCode } from "@/lib/trade-api";
 import { tradeErrorResponse } from "@/lib/trade-api";
-import type { TradeRequestServiceErrorCode } from "@/lib/trade-requests";
+import {
+  TRADE_REQUEST_MAX_CHOICES,
+  TRADE_REQUEST_MAX_CHOICE_QUANTITY,
+} from "@/lib/trade-request-limits";
+import type {
+  TradeRequestChoiceInput,
+  TradeRequestServiceErrorCode,
+} from "@/lib/trade-requests";
 import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
 /**
@@ -55,20 +62,32 @@ export function parseTradeRequestUuid(value: unknown): string | null {
 }
 
 /**
- * `choiceCardIds` of a request create: optional array of up to 5 distinct
- * canonical UUIDs (ordered = candidate position order). null when invalid.
+ * `choices` of a request create: optional array of up to 5 candidates, each
+ * `{ cardId, quantity }` with a distinct canonical UUID card and quantity
+ * 1..200. Order = candidate position order. null when invalid.
  */
-export function parseTradeRequestChoiceCardIds(value: unknown): string[] | null {
+export function parseTradeRequestChoices(value: unknown): TradeRequestChoiceInput[] | null {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 5) return null;
-  const ids: string[] = [];
+  if (!Array.isArray(value) || value.length > TRADE_REQUEST_MAX_CHOICES) return null;
+  const choices: TradeRequestChoiceInput[] = [];
   for (const item of value) {
-    const id = parseTradeRequestUuid(item);
-    if (!id) return null;
-    if (ids.includes(id)) return null;
-    ids.push(id);
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const record = item as Record<string, unknown>;
+    const cardId = parseTradeRequestUuid(record.cardId);
+    const quantity = record.quantity === undefined ? 1 : record.quantity;
+    if (
+      !cardId
+      || typeof quantity !== "number"
+      || !Number.isInteger(quantity)
+      || quantity < 1
+      || quantity > TRADE_REQUEST_MAX_CHOICE_QUANTITY
+      || choices.some((choice) => choice.cardId === cardId)
+    ) {
+      return null;
+    }
+    choices.push({ cardId, quantity });
   }
-  return ids;
+  return choices;
 }
 
 /** `chosenPosition` of a choice accept: integer 1..5, else null. */

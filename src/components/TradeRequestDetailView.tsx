@@ -197,6 +197,7 @@ export default function TradeRequestDetailView({
   const syntheticOffer = (
     receive: TradeCardSnapshot,
     receiveCardId: string | null,
+    receiveQuantity: number,
     give: TradeCardSnapshot,
     giveCardId: string | null,
     giveOwnedCount: number | undefined,
@@ -206,7 +207,7 @@ export default function TradeRequestDetailView({
     offeredStreamerId: request.offeredStreamerId ?? request.wantedStreamerId,
     wantedCardId: giveCardId,
     wantedStreamerId: request.wantedStreamerId,
-    offeredQuantity: 1,
+    offeredQuantity: receiveQuantity,
     wantedQuantity: 1,
     offeredCard: receive,
     wantedCard: give,
@@ -237,6 +238,7 @@ export default function TradeRequestDetailView({
           offer={syntheticOffer(
             selectedChoice.card,
             selectedChoice.cardId,
+            selectedChoice.quantity,
             request.wantedCard,
             request.wantedCardId,
             request.wantedOwnedCount,
@@ -263,6 +265,7 @@ export default function TradeRequestDetailView({
           offer={syntheticOffer(
             proposal.offeredCard,
             proposal.offeredCardId,
+            1,
             proposal.wantedCard,
             proposal.wantedCardId,
             proposal.wantedOwnedCount,
@@ -371,7 +374,7 @@ export default function TradeRequestDetailView({
                       ✓
                     </span>
                     <span className="min-w-0 flex-1">
-                      <TradeCardSummary card={choice.card} />
+                      <TradeCardSummary card={choice.card} quantity={choice.quantity} />
                     </span>
                   </button>
                 </li>

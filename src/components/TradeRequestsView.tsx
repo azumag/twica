@@ -113,7 +113,7 @@ export default function TradeRequestsView({
               <ul className="flex flex-col gap-2">
                 {request.choices.map((choice) => (
                   <li key={choice.position}>
-                    <TradeCardSummary card={choice.card} />
+                    <TradeCardSummary card={choice.card} quantity={choice.quantity} />
                   </li>
                 ))}
               </ul>

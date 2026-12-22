@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { getSession } from "@/lib/session";
 import {
-  parseTradeRequestChoiceCardIds,
+  parseTradeRequestChoices,
   parseTradeRequestUuid,
   tradeRequestErrorResponse,
 } from "@/lib/trade-request-api";
@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/trades/requests
- * { wantedCardId, choiceCardIds?: uuid[], requestId }
+ * { wantedCardId, choices?: Array<{ cardId, quantity }>, requestId }
  */
 export async function POST(request: NextRequest) {
   const auth = await authorizeTradeWrite(request);
@@ -63,14 +63,14 @@ export async function POST(request: NextRequest) {
     const { body } = parsed;
     const wantedCardId = parseTradeRequestUuid(body.wantedCardId);
     const requestId = parseTradeRequestUuid(body.requestId);
-    const choiceCardIds = parseTradeRequestChoiceCardIds(body.choiceCardIds);
-    if (!wantedCardId || !requestId || choiceCardIds === null) {
+    const choices = parseTradeRequestChoices(body.choices);
+    if (!wantedCardId || !requestId || choices === null) {
       return tradeErrorResponse("INVALID_REQUEST", 400);
     }
     const result = await createTradeRequest({
       twitchUserId: auth.session.twitchUserId,
       wantedCardId,
-      choiceCardIds,
+      choices,
       requestId,
     });
     if (result.kind === "error") return tradeRequestErrorResponse(result.code);

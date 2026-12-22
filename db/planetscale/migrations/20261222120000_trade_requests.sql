@@ -91,6 +91,8 @@ CREATE TABLE public.trade_request_choices (
   card_id uuid REFERENCES cards(id) ON DELETE SET NULL,
   streamer_id uuid NOT NULL REFERENCES streamers(id) ON DELETE CASCADE,
   card_snapshot jsonb NOT NULL,
+  -- この候補を選んだときに渡す枚数（1〜200。既存の出品枚数上限と同じ）
+  quantity smallint NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 200),
   PRIMARY KEY (request_id, position),
   CONSTRAINT trade_request_choices_card_unique UNIQUE (request_id, card_id),
   CONSTRAINT trade_request_choices_user_card_unique UNIQUE (request_id, user_card_id)
@@ -99,6 +101,21 @@ CREATE TABLE public.trade_request_choices (
 CREATE INDEX idx_trade_request_choices_user_card_id ON public.trade_request_choices (user_card_id);
 CREATE INDEX idx_trade_request_choices_card_id ON public.trade_request_choices (card_id);
 CREATE INDEX idx_trade_request_choices_streamer_id ON public.trade_request_choices (streamer_id);
+
+-- choice 候補の代表コピー（trade_request_choices.user_card_id）以外のコピー。
+-- 書き込みは create_trade_request だけが行い、応諾時は選ばれた候補の全コピーを移転する。
+CREATE TABLE public.trade_request_choice_extra_copies (
+  request_id uuid NOT NULL,
+  position smallint NOT NULL,
+  user_card_id uuid NOT NULL,
+  PRIMARY KEY (request_id, position, user_card_id),
+  CONSTRAINT trade_request_choice_extra_copies_choice_fk
+    FOREIGN KEY (request_id, position)
+    REFERENCES public.trade_request_choices (request_id, position) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_trade_request_choice_extra_copies_user_card_id
+  ON public.trade_request_choice_extra_copies (user_card_id);
 
 CREATE TABLE public.trade_request_proposals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -167,6 +184,15 @@ LANGUAGE sql VOLATILE AS $$
     )
     OR EXISTS (
       SELECT 1
+      FROM public.trade_request_choice_extra_copies ce
+      JOIN public.trade_request_choices c
+        ON c.request_id = ce.request_id AND c.position = ce.position
+      JOIN public.trade_requests r ON r.id = c.request_id
+      WHERE ce.user_card_id = p_user_card_id
+        AND r.status = 'open'
+    )
+    OR EXISTS (
+      SELECT 1
       FROM public.trade_request_proposals p
       JOIN public.trade_requests r ON r.id = p.request_id
       WHERE p.offered_user_card_id = p_user_card_id
@@ -229,6 +255,16 @@ LANGUAGE sql VOLATILE AS $$
       FROM public.trade_request_choices c
       JOIN public.trade_requests r ON r.id = c.request_id
       WHERE c.user_card_id = p_user_card_id
+        AND r.status = 'open'
+        AND r.id IS DISTINCT FROM p_request_id
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM public.trade_request_choice_extra_copies ce
+      JOIN public.trade_request_choices c
+        ON c.request_id = ce.request_id AND c.position = ce.position
+      JOIN public.trade_requests r ON r.id = c.request_id
+      WHERE ce.user_card_id = p_user_card_id
         AND r.status = 'open'
         AND r.id IS DISTINCT FROM p_request_id
     )
@@ -337,7 +373,8 @@ CREATE FUNCTION public.trade_request_create_matches(
   p_trade_request_id uuid,
   p_wanted_card_id uuid,
   p_mode text,
-  p_choice_ids uuid[]
+  p_choice_ids uuid[],
+  p_choice_quantities smallint[]
 ) RETURNS boolean
 LANGUAGE sql STABLE AS $$
   SELECT
@@ -346,21 +383,21 @@ LANGUAGE sql STABLE AS $$
     AND (
       p_mode = 'open'
       OR (
-        (SELECT count(*) FROM public.trade_request_choices c WHERE c.request_id = r.id)
+        coalesce(cardinality(p_choice_ids), 0)
+          = coalesce(cardinality(p_choice_quantities), 0)
+        AND (SELECT count(*) FROM public.trade_request_choices c WHERE c.request_id = r.id)
           = coalesce(cardinality(p_choice_ids), 0)
-        AND (
-          EXISTS (
-            SELECT 1 FROM public.trade_request_choices c
-            WHERE c.request_id = r.id AND c.card_id IS NULL
-          )
-          OR (
-            SELECT array_agg(c.card_id ORDER BY c.card_id)
-            FROM public.trade_request_choices c
-            WHERE c.request_id = r.id
-          ) = (
-            SELECT array_agg(x.card_id ORDER BY x.card_id)
-            FROM unnest(coalesce(p_choice_ids, ARRAY[]::uuid[])) AS x(card_id)
-          )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM unnest(
+            coalesce(p_choice_ids, ARRAY[]::uuid[]),
+            coalesce(p_choice_quantities, ARRAY[]::smallint[])
+          ) WITH ORDINALITY AS x(card_id, quantity, ord)
+          LEFT JOIN public.trade_request_choices c
+            ON c.request_id = r.id AND c.position = x.ord
+          WHERE c.position IS NULL
+             OR c.quantity <> x.quantity
+             OR (c.card_id IS NOT NULL AND c.card_id <> x.card_id)
         )
       )
     )
@@ -390,6 +427,7 @@ CREATE FUNCTION public.create_trade_request(
   p_twitch_user_id text,
   p_wanted_card_id uuid,
   p_choice_card_ids uuid[],
+  p_choice_quantities smallint[],
   p_request_id uuid
 ) RETURNS jsonb
 LANGUAGE plpgsql
@@ -399,6 +437,7 @@ DECLARE
   v_request public.trade_requests%ROWTYPE;
   v_existing public.trade_requests%ROWTYPE;
   v_choice_ids uuid[];
+  v_choice_quantities smallint[];
   v_choice_count integer;
   v_owned_count integer;
   v_active_count integer;
@@ -409,9 +448,11 @@ DECLARE
   v_choice_streamer public.streamers%ROWTYPE;
   v_mode text;
   v_open_count integer;
-  v_locked_count integer;
-  v_selected_count integer;
+  v_free_count integer;
+  v_pos integer;
+  v_picked_ids uuid[];
   v_choice_insert_count integer;
+  v_extra_count integer;
 BEGIN
   IF p_twitch_user_id IS NULL OR p_wanted_card_id IS NULL OR p_request_id IS NULL THEN
     RAISE EXCEPTION 'INVALID_ARGUMENTS';
@@ -426,8 +467,18 @@ BEGIN
   PERFORM 1 FROM public.users WHERE id = v_user_id FOR NO KEY UPDATE;
 
   v_choice_ids := coalesce(p_choice_card_ids, ARRAY[]::uuid[]);
+  v_choice_quantities := coalesce(p_choice_quantities, ARRAY[]::smallint[]);
   v_choice_count := cardinality(v_choice_ids);
-  IF v_choice_count > 5 THEN
+  IF v_choice_count > 5
+     OR cardinality(v_choice_quantities) <> v_choice_count THEN
+    RETURN jsonb_build_object('success', false, 'error', 'INVALID_REQUEST');
+  END IF;
+  -- 候補ごとの枚数は 1〜200（既存の出品枚数上限と同じ）。
+  IF EXISTS (
+    SELECT 1
+    FROM unnest(v_choice_quantities) AS q(quantity)
+    WHERE q.quantity IS NULL OR q.quantity < 1 OR q.quantity > 200
+  ) THEN
     RETURN jsonb_build_object('success', false, 'error', 'INVALID_REQUEST');
   END IF;
   IF v_choice_count > 0
@@ -439,12 +490,13 @@ BEGIN
   END IF;
   v_mode := CASE WHEN v_choice_count = 0 THEN 'open' ELSE 'choice' END;
 
-  -- 冪等リプレイ（すべての検証より前）。
+  -- 冪等リプレイ（すべての検証より前）。同じ request_id でも枚数・候補が
+  -- 一致しない場合は conflict として拒否する。
   SELECT * INTO v_request FROM public.trade_requests
   WHERE requester_user_id = v_user_id AND request_id = p_request_id;
   IF FOUND THEN
     IF NOT public.trade_request_create_matches(
-      v_request.id, p_wanted_card_id, v_mode, v_choice_ids
+      v_request.id, p_wanted_card_id, v_mode, v_choice_ids, v_choice_quantities
     ) THEN
       RETURN jsonb_build_object('success', false, 'error', 'REQUEST_ID_CONFLICT');
     END IF;
@@ -540,7 +592,8 @@ BEGIN
   END IF;
 
   IF v_choice_count > 0 THEN
-    -- (1) 候補カードの空きコピーを id 昇順に全ロック。
+    -- (1) 候補カードの空きコピーを id 昇順に全ロック（候補分の合計枚数に関係なく
+    -- 同じカードの空きコピーを全部ロックし、後続の出品・入札・応諾を直列化する）。
     PERFORM 1
     FROM public.user_cards uc
     WHERE uc.user_id = v_user_id
@@ -554,7 +607,7 @@ BEGIN
     WHERE requester_user_id = v_user_id AND request_id = p_request_id;
     IF FOUND THEN
       IF NOT public.trade_request_create_matches(
-        v_existing.id, p_wanted_card_id, v_mode, v_choice_ids
+        v_existing.id, p_wanted_card_id, v_mode, v_choice_ids, v_choice_quantities
       ) THEN
         RETURN jsonb_build_object('success', false, 'error', 'REQUEST_ID_CONFLICT');
       END IF;
@@ -574,40 +627,17 @@ BEGIN
       RETURN jsonb_build_object('success', false, 'error', 'REQUEST_LIMIT');
     END IF;
 
-    -- (2) カードごとに最古の空きコピーを1枚選ぶ。
-    SELECT count(*) INTO v_selected_count
-    FROM (
-      SELECT DISTINCT ON (uc.card_id) uc.id
+    -- 候補ごとに必要枚数を満たす空きコピーがあることを、書き込み前に全部確認する。
+    FOR v_pos IN 1..v_choice_count LOOP
+      SELECT count(*) INTO v_free_count
       FROM public.user_cards uc
       WHERE uc.user_id = v_user_id
-        AND uc.card_id = ANY(v_choice_ids)
-        AND NOT public.trade_copy_locked(uc.id)
-      ORDER BY uc.card_id, uc.obtained_at ASC, uc.id ASC
-    ) AS selected;
-    IF v_selected_count <> v_choice_count THEN
-      RETURN jsonb_build_object('success', false, 'error', 'NOT_ENOUGH_CARDS');
-    END IF;
-
-    -- (3) 選定したコピーを改めてロックし、所有と非拘束を数え直す。
-    PERFORM 1
-    FROM public.user_cards uc
-    WHERE uc.user_id = v_user_id
-      AND uc.card_id = ANY(v_choice_ids)
-      AND NOT public.trade_copy_locked(uc.id)
-    ORDER BY uc.id
-    FOR UPDATE;
-    SELECT count(*) INTO v_locked_count
-    FROM (
-      SELECT DISTINCT ON (uc.card_id) uc.id
-      FROM public.user_cards uc
-      WHERE uc.user_id = v_user_id
-        AND uc.card_id = ANY(v_choice_ids)
-        AND NOT public.trade_copy_locked(uc.id)
-      ORDER BY uc.card_id, uc.obtained_at ASC, uc.id ASC
-    ) AS selected;
-    IF v_locked_count <> v_choice_count THEN
-      RETURN jsonb_build_object('success', false, 'error', 'NOT_ENOUGH_CARDS');
-    END IF;
+        AND uc.card_id = v_choice_ids[v_pos]
+        AND NOT public.trade_copy_locked(uc.id);
+      IF v_free_count < v_choice_quantities[v_pos] THEN
+        RETURN jsonb_build_object('success', false, 'error', 'NOT_ENOUGH_CARDS');
+      END IF;
+    END LOOP;
   ELSE
     SELECT count(*) INTO v_open_count
     FROM public.trade_requests
@@ -635,7 +665,7 @@ BEGIN
     SELECT * INTO v_request FROM public.trade_requests
     WHERE requester_user_id = v_user_id AND request_id = p_request_id;
     IF NOT FOUND OR NOT public.trade_request_create_matches(
-      v_request.id, p_wanted_card_id, v_mode, v_choice_ids
+      v_request.id, p_wanted_card_id, v_mode, v_choice_ids, v_choice_quantities
     ) THEN
       RETURN jsonb_build_object('success', false, 'error', 'REQUEST_ID_CONFLICT');
     END IF;
@@ -648,28 +678,48 @@ BEGIN
   END IF;
 
   IF v_choice_count > 0 THEN
-    -- 入力順（position）のまま、各候補カードの最古の空きコピーを1枚ずつ登録する。
-    INSERT INTO public.trade_request_choices (
-      request_id, position, user_card_id, card_id, streamer_id, card_snapshot
-    )
-    SELECT
-      v_request.id, pos.ord, uc.id, c.id, c.streamer_id,
-      jsonb_build_object('name', c.name, 'rarity', c.rarity, 'imageUrl', c.image_url)
-    FROM unnest(v_choice_ids) WITH ORDINALITY AS pos(card_id, ord)
-    JOIN LATERAL (
-      SELECT uc.id
-      FROM public.user_cards uc
-      WHERE uc.user_id = v_user_id
-        AND uc.card_id = pos.card_id
-        AND NOT public.trade_copy_locked(uc.id)
-      ORDER BY uc.obtained_at ASC, uc.id ASC
-      LIMIT 1
-    ) AS uc ON TRUE
-    JOIN public.cards c ON c.id = pos.card_id;
-    GET DIAGNOSTICS v_choice_insert_count = ROW_COUNT;
-    IF v_choice_insert_count <> v_choice_count THEN
-      RAISE EXCEPTION 'TRADE_REQUEST_CHOICE_INSERT_MISMATCH';
-    END IF;
+    -- 入力順（position）のまま、各候補カードの最古の空きコピーを必要枚数ぶん
+    -- 選び、代表1枚を choices、残りを extra_copies に登録する。ここまでの
+    -- 検証で全候補の空きコピーはロック済みかつ枚数確認済みなので、選定と
+    -- INSERT の間に状態は変わらない。
+    FOR v_pos IN 1..v_choice_count LOOP
+      SELECT array_agg(picked.id ORDER BY picked.obtained_at ASC, picked.id ASC)
+      INTO v_picked_ids
+      FROM (
+        SELECT uc.id, uc.obtained_at
+        FROM public.user_cards uc
+        WHERE uc.user_id = v_user_id
+          AND uc.card_id = v_choice_ids[v_pos]
+          AND NOT public.trade_copy_locked(uc.id)
+        ORDER BY uc.obtained_at ASC, uc.id ASC
+        LIMIT v_choice_quantities[v_pos]
+      ) AS picked;
+      IF coalesce(cardinality(v_picked_ids), 0) <> v_choice_quantities[v_pos] THEN
+        RAISE EXCEPTION 'TRADE_REQUEST_CHOICE_SELECT_MISMATCH';
+      END IF;
+
+      INSERT INTO public.trade_request_choices (
+        request_id, position, user_card_id, card_id, streamer_id, card_snapshot, quantity
+      )
+      SELECT
+        v_request.id, v_pos, v_picked_ids[1], c.id, c.streamer_id,
+        jsonb_build_object('name', c.name, 'rarity', c.rarity, 'imageUrl', c.image_url),
+        v_choice_quantities[v_pos]
+      FROM public.cards c
+      WHERE c.id = v_choice_ids[v_pos];
+      GET DIAGNOSTICS v_choice_insert_count = ROW_COUNT;
+      IF v_choice_insert_count <> 1 THEN
+        RAISE EXCEPTION 'TRADE_REQUEST_CHOICE_INSERT_MISMATCH';
+      END IF;
+
+      INSERT INTO public.trade_request_choice_extra_copies (request_id, position, user_card_id)
+      SELECT v_request.id, v_pos, extra.user_card_id
+      FROM unnest(v_picked_ids[2:]) AS extra(user_card_id);
+      GET DIAGNOSTICS v_extra_count = ROW_COUNT;
+      IF v_extra_count <> v_choice_quantities[v_pos] - 1 THEN
+        RAISE EXCEPTION 'TRADE_REQUEST_CHOICE_EXTRA_INSERT_MISMATCH';
+      END IF;
+    END LOOP;
   END IF;
 
   RETURN jsonb_build_object(
@@ -742,11 +792,16 @@ DECLARE
   v_wanted_streamer public.streamers%ROWTYPE;
   v_choice_streamer public.streamers%ROWTYPE;
   v_history public.trade_offers%ROWTYPE;
+  v_history_offer_id uuid;
   v_lock_ids uuid[];
+  v_choice_copy_ids uuid[];
+  v_extra_ids uuid[];
   v_payer_ids uuid[];
+  v_choice_locked_count integer;
   v_payer_locked_count integer;
   v_payer_update_count integer;
   v_choice_update_count integer;
+  v_history_extra_count integer;
 BEGIN
   IF p_twitch_user_id IS NULL OR p_trade_request_id IS NULL OR p_request_id IS NULL
      OR p_chosen_position IS NULL THEN
@@ -784,6 +839,8 @@ BEGIN
       'givenCardSnapshot', coalesce(v_history.wanted_card_snapshot, v_request.wanted_card_snapshot),
       'receivedCardId', v_history.offered_card_id,
       'givenCardId', coalesce(v_history.wanted_card_id, v_request.wanted_card_id),
+      'receivedQuantity', coalesce(v_history.offered_quantity, 1),
+      'givenQuantity', 1,
       'receivedUserCardId', v_history.offered_user_card_id,
       'givenUserCardId', v_history.accepted_user_card_id,
       'idempotentReplay', true
@@ -864,10 +921,21 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
   END IF;
 
-  -- 選ばれた候補コピー + 応諾者の A 空きコピー候補を id 昇順で1文ロック。
+  -- 選ばれた候補の全コピー（代表 + 追加）を集める。
+  SELECT array_agg(ce.user_card_id ORDER BY ce.user_card_id)
+  INTO v_extra_ids
+  FROM public.trade_request_choice_extra_copies ce
+  WHERE ce.request_id = v_request.id AND ce.position = p_chosen_position;
+  v_choice_copy_ids := ARRAY[v_choice.user_card_id] || coalesce(v_extra_ids, ARRAY[]::uuid[]);
+  IF cardinality(v_choice_copy_ids) <> v_choice.quantity THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
+  END IF;
+
+  -- 選ばれた候補の全コピー + 応諾者の A 空きコピー候補を id 昇順で1文ロック。
   SELECT array_agg(lock_target.id) INTO v_lock_ids
   FROM (
-    SELECT v_choice.user_card_id AS id
+    SELECT chosen.id
+    FROM unnest(v_choice_copy_ids) AS chosen(id)
     UNION
     SELECT uc.id
     FROM public.user_cards uc
@@ -882,16 +950,15 @@ BEGIN
   ORDER BY id
   FOR UPDATE;
 
-  -- 選ばれた候補コピーが募集主所有で、この募集以外に拘束されていないこと。
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.user_cards uc
-    WHERE uc.id = v_choice.user_card_id
-      AND uc.user_id = v_request.requester_user_id
-      AND NOT public.trade_copy_locked_excluding(
-        uc.id, NULL::uuid, NULL::uuid, NULL::uuid, v_request.id, NULL::uuid
-      )
-  ) THEN
+  -- 選ばれた候補の全コピーが募集主所有で、この募集以外に拘束されていないこと。
+  SELECT count(*) INTO v_choice_locked_count
+  FROM public.user_cards uc
+  WHERE uc.id = ANY(v_choice_copy_ids)
+    AND uc.user_id = v_request.requester_user_id
+    AND NOT public.trade_copy_locked_excluding(
+      uc.id, NULL::uuid, NULL::uuid, NULL::uuid, v_request.id, NULL::uuid
+    );
+  IF v_choice_locked_count <> v_choice.quantity THEN
     RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
   END IF;
 
@@ -927,7 +994,7 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'CARD_NOT_OWNED');
   END IF;
 
-  -- 所有権移転: A（応諾者→募集主）、選ばれた候補（募集主→応諾者）。
+  -- 所有権移転: A 1枚（応諾者→募集主）、選ばれた候補の全コピー（募集主→応諾者）。
   UPDATE public.user_cards
   SET user_id = v_request.requester_user_id, obtained_at = now()
   WHERE id = v_payer_ids[1] AND user_id = v_user_id;
@@ -938,9 +1005,9 @@ BEGIN
 
   UPDATE public.user_cards
   SET user_id = v_user_id, obtained_at = now()
-  WHERE id = v_choice.user_card_id AND user_id = v_request.requester_user_id;
+  WHERE id = ANY(v_choice_copy_ids) AND user_id = v_request.requester_user_id;
   GET DIAGNOSTICS v_choice_update_count = ROW_COUNT;
-  IF v_choice_update_count <> 1 THEN
+  IF v_choice_update_count <> v_choice.quantity THEN
     RAISE EXCEPTION 'TRADE_REQUEST_CHOICE_TRANSFER_MISMATCH';
   END IF;
 
@@ -954,7 +1021,7 @@ BEGIN
     updated_at = now()
   WHERE id = v_request.id;
 
-  -- 履歴行（募集主視点: offered = 選ばれた候補、wanted = A）。
+  -- 履歴行（募集主視点: offered = 選ばれた候補 ×quantity、wanted = A ×1）。
   INSERT INTO public.trade_offers (
     offerer_user_id, offered_user_card_id, offered_card_id, offered_streamer_id,
     wanted_card_id, wanted_streamer_id, offered_card_snapshot, wanted_card_snapshot,
@@ -965,8 +1032,19 @@ BEGIN
     v_request.wanted_card_id, v_request.wanted_streamer_id,
     v_choice.card_snapshot, v_request.wanted_card_snapshot,
     'completed', v_user_id, v_payer_ids[1], p_request_id,
-    gen_random_uuid(), 1, 1, now()
-  );
+    gen_random_uuid(), 1, v_choice.quantity, now()
+  ) RETURNING id INTO v_history_offer_id;
+
+  IF v_choice.quantity > 1 THEN
+    INSERT INTO public.trade_offer_extra_copies (offer_id, user_card_id)
+    SELECT v_history_offer_id, extra.user_card_id
+    FROM unnest(v_choice_copy_ids) AS extra(user_card_id)
+    WHERE extra.user_card_id <> v_choice.user_card_id;
+    GET DIAGNOSTICS v_history_extra_count = ROW_COUNT;
+    IF v_history_extra_count <> v_choice.quantity - 1 THEN
+      RAISE EXCEPTION 'TRADE_REQUEST_HISTORY_EXTRA_MISMATCH';
+    END IF;
+  END IF;
 
   RETURN jsonb_build_object(
     'success', true,
@@ -976,6 +1054,8 @@ BEGIN
     'givenCardSnapshot', v_request.wanted_card_snapshot,
     'receivedCardId', v_choice.card_id,
     'givenCardId', v_request.wanted_card_id,
+    'receivedQuantity', v_choice.quantity,
+    'givenQuantity', 1,
     'receivedUserCardId', v_choice.user_card_id,
     'givenUserCardId', v_payer_ids[1],
     'idempotentReplay', false
@@ -1349,6 +1429,8 @@ BEGIN
       'givenCardSnapshot', v_history.offered_card_snapshot,
       'receivedCardId', coalesce(v_history.wanted_card_id, v_request.wanted_card_id),
       'givenCardId', v_history.offered_card_id,
+      'receivedQuantity', 1,
+      'givenQuantity', 1,
       'receivedUserCardId', v_history.accepted_user_card_id,
       'givenUserCardId', v_history.offered_user_card_id,
       'idempotentReplay', true
@@ -1563,6 +1645,8 @@ BEGIN
     'givenCardSnapshot', v_proposal.wanted_card_snapshot,
     'receivedCardId', v_proposal.offered_card_id,
     'givenCardId', v_proposal.wanted_card_id,
+    'receivedQuantity', 1,
+    'givenQuantity', 1,
     'receivedUserCardId', v_proposal.offered_user_card_id,
     'givenUserCardId', v_payer_ids[1],
     'idempotentReplay', false
@@ -1576,17 +1660,19 @@ $$;
 COMMENT ON TABLE public.trade_requests IS
   'トレード募集。choice は候補カードから1枚選ぶ、open は相手の提案を採用する。詳細は tasks/plans/trade-requests.md v3。';
 COMMENT ON TABLE public.trade_request_choices IS
-  'choice 募集の候補カード。open な募集の間、user_card_id をコピー拘束する。';
+  'choice 募集の候補カード（quantity 1〜200枚）。open な募集の間、代表 user_card_id をコピー拘束する。';
+COMMENT ON TABLE public.trade_request_choice_extra_copies IS
+  'choice 募集の候補ごとの追加コピー（代表以外）。open な募集の間、user_card_id をコピー拘束する。';
 COMMENT ON TABLE public.trade_request_proposals IS
   'open 募集への提案（A を出して B を求める）。active な間 offered_user_card_id を拘束する。';
 COMMENT ON FUNCTION public.trade_copy_request_locked(uuid) IS
   'コピーが open な募集の候補、または open な募集への active な提案として拘束中か。';
-COMMENT ON FUNCTION public.create_trade_request(text, uuid, uuid[], uuid) IS
-  'トレード募集の作成。choice は候補コピーを最古の1枚ずつ選んで拘束し、open は拘束しない。';
+COMMENT ON FUNCTION public.create_trade_request(text, uuid, uuid[], smallint[], uuid) IS
+  'トレード募集の作成。choice は候補ごとに指定枚数（各1〜200）の空きコピーを最古から選んで拘束し、open は拘束しない。';
 COMMENT ON FUNCTION public.cancel_trade_request(text, uuid) IS
   '募集のキャンセル。active な提案も cancelled にしてコピーを解放する。';
 COMMENT ON FUNCTION public.accept_trade_request_choice(text, uuid, uuid, smallint) IS
-  'choice 募集の応諾。選ばれた候補コピーと応諾者の A コピーを交換し、履歴行を1行作る。';
+  'choice 募集の応諾。選ばれた候補の全コピー（quantity 枚）と応諾者の A 1枚を交換し、履歴行を1行作る。';
 COMMENT ON FUNCTION public.create_trade_request_proposal(text, uuid, uuid, uuid) IS
   'open 募集への提案作成。提案者が A の空きコピーを拘束し、B を求める。';
 COMMENT ON FUNCTION public.withdraw_trade_request_proposal(text, uuid, uuid) IS
@@ -1596,9 +1682,11 @@ COMMENT ON FUNCTION public.accept_trade_request_proposal(text, uuid, uuid, uuid)
 
 REVOKE ALL ON TABLE public.trade_requests FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.trade_request_choices FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.trade_request_choice_extra_copies FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.trade_request_proposals FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.trade_requests TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.trade_request_choices TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.trade_request_choice_extra_copies TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.trade_request_proposals TO service_role;
 
 REVOKE ALL ON FUNCTION public.trade_copy_request_locked(uuid) FROM PUBLIC, anon, authenticated;
@@ -1615,12 +1703,12 @@ REVOKE ALL ON FUNCTION public.trade_request_card_visible(uuid, uuid) FROM PUBLIC
 GRANT EXECUTE ON FUNCTION public.trade_request_card_visible(uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.trade_request_choices_json(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.trade_request_choices_json(uuid) TO service_role;
-REVOKE ALL ON FUNCTION public.trade_request_create_matches(uuid, uuid, text, uuid[]) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.trade_request_create_matches(uuid, uuid, text, uuid[]) TO service_role;
+REVOKE ALL ON FUNCTION public.trade_request_create_matches(uuid, uuid, text, uuid[], smallint[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.trade_request_create_matches(uuid, uuid, text, uuid[], smallint[]) TO service_role;
 REVOKE ALL ON FUNCTION public.trade_request_proposal_matches(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.trade_request_proposal_matches(uuid, uuid, uuid) TO service_role;
-REVOKE ALL ON FUNCTION public.create_trade_request(text, uuid, uuid[], uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.create_trade_request(text, uuid, uuid[], uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.create_trade_request(text, uuid, uuid[], smallint[], uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_trade_request(text, uuid, uuid[], smallint[], uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.cancel_trade_request(text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.cancel_trade_request(text, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.accept_trade_request_choice(text, uuid, uuid, smallint) FROM PUBLIC, anon, authenticated;

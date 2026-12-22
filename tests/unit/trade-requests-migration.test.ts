@@ -21,6 +21,10 @@ const migration = readFileSync(
   "utf8",
 );
 const tradeSource = readFileSync(join(process.cwd(), "src/lib/trade-requests.ts"), "utf8");
+const limitsSource = readFileSync(
+  join(process.cwd(), "src/lib/trade-request-limits.ts"),
+  "utf8",
+);
 
 /** 実行コード（行コメント・ブロックコメントを除去） */
 function code(sql: string): string {
@@ -82,7 +86,12 @@ describe("trade requests migration: 宣言・加法性・権限", () => {
 
   it("新テーブル・新関数は runtime ロールにだけ公開し、PUBLIC/anon/authenticated から剥奪する", () => {
     const sql = code(migration);
-    for (const table of ["trade_requests", "trade_request_choices", "trade_request_proposals"]) {
+    for (const table of [
+      "trade_requests",
+      "trade_request_choices",
+      "trade_request_choice_extra_copies",
+      "trade_request_proposals",
+    ]) {
       expect(sql).toContain(`REVOKE ALL ON TABLE public.${table} FROM PUBLIC, anon, authenticated;`);
       expect(sql).toContain(
         `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.${table} TO service_role;`,
@@ -96,9 +105,9 @@ describe("trade requests migration: 宣言・加法性・権限", () => {
       ["trade_offers_enforce_copy_lock", ""],
       ["trade_request_card_visible", "uuid, uuid"],
       ["trade_request_choices_json", "uuid"],
-      ["trade_request_create_matches", "uuid, uuid, text, uuid[]"],
+      ["trade_request_create_matches", "uuid, uuid, text, uuid[], smallint[]"],
       ["trade_request_proposal_matches", "uuid, uuid, uuid"],
-      ["create_trade_request", "text, uuid, uuid[], uuid"],
+      ["create_trade_request", "text, uuid, uuid[], smallint[], uuid"],
       ["cancel_trade_request", "text, uuid"],
       ["accept_trade_request_choice", "text, uuid, uuid, smallint"],
       ["create_trade_request_proposal", "text, uuid, uuid, uuid"],
@@ -150,7 +159,7 @@ describe("trade requests migration: テーブル・FK・CHECK・インデック�
   it("trade_request_choices の全 FK と逆引きインデックスがある", () => {
     const table = sql.slice(
       sql.indexOf("CREATE TABLE public.trade_request_choices"),
-      sql.indexOf("CREATE TABLE public.trade_request_proposals"),
+      sql.indexOf("CREATE TABLE public.trade_request_choice_extra_copies"),
     );
     for (const col of CHOICE_COLS) expect(table).toContain(col);
     for (const idx of [
@@ -165,6 +174,26 @@ describe("trade requests migration: テーブル・FK・CHECK・インデック�
       "CONSTRAINT trade_request_choices_user_card_unique UNIQUE (request_id, user_card_id)",
     );
     expect(table).toContain("CHECK (position BETWEEN 1 AND 5)");
+    expect(table).toContain(
+      "quantity smallint NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 200)",
+    );
+  });
+
+  it("trade_request_choice_extra_copies の FK・複合主キー・逆引きインデックスがある", () => {
+    const table = sql.slice(
+      sql.indexOf("CREATE TABLE public.trade_request_choice_extra_copies"),
+      sql.indexOf("CREATE TABLE public.trade_request_proposals"),
+    );
+    expect(table).toContain("request_id uuid NOT NULL");
+    expect(table).toContain("position smallint NOT NULL");
+    expect(table).toContain("user_card_id uuid NOT NULL");
+    expect(table).toContain("PRIMARY KEY (request_id, position, user_card_id)");
+    expect(table).toContain(
+      "FOREIGN KEY (request_id, position)\n    REFERENCES public.trade_request_choices (request_id, position) ON DELETE CASCADE",
+    );
+    expect(sql).toContain(
+      "CREATE INDEX idx_trade_request_choice_extra_copies_user_card_id\n  ON public.trade_request_choice_extra_copies (user_card_id);",
+    );
   });
 
   it("trade_request_proposals の全 FK と逆引きインデックス、1人1提案の部分UNIQUEがある", () => {
@@ -212,6 +241,8 @@ describe("trade requests migration: コピー拘束の組み込み", () => {
     expect(body).toContain("FROM public.trade_request_proposals p");
     expect(body).toContain("AND p.status = 'active'");
     expect(body).toContain("AND p.id IS DISTINCT FROM p_proposal_id");
+    expect(body).toContain("FROM public.trade_request_choice_extra_copies ce");
+    expect(body).toContain("JOIN public.trade_request_choices c\n        ON c.request_id = ce.request_id AND c.position = ce.position");
   });
 
   it("既存4引数版と trade_copy_locked は6引数版へ NULL を渡す互換ラッパーとして残る", () => {
@@ -243,6 +274,7 @@ describe("trade requests migration: コピー拘束の組み込み", () => {
   it("trade_copy_request_locked は open な募集候補と active 提案の両方を見る", () => {
     const body = functionBody("trade_copy_request_locked", ["p_user_card_id uuid"]);
     expect(body).toContain("FROM public.trade_request_choices c");
+    expect(body).toContain("FROM public.trade_request_choice_extra_copies ce");
     expect(body).toContain("FROM public.trade_request_proposals p");
     expect(body).toContain("p.offered_user_card_id = p_user_card_id");
     expect(body).toContain("p.status = 'active'");
@@ -255,6 +287,7 @@ describe("trade requests migration: RPC の検証順序", () => {
       "p_twitch_user_id text",
       "p_wanted_card_id uuid",
       "p_choice_card_ids uuid[]",
+      "p_choice_quantities smallint[]",
       "p_request_id uuid",
     ]);
     const replay = body.indexOf("WHERE requester_user_id = v_user_id AND request_id = p_request_id");
@@ -269,6 +302,11 @@ describe("trade requests migration: RPC の検証順序", () => {
     expect(recheck).toBeLessThan(limit);
     expect(body).toContain("ON CONFLICT (requester_user_id, request_id) DO NOTHING");
     expect(body).toContain("public.trade_request_create_matches");
+    // 候補ごとの枚数検証と、代表 + 追加コピーの登録。
+    expect(body).toContain("q.quantity < 1 OR q.quantity > 200");
+    expect(body).toContain("v_choice_quantities[v_pos]");
+    expect(body).toContain("INSERT INTO public.trade_request_choice_extra_copies");
+    expect(body).toContain("TRADE_REQUEST_CHOICE_EXTRA_INSERT_MISMATCH");
   });
 
   it("accept_trade_request_choice はリプレイを状態・可視性より前に判定し、選んだ候補だけロックする", () => {
@@ -286,8 +324,15 @@ describe("trade requests migration: RPC の検証順序", () => {
     expect(notOpen).toBeLessThan(visible);
     const lock = body.indexOf("SELECT array_agg(lock_target.id) INTO v_lock_ids");
     expect(lock).toBeGreaterThan(-1);
-    expect(body.slice(lock, lock + 700)).toContain("v_choice.user_card_id AS id");
-    expect(body).toContain("public.trade_copy_locked_excluding(\n        uc.id, NULL::uuid, NULL::uuid, NULL::uuid, v_request.id, NULL::uuid");
+    expect(body.slice(lock, lock + 900)).toContain("unnest(v_choice_copy_ids) AS chosen(id)");
+    expect(body).toContain("FROM public.trade_request_choice_extra_copies ce");
+    expect(body).toContain("cardinality(v_choice_copy_ids) <> v_choice.quantity");
+    expect(body).toContain("public.trade_copy_locked_excluding(");
+    expect(body).toContain(
+      "uc.id, NULL::uuid, NULL::uuid, NULL::uuid, v_request.id, NULL::uuid",
+    );
+    expect(body).toContain("IF v_choice_update_count <> v_choice.quantity THEN");
+    expect(body).toContain("INSERT INTO public.trade_offer_extra_copies");
     expect(body).toContain("INSERT INTO public.trade_offers");
   });
 
@@ -337,14 +382,19 @@ describe("trade requests migration: RPC の検証順序", () => {
 
 describe("trade requests: アプリ定数と DB の一致", () => {
   it("候補上限・募集上限・提案上限がアプリと DB の CHECK/RPC で一致する", () => {
-    expect(tradeSource).toContain("export const TRADE_REQUEST_MAX_CHOICES = 5;");
-    expect(tradeSource).toContain("export const TRADE_REQUEST_MAX_OPEN = 10;");
-    expect(tradeSource).toContain("export const TRADE_REQUEST_MAX_ACTIVE_PROPOSALS = 10;");
-    expect(tradeSource).toContain("export const TRADE_REQUEST_MAX_PROPOSALS_PER_REQUEST = 20;");
+    expect(limitsSource).toContain("export const TRADE_REQUEST_MAX_CHOICES = 5;");
+    expect(limitsSource).toContain("export const TRADE_REQUEST_MAX_OPEN = 10;");
+    expect(limitsSource).toContain("export const TRADE_REQUEST_MAX_ACTIVE_PROPOSALS = 10;");
+    expect(limitsSource).toContain("export const TRADE_REQUEST_MAX_PROPOSALS_PER_REQUEST = 20;");
+    expect(limitsSource).toContain("export const TRADE_REQUEST_MAX_CHOICE_QUANTITY = 200;");
+    // 共有定数は service から re-export される。
+    expect(tradeSource).toContain("TRADE_REQUEST_MAX_CHOICE_QUANTITY");
     expect(code(migration)).toContain("CHECK (position BETWEEN 1 AND 5)");
+    expect(code(migration)).toContain("CHECK (quantity BETWEEN 1 AND 200)");
     expect(code(migration)).toContain("accepted_choice_position BETWEEN 1 AND 5");
     expect(code(migration)).toContain("IF v_open_count >= 10 THEN");
     expect(code(migration)).toContain("IF v_proposal_count >= 10 THEN");
     expect(code(migration)).toContain("IF v_request_proposal_count >= 20 THEN");
+    expect(code(migration)).toContain("q.quantity < 1 OR q.quantity > 200");
   });
 });

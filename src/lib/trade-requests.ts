@@ -41,6 +41,13 @@ import {
   type TradeUserSummary,
 } from "@/lib/trade";
 import { logger } from "@/lib/logger.server";
+import {
+  TRADE_REQUEST_MAX_ACTIVE_PROPOSALS,
+  TRADE_REQUEST_MAX_CHOICE_QUANTITY,
+  TRADE_REQUEST_MAX_CHOICES,
+  TRADE_REQUEST_MAX_OPEN,
+  TRADE_REQUEST_MAX_PROPOSALS_PER_REQUEST,
+} from "@/lib/trade-request-limits";
 import { isCanonicalUuid } from "@/lib/uuid-validation";
 
 // =============================================================================
@@ -52,14 +59,13 @@ import { isCanonicalUuid } from "@/lib/uuid-validation";
 // ゲートを検証し、このモジュールは RPC 呼び出しと読み取り時のマスクを担う。
 // =============================================================================
 
-/** Maximum number of candidate cards in a choice request (matches DB CHECK). */
-export const TRADE_REQUEST_MAX_CHOICES = 5;
-/** Maximum open requests per requester (mirrors the RPC). */
-export const TRADE_REQUEST_MAX_OPEN = 10;
-/** Maximum active proposals per proposer (mirrors the RPC). */
-export const TRADE_REQUEST_MAX_ACTIVE_PROPOSALS = 10;
-/** Maximum active proposals per request (mirrors the RPC). */
-export const TRADE_REQUEST_MAX_PROPOSALS_PER_REQUEST = 20;
+export {
+  TRADE_REQUEST_MAX_ACTIVE_PROPOSALS,
+  TRADE_REQUEST_MAX_CHOICE_QUANTITY,
+  TRADE_REQUEST_MAX_CHOICES,
+  TRADE_REQUEST_MAX_OPEN,
+  TRADE_REQUEST_MAX_PROPOSALS_PER_REQUEST,
+};
 
 export type TradeRequestMode = "choice" | "open";
 export type TradeRequestStatus = "open" | "completed" | "cancelled";
@@ -97,6 +103,8 @@ export type TradeRequestServiceErrorCode =
 export type TradeRequestChoiceDto = {
   position: number;
   cardId: string | null;
+  /** Copies of this candidate offered if the acceptor chooses it (1..200). */
+  quantity: number;
   card: TradeCardSnapshot;
 };
 
@@ -158,7 +166,15 @@ export type TradeRequestCompletedDto = {
   tradeRequestId: string;
   receivedCard: TradeCardSnapshot;
   givenCard: TradeCardSnapshot;
+  receivedQuantity: number;
+  givenQuantity: number;
   idempotentReplay: boolean;
+};
+
+/** One candidate of a choice request, sent by the creation API. */
+export type TradeRequestChoiceInput = {
+  cardId: string;
+  quantity: number;
 };
 
 type RpcFailure = { success: false; error: string };
@@ -224,6 +240,11 @@ function mapRpcError(error: string): TradeRequestServiceErrorCode {
 /** SQL の uuid[] 引数へ安全に渡すための配列リテラル（要素は正規化済み UUID のみ）。 */
 function uuidArrayLiteral(ids: readonly string[]): string {
   return `{${ids.join(",")}}`;
+}
+
+/** SQL の smallint[] 引数へ渡す配列リテラル（整数のみ）。 */
+function smallintArrayLiteral(values: readonly number[]): string {
+  return `{${values.join(",")}}`;
 }
 
 /**
@@ -628,6 +649,7 @@ function choiceDtoFromRow(row: TradeRequestChoiceRow): TradeRequestChoiceDto {
   return {
     position: row.position,
     cardId: row.card_id,
+    quantity: Number(row.quantity),
     card: normalizeSnapshot(row.card_snapshot),
   };
 }
@@ -1074,7 +1096,7 @@ async function resolveTradeUserId(
 export async function createTradeRequest(input: {
   twitchUserId: string;
   wantedCardId: string;
-  choiceCardIds: readonly string[];
+  choices: readonly TradeRequestChoiceInput[];
   requestId: string;
 }): Promise<
   | { kind: "ok"; request: TradeRequestDto }
@@ -1083,13 +1105,20 @@ export async function createTradeRequest(input: {
   if (
     !isCanonicalUuid(input.wantedCardId)
     || !isCanonicalUuid(input.requestId)
-    || input.choiceCardIds.length > TRADE_REQUEST_MAX_CHOICES
-    || new Set(input.choiceCardIds).size !== input.choiceCardIds.length
-    || input.choiceCardIds.some((id) => !isCanonicalUuid(id))
+    || input.choices.length > TRADE_REQUEST_MAX_CHOICES
+    || new Set(input.choices.map((choice) => choice.cardId)).size !== input.choices.length
+    || input.choices.some(
+      (choice) =>
+        !isCanonicalUuid(choice.cardId)
+        || !Number.isInteger(choice.quantity)
+        || choice.quantity < 1
+        || choice.quantity > TRADE_REQUEST_MAX_CHOICE_QUANTITY,
+    )
   ) {
     return { kind: "error", code: "INVALID_REQUEST" };
   }
-  const literal = uuidArrayLiteral(input.choiceCardIds);
+  const cardIdsLiteral = uuidArrayLiteral(input.choices.map((choice) => choice.cardId));
+  const quantitiesLiteral = smallintArrayLiteral(input.choices.map((choice) => choice.quantity));
   const outcome = await callTradeRequestRpc<{
     success: true;
     request: TradeRequestRow;
@@ -1101,7 +1130,8 @@ export async function createTradeRequest(input: {
       SELECT public.create_trade_request(
         ${input.twitchUserId}::text,
         ${input.wantedCardId}::uuid,
-        ${literal}::text::uuid[],
+        ${cardIdsLiteral}::text::uuid[],
+        ${quantitiesLiteral}::text::smallint[],
         ${input.requestId}::uuid
       ) AS result
     `;
@@ -1242,6 +1272,8 @@ export async function acceptTradeRequestChoice(input: {
     givenCardSnapshot: unknown;
     receivedCardId: string | null;
     givenCardId: string | null;
+    receivedQuantity?: number;
+    givenQuantity?: number;
     idempotentReplay: boolean;
   }>("accept_trade_request_choice", async ({ sql: sqlClient }) => {
     const query = sqlClient as (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
@@ -1270,6 +1302,9 @@ export async function acceptTradeRequestChoice(input: {
       tradeRequestId: input.requestId,
       receivedCard: cards.receivedCard,
       givenCard: cards.givenCard,
+      receivedQuantity:
+        typeof result.receivedQuantity === "number" ? result.receivedQuantity : 1,
+      givenQuantity: typeof result.givenQuantity === "number" ? result.givenQuantity : 1,
       idempotentReplay: result.idempotentReplay === true,
     },
   };
@@ -1368,6 +1403,8 @@ export async function acceptTradeRequestProposal(input: {
     givenCardSnapshot: unknown;
     receivedCardId: string | null;
     givenCardId: string | null;
+    receivedQuantity?: number;
+    givenQuantity?: number;
     idempotentReplay: boolean;
   }>("accept_trade_request_proposal", async ({ sql: sqlClient }) => {
     const query = sqlClient as (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
@@ -1396,6 +1433,9 @@ export async function acceptTradeRequestProposal(input: {
       tradeRequestId: input.requestId,
       receivedCard: cards.receivedCard,
       givenCard: cards.givenCard,
+      receivedQuantity:
+        typeof result.receivedQuantity === "number" ? result.receivedQuantity : 1,
+      givenQuantity: typeof result.givenQuantity === "number" ? result.givenQuantity : 1,
       idempotentReplay: result.idempotentReplay === true,
     },
   };

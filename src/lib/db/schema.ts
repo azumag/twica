@@ -1040,6 +1040,17 @@ export const tradeRequestChoices = pgTable('trade_request_choices', {
   card_id: uuid('card_id'),
   streamer_id: uuid('streamer_id').notNull(),
   card_snapshot: jsonb('card_snapshot').$type<Json>().notNull(),
+  // その候補を選んだときに渡す枚数(1〜200。CHECK は DB 側で担保)
+  quantity: smallint('quantity').notNull().default(1),
+})
+
+// choice 候補の代表コピー(user_card_id)以外のコピー。書き込みは create_trade_request が行い、
+// 応諾時は選ばれた候補の全コピーを移転する。拘束判定は trade_copy_locked 系が親の
+// status から導出する。
+export const tradeRequestChoiceExtraCopies = pgTable('trade_request_choice_extra_copies', {
+  request_id: uuid('request_id').notNull(),
+  position: smallint('position').notNull(),
+  user_card_id: uuid('user_card_id').notNull(),
 })
 
 export const tradeRequestProposals = pgTable('trade_request_proposals', {

@@ -142,7 +142,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const created = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [B, C],
+      choices: [{ cardId: B, quantity: 1 }, { cardId: C, quantity: 1 }],
       requestId: randomUUID(),
     });
     expect(created.kind).toBe("ok");
@@ -246,6 +246,107 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     expect(await ownerOf(a3!)).toBe(u3.id);
   });
 
+  it("choice: candidate quantities lock and transfer multiple copies and record history ×N", async () => {
+    const u1 = await newUser("qty-u1");
+    const u2 = await newUser("qty-u2");
+    const [b1, b2, b3] = await giveCopies(u1, B, 3);
+    const [c1] = await giveCopies(u1, C, 1);
+    const [a1, a2] = await giveCopies(u2, A, 2);
+
+    const { createTradeRequest, acceptTradeRequestChoice } = await import("@/lib/trade-requests");
+    const { listMyTradeOffers } = await import("@/lib/trade");
+
+    // Quantity validation at the app boundary and insufficient free copies in the RPC.
+    expect(
+      await createTradeRequest({
+        twitchUserId: u1.twitch,
+        wantedCardId: A,
+        choices: [{ cardId: B, quantity: 201 }],
+        requestId: randomUUID(),
+      }),
+    ).toEqual({ kind: "error", code: "INVALID_REQUEST" });
+    expect(
+      await createTradeRequest({
+        twitchUserId: u1.twitch,
+        wantedCardId: A,
+        choices: [{ cardId: B, quantity: 4 }],
+        requestId: randomUUID(),
+      }),
+    ).toEqual({ kind: "error", code: "TRADE_NOT_ENOUGH_CARDS" });
+
+    const created = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choices: [
+        { cardId: B, quantity: 2 },
+        { cardId: C, quantity: 1 },
+      ],
+      requestId: randomUUID(),
+    });
+    expect(created.kind).toBe("ok");
+    if (created.kind !== "ok") throw new Error("create failed");
+    const requestId = created.request.id;
+    expect(created.request.choices.map((choice) => choice.quantity)).toEqual([2, 1]);
+    expect(await locked(b1!)).toBe(true);
+    expect(await locked(b2!)).toBe(true);
+    expect(await locked(b3!)).toBe(false);
+    expect(await locked(c1!)).toBe(true);
+
+    const key = randomUUID();
+    const accepted = await acceptTradeRequestChoice({
+      twitchUserId: u2.twitch,
+      requestId,
+      chosenPosition: 1,
+      requestIdempotency: key,
+    });
+    expect(accepted.kind).toBe("ok");
+    if (accepted.kind !== "ok") throw new Error("accept failed");
+    expect(accepted.data).toMatchObject({
+      receivedQuantity: 2,
+      givenQuantity: 1,
+    });
+    expect(accepted.data.receivedCard.name).toBe("Card B");
+    expect(accepted.data.givenCard.name).toBe("Card A");
+    expect(await ownerOf(b1!)).toBe(u2.id);
+    expect(await ownerOf(b2!)).toBe(u2.id);
+    expect(await ownerOf(b3!)).toBe(u1.id);
+    expect(await ownerOf(a1!)).toBe(u1.id);
+    expect(await ownerOf(a2!)).toBe(u2.id);
+
+    const historyRows = await sql!`
+      SELECT offered_quantity, wanted_quantity, offered_user_card_id, accepted_user_card_id
+      FROM trade_offers WHERE accepted_request_id = ${key}::uuid`;
+    expect(historyRows).toHaveLength(1);
+    expect(historyRows[0]).toMatchObject({
+      offered_quantity: 2,
+      wanted_quantity: 1,
+      offered_user_card_id: b1,
+      accepted_user_card_id: a1,
+    });
+    const extraRows = await sql!`
+      SELECT user_card_id FROM trade_offer_extra_copies
+      WHERE offer_id = (SELECT id FROM trade_offers WHERE accepted_request_id = ${key}::uuid)`;
+    expect(extraRows.map((row) => row.user_card_id)).toEqual([b2]);
+
+    const replay = await acceptTradeRequestChoice({
+      twitchUserId: u2.twitch,
+      requestId,
+      chosenPosition: 1,
+      requestIdempotency: key,
+    });
+    expect(replay.kind).toBe("ok");
+    if (replay.kind === "ok") {
+      expect(replay.data.idempotentReplay).toBe(true);
+      expect(replay.data.receivedQuantity).toBe(2);
+      expect(replay.data.givenQuantity).toBe(1);
+      expect(replay.data.receivedCard.name).toBe("Card B");
+      expect(replay.data.givenCard.name).toBe("Card A");
+    }
+
+    const mineU2 = await listMyTradeOffers(u2.twitch, { status: "completed", page: 1 });
+    expect(mineU2.offers.some((offer) => offer.offeredQuantity === 2)).toBe(true);
+  });
+
   it("choice: validation, same card, ownership, request id conflict", async () => {
     const u1 = await newUser("choiceval-u1");
     const u2 = await newUser("choiceval-u2");
@@ -257,14 +358,14 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const duplicate = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [B, B],
+      choices: [{ cardId: B, quantity: 1 }, { cardId: B, quantity: 1 }],
       requestId: randomUUID(),
     });
     expect(duplicate).toEqual({ kind: "error", code: "INVALID_REQUEST" });
     const notOwned = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [E],
+      choices: [{ cardId: E, quantity: 1 }],
       requestId: randomUUID(),
     });
     expect(notOwned).toEqual({ kind: "error", code: "TRADE_CARD_NOT_OWNED" });
@@ -272,7 +373,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const same = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: B,
-      choiceCardIds: [B],
+      choices: [{ cardId: B, quantity: 1 }],
       requestId: randomUUID(),
     });
     expect(same).toEqual({ kind: "error", code: "TRADE_SAME_CARD" });
@@ -281,21 +382,21 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const ok = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [B, C],
+      choices: [{ cardId: B, quantity: 1 }, { cardId: C, quantity: 1 }],
       requestId: key,
     });
     expect(ok.kind).toBe("ok");
     const replay = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [B, C],
+      choices: [{ cardId: B, quantity: 1 }, { cardId: C, quantity: 1 }],
       requestId: key,
     });
     expect(replay.kind).toBe("ok");
     const conflict = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [B],
+      choices: [{ cardId: B, quantity: 1 }],
       requestId: key,
     });
     expect(conflict).toEqual({ kind: "error", code: "TRADE_REQUEST_ID_CONFLICT" });
@@ -321,7 +422,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const created = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [],
+      choices: [],
       requestId: randomUUID(),
     });
     expect(created.kind).toBe("ok");
@@ -452,7 +553,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const created = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [],
+      choices: [],
       requestId: randomUUID(),
     });
     if (created.kind !== "ok") throw new Error("create failed");
@@ -481,7 +582,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const created = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [B, C],
+      choices: [{ cardId: B, quantity: 1 }, { cardId: C, quantity: 1 }],
       requestId: randomUUID(),
     });
     if (created.kind !== "ok") throw new Error("create failed");
@@ -504,7 +605,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const open = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [],
+      choices: [],
       requestId: randomUUID(),
     });
     if (open.kind !== "ok") throw new Error("open create failed");
@@ -542,7 +643,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const created = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [B],
+      choices: [{ cardId: B, quantity: 1 }],
       requestId: randomUUID(),
     });
     if (created.kind !== "ok") throw new Error("create failed");
@@ -573,7 +674,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const created = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [B, C],
+      choices: [{ cardId: B, quantity: 1 }, { cardId: C, quantity: 1 }],
       requestId: randomUUID(),
     });
     if (created.kind !== "ok") throw new Error("create failed");
@@ -624,7 +725,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const hidden = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: privA,
-      choiceCardIds: [privB],
+      choices: [{ cardId: privB, quantity: 1 }],
       requestId: randomUUID(),
     });
     if (hidden.kind !== "ok") throw new Error("hidden create failed");
@@ -641,7 +742,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const publicRequest = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [B],
+      choices: [{ cardId: B, quantity: 1 }],
       requestId: randomUUID(),
     });
     if (publicRequest.kind !== "ok") throw new Error("public create failed");
@@ -712,7 +813,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const created = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [],
+      choices: [],
       requestId: randomUUID(),
     });
     if (created.kind !== "ok") throw new Error("create failed");
@@ -778,7 +879,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     const open = await createTradeRequest({
       twitchUserId: u1.twitch,
       wantedCardId: A,
-      choiceCardIds: [],
+      choices: [],
       requestId: randomUUID(),
     });
     if (open.kind !== "ok") throw new Error("open create failed");

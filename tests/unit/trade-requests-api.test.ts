@@ -123,7 +123,10 @@ describe("GET/POST /api/trades/requests", () => {
     const response = await POST(
       jsonRequest("http://localhost/api/trades/requests", "POST", {
         wantedCardId: CARD_A.toUpperCase(),
-        choiceCardIds: [CARD_B, CARD_C],
+        choices: [
+          { cardId: CARD_B.toUpperCase(), quantity: 2 },
+          { cardId: CARD_C },
+        ],
         requestId: REQUEST_ID.toUpperCase(),
       }),
     );
@@ -131,7 +134,10 @@ describe("GET/POST /api/trades/requests", () => {
     expect(mocks.createTradeRequest).toHaveBeenCalledWith({
       twitchUserId: "viewer-1",
       wantedCardId: CARD_A,
-      choiceCardIds: [CARD_B, CARD_C],
+      choices: [
+        { cardId: CARD_B, quantity: 2 },
+        { cardId: CARD_C, quantity: 1 },
+      ],
       requestId: REQUEST_ID,
     });
     expect((await response.json()).success).toBe(true);
@@ -140,13 +146,70 @@ describe("GET/POST /api/trades/requests", () => {
   it.each([
     [{ wantedCardId: "bad", requestId: REQUEST_ID }, "bad wanted card"],
     [{ wantedCardId: CARD_A }, "missing requestId"],
-    [{ wantedCardId: CARD_A, requestId: REQUEST_ID, choiceCardIds: "x" }, "non-array choices"],
-    [{ wantedCardId: CARD_A, requestId: REQUEST_ID, choiceCardIds: [CARD_B, CARD_B] }, "duplicate choices"],
+    [{ wantedCardId: CARD_A, requestId: REQUEST_ID, choices: "x" }, "non-array choices"],
     [
       {
         wantedCardId: CARD_A,
         requestId: REQUEST_ID,
-        choiceCardIds: [CARD_B, CARD_C, CARD_B, CARD_C, CARD_B, CARD_C],
+        choices: [
+          { cardId: CARD_B, quantity: 1 },
+          { cardId: CARD_B, quantity: 1 },
+        ],
+      },
+      "duplicate choices",
+    ],
+    [
+      {
+        wantedCardId: CARD_A,
+        requestId: REQUEST_ID,
+        choices: [{ cardId: CARD_B, quantity: 0 }],
+      },
+      "zero quantity",
+    ],
+    [
+      {
+        wantedCardId: CARD_A,
+        requestId: REQUEST_ID,
+        choices: [{ cardId: CARD_B, quantity: 201 }],
+      },
+      "quantity above 200",
+    ],
+    [
+      {
+        wantedCardId: CARD_A,
+        requestId: REQUEST_ID,
+        choices: [{ cardId: CARD_B, quantity: 1.5 }],
+      },
+      "fractional quantity",
+    ],
+    [
+      {
+        wantedCardId: CARD_A,
+        requestId: REQUEST_ID,
+        choices: [{ quantity: 1 }],
+      },
+      "missing cardId",
+    ],
+    [
+      {
+        wantedCardId: CARD_A,
+        requestId: REQUEST_ID,
+        choices: ["bad"],
+      },
+      "non-object choice",
+    ],
+    [
+      {
+        wantedCardId: CARD_A,
+        requestId: REQUEST_ID,
+        choices: [
+          { cardId: CARD_B, quantity: 1 },
+          { cardId: CARD_C, quantity: 1 },
+          { cardId: CARD_B, quantity: 1 },
+          { cardId: CARD_C, quantity: 1 },
+          { cardId: CARD_B, quantity: 1 },
+          { cardId: CARD_C, quantity: 1 },
+        ],
       },
       "more than 5 choices",
     ],
@@ -293,6 +356,8 @@ describe("write endpoints for trade requests", () => {
         tradeRequestId: REQUEST_ID,
         receivedCard: { name: "Card B", rarity: "common", imageUrl: null, collectionNumber: null },
         givenCard: { name: "Card A", rarity: "common", imageUrl: null, collectionNumber: null },
+        receivedQuantity: 2,
+        givenQuantity: 1,
         idempotentReplay: false,
       },
     });

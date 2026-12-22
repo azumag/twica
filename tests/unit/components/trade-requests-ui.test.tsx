@@ -55,8 +55,8 @@ function request(overrides: Partial<TradeRequestDto> = {}): TradeRequestDto {
     offeredStreamerId: "streamer-1",
     offeredStreamer: { id: "streamer-1", twitchUsername: "chan", ...STREAMER },
     choices: [
-      { position: 1, cardId: "card-b", card: CARD_B },
-      { position: 2, cardId: "card-c", card: CARD_C },
+      { position: 1, cardId: "card-b", card: CARD_B, quantity: 1 },
+      { position: 2, cardId: "card-c", card: CARD_C, quantity: 2 },
     ],
     status: "open",
     createdAt: "2026-12-01T00:00:00.000Z",
@@ -133,7 +133,7 @@ describe("TradeRequestCreateForm", () => {
     vi.unstubAllGlobals();
   });
 
-  it("choice: chooses wanted card and candidates, then posts the ordered choiceCardIds", async () => {
+  it("choice: chooses wanted card and candidates, then posts the ordered choices", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { success: true }));
     wrap(
       <TradeRequestCreateForm
@@ -148,9 +148,9 @@ describe("TradeRequestCreateForm", () => {
     expect(submit).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(trJa("createRequestWantedCardLabel", { streamer: "Chan" })), { target: { value: "card-a" } });
-    fireEvent.click(screen.getByRole("button", { name: /Slime B/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Goblin C/ }));
-    expect(screen.getByRole("button", { name: /Slime B/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Slime B" }));
+    fireEvent.click(screen.getByRole("button", { name: "Goblin C" }));
+    expect(screen.getByRole("button", { name: "Slime B" })).toHaveAttribute("aria-pressed", "true");
     expect(submit).toBeEnabled();
 
     fireEvent.click(submit);
@@ -160,7 +160,10 @@ describe("TradeRequestCreateForm", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toMatchObject({
       wantedCardId: "card-a",
-      choiceCardIds: ["card-b", "card-c"],
+      choices: [
+        { cardId: "card-b", quantity: 1 },
+        { cardId: "card-c", quantity: 1 },
+      ],
     });
     expect(typeof JSON.parse(init.body).requestId).toBe("string");
     await waitFor(() =>
@@ -168,7 +171,48 @@ describe("TradeRequestCreateForm", () => {
     );
   });
 
-  it("open: posts only wantedCardId and no choiceCardIds", async () => {
+  it("choice: lets the viewer set copies per candidate and sends the chosen quantity", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { success: true }));
+    const multiOwned: TradeableOwnedCopy[] = [
+      OWNED[0]!,
+      { ...OWNED[0]!, userCardId: "uc-b2" },
+      { ...OWNED[0]!, userCardId: "uc-b3" },
+    ];
+    wrap(
+      <TradeRequestCreateForm
+        mode="choice"
+        wantedStreamerName="Chan"
+        candidateStreamerName="Chan"
+        wantableCards={WANTABLE}
+        ownedCopies={multiOwned}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(trJa("createRequestWantedCardLabel", { streamer: "Chan" })), {
+      target: { value: "card-a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Slime B" }));
+    const qtyInput = screen.getByLabelText(
+      trJa("createRequestCandidateQuantityLabel", { name: "Slime B" }),
+    );
+    expect(qtyInput).toHaveValue(1);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: trJa("createRequestCandidateQuantityIncrease", { name: "Slime B" }),
+      }),
+    );
+    expect(qtyInput).toHaveValue(2);
+    fireEvent.change(qtyInput, { target: { value: "99" } });
+    // 空きコピー数（3枚）を超えない。
+    expect(qtyInput).toHaveValue(3);
+    fireEvent.change(qtyInput, { target: { value: "2" } });
+    expect(qtyInput).toHaveValue(2);
+    fireEvent.click(screen.getByRole("button", { name: ja.createRequestSubmit }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const body = JSON.parse(fetchMock.mock.calls[0]![1].body);
+    expect(body.choices).toEqual([{ cardId: "card-b", quantity: 2 }]);
+  });
+
+  it("open: posts only wantedCardId and no choices", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { success: true }));
     wrap(
       <TradeRequestCreateForm
@@ -183,7 +227,7 @@ describe("TradeRequestCreateForm", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const body = JSON.parse(fetchMock.mock.calls[0]![1].body);
     expect(body).toMatchObject({ wantedCardId: "card-a" });
-    expect(body).not.toHaveProperty("choiceCardIds");
+    expect(body).not.toHaveProperty("choices");
   });
 
   it("respects the allowlist and disables a candidate equal to the wanted card", () => {
@@ -290,6 +334,7 @@ describe("TradeRequestsView", () => {
     expect(screen.getAllByText("Wanted Dragon").length).toBeGreaterThan(0);
     expect(screen.getByText("Slime B")).toBeInTheDocument();
     expect(screen.getByText("Goblin C")).toBeInTheDocument();
+    expect(screen.getByText(trJa("quantityBadge", { count: 2 }))).toBeInTheDocument();
     expect(screen.getByText(trJa("ownedCountBadge", { count: 2 }))).toBeInTheDocument();
     expect(screen.getByText(ja.requestModeChoiceBadge)).toBeInTheDocument();
     expect(screen.getByText(ja.requestModeOpenBadge)).toBeInTheDocument();
@@ -380,6 +425,8 @@ describe("TradeRequestDetailView", () => {
     const dialog = await screen.findByRole("dialog", { name: ja.confirmModalTitle });
     expect(within(dialog).getByText("Goblin C")).toBeInTheDocument();
     expect(within(dialog).getByText("Wanted Dragon")).toBeInTheDocument();
+    // 候補 C は2枚セットなので、受け取る枚数（×2）が表示される。
+    expect(within(dialog).getAllByText(trJa("quantityBadge", { count: 2 })).length).toBeGreaterThan(0);
     fireEvent.click(within(dialog).getByRole("button", { name: ja.confirmModalSubmitButton }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0]!;

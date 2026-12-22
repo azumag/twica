@@ -48,6 +48,7 @@ const RPC_CHOICES = [
     card_id: CHOICE_B,
     streamer_id: STREAMER,
     card_snapshot: { name: "Secret B", rarity: "common", imageUrl: "https://secret/b.png" },
+    quantity: 1,
   },
   {
     request_id: RPC_REQUEST.id,
@@ -56,6 +57,7 @@ const RPC_CHOICES = [
     card_id: CHOICE_C,
     streamer_id: STREAMER,
     card_snapshot: { name: "Secret C", rarity: "rare", imageUrl: "https://secret/c.png" },
+    quantity: 2,
   },
 ];
 
@@ -89,7 +91,10 @@ describe("createTradeRequest post-commit masking", () => {
     const result = await createTradeRequest({
       twitchUserId: "viewer-1",
       wantedCardId: WANTED_CARD,
-      choiceCardIds: [CHOICE_B, CHOICE_C],
+      choices: [
+        { cardId: CHOICE_B, quantity: 1 },
+        { cardId: CHOICE_C, quantity: 2 },
+      ],
       requestId: REQUEST_KEY,
     });
 
@@ -107,12 +112,14 @@ describe("createTradeRequest post-commit masking", () => {
       { name: "", rarity: "rare", imageUrl: null, collectionNumber: null },
     ]);
     expect(result.request.choices.map((choice) => choice.cardId)).toEqual([CHOICE_B, CHOICE_C]);
+    expect(result.request.choices.map((choice) => choice.quantity)).toEqual([1, 2]);
     expect(result.request.choices.map((choice) => choice.position)).toEqual([1, 2]);
     expect(result.request.isOwnRequest).toBe(true);
     // RPC still received the ordered UUID array literal.
     expect(sqlTag).toHaveBeenCalledTimes(1);
     const values = sqlTag.mock.calls[0]!.slice(1);
     expect(values).toContain(`{${CHOICE_B},${CHOICE_C}}`);
+    expect(values).toContain("{1,2}");
     expect(mocks.warn).toHaveBeenCalledTimes(1);
   });
 
@@ -122,7 +129,7 @@ describe("createTradeRequest post-commit masking", () => {
     const result = await createTradeRequest({
       twitchUserId: "viewer-1",
       wantedCardId: WANTED_CARD,
-      choiceCardIds: [],
+      choices: [],
       requestId: REQUEST_KEY,
     });
     expect(result).toEqual({ kind: "error", code: "TRADE_REQUEST_LIMIT" });
@@ -135,14 +142,20 @@ describe("createTradeRequest post-commit masking", () => {
     const invalid = await createTradeRequest({
       twitchUserId: "viewer-1",
       wantedCardId: WANTED_CARD,
-      choiceCardIds: [CHOICE_B, CHOICE_B],
+      choices: [
+        { cardId: CHOICE_B, quantity: 1 },
+        { cardId: CHOICE_B, quantity: 1 },
+      ],
       requestId: REQUEST_KEY,
     });
     expect(invalid).toEqual({ kind: "error", code: "INVALID_REQUEST" });
     const tooMany = await createTradeRequest({
       twitchUserId: "viewer-1",
       wantedCardId: WANTED_CARD,
-      choiceCardIds: Array.from({ length: 6 }, (_, i) => `00000000-0000-4000-8000-00000000000${i}`),
+      choices: Array.from({ length: 6 }, (_, i) => ({
+        cardId: `00000000-0000-4000-8000-00000000000${i}`,
+        quantity: 1,
+      })),
       requestId: REQUEST_KEY,
     });
     expect(tooMany).toEqual({ kind: "error", code: "INVALID_REQUEST" });
