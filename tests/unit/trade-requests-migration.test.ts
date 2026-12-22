@@ -13,7 +13,7 @@ import { detectNonAdditiveStatements } from "../../scripts/lib/db-migrate-core.j
  *   - 全 FK 列と逆引き列のインデックス（CASCADE / 逆引き性能）
  *   - RPC のシグネチャと主要な検証順序（冪等リプレイが状態判定より前）
  *   - アプリ側の定数と DB CHECK の一致
- * 設計書: tasks/plans/trade-requests.md v3。
+ * 設計書: tasks/plans/trade-requests.md v4。
  */
 
 const migration = readFileSync(

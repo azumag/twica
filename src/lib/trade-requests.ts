@@ -52,7 +52,7 @@ import { isCanonicalUuid } from "@/lib/uuid-validation";
 
 // =============================================================================
 // トレード募集（複数候補 choice / 提案募集 open）サービス
-// 設計書: tasks/plans/trade-requests.md v3、DB: 20261222120000_trade_requests.sql
+// 設計書: tasks/plans/trade-requests.md v4、DB: 20261222120000_trade_requests.sql
 //
 // 募集の一覧・詳細・作成・キャンセル、choice 応諾、open への提案
 // （作成・取り下げ・採用）を扱う。すべての書き込みは DB RPC が所有権・拘束・

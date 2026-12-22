@@ -1106,7 +1106,7 @@
     "requestCancelling": "Cancelling...",
     "requestCancelConfirm": "Cancel this request?",
     "requestChoicesTitle": "Choose one candidate and accept",
-    "requestChoicesHelp": "You give the wanted card and receive the candidate you choose",
+    "requestChoicesHelp": "You give 1 wanted card and receive the chosen candidate in the quantity shown",
     "requestAcceptChoiceButton": "Accept with selected candidate",
     "requestWantedUnavailable": "This request cannot be accepted right now",
     "requestOpenProposalsTitle": "Respond with a proposal",

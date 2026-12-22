@@ -1,5 +1,5 @@
 // Real-PostgreSQL contract test for trade requests (20261222120000_trade_requests.sql).
-// Design: tasks/plans/trade-requests.md v3.
+// Design: tasks/plans/trade-requests.md v4.
 //
 // Dedicated disposable PostgreSQL only (same policy as the other *-pg.test.ts
 // suites). Without TRADE_TEST_DATABASE_URL the suite is skipped.
@@ -1067,7 +1067,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
       void t1Promise.catch(() => {});
       await waitForLockWait(pid1);
 
-      // A new free copy X of B arrives while T1 is parked on the D1 lock.
+      // A new free copy X of B arrives while T1 is parked on the C1 lock.
       const xRows = await sql!`
         INSERT INTO user_cards (user_id, card_id, obtained_at)
         VALUES (${u1.id}::uuid, ${B}::uuid, now())
@@ -1107,9 +1107,11 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
         WHERE requester_user_id = ${u1.id}::uuid`;
       expect(requests[0].n).toBe(0);
     } finally {
-      await conn1`ROLLBACK`.catch(() => {});
-      await conn2`ROLLBACK`.catch(() => {});
+      // Release the held row locks first so a still-blocked T1 can finish;
+      // rolling back conn1 while it waits would stall until the test timeout.
       await conn3`ROLLBACK`.catch(() => {});
+      await conn2`ROLLBACK`.catch(() => {});
+      await conn1`ROLLBACK`.catch(() => {});
       conn1.release();
       conn2.release();
       conn3.release();
