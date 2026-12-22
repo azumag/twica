@@ -139,6 +139,7 @@ export default function TradeAcceptModal({
                 card={give}
                 quantity={offer.wantedQuantity}
                 label={t("confirmModalGiveLabel")}
+                ownedCount={offer.wantedOwnedCount}
               />
             </div>
             <span

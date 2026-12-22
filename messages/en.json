@@ -791,6 +791,7 @@
     "acceptButtonAllListed": "Not enough tradeable copies (listed or bid)",
     "acceptButtonNotEnough": "Not enough copies",
     "acceptButtonLoginRequired": "Log in to accept",
+    "ownedCountBadge": "{count, plural, =0 {Owned: 0 copies} one {Owned: # copy} other {Owned: # copies}}",
     "autoSelectNotice": "{count, plural, one {* If you own several copies, your oldest copy is used automatically.} other {* Your # oldest copies are used automatically.}}",
     "ownOfferBadge": "Your offer",
     "ownOfferManageLink": "Cancel it from My trades",

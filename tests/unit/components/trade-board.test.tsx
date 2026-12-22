@@ -129,6 +129,29 @@ describe("TradeOfferRow accept states (§11.3)", () => {
     expect(screen.getByText(trJa("autoSelectNotice", { count: 1 }))).toBeInTheDocument();
   });
 
+  it("shows the viewer's owned count on the give card so they know how many copies they have", () => {
+    renderRow(makeOffer({ canAccept: "not_enough", wantedQuantity: 3, wantedOwnedCount: 2 }));
+    const give = screen.getByText(ja.giveLabel).parentElement!;
+    expect(give).toHaveTextContent(trJa("ownedCountBadge", { count: 2 }));
+    const receive = screen.getByText(ja.receiveLabel).parentElement!;
+    expect(receive).not.toHaveTextContent(trJa("ownedCountBadge", { count: 2 }));
+  });
+
+  it("shows 0 owned copies", () => {
+    renderRow(makeOffer({ canAccept: "not_owned", wantedOwnedCount: 0 }));
+    expect(screen.getByText(trJa("ownedCountBadge", { count: 0 }))).toBeInTheDocument();
+  });
+
+  it("hides the owned count when unavailable", () => {
+    renderRow(makeOffer({ canAccept: "not_owned" }));
+    expect(screen.queryByText(trJa("ownedCountBadge", { count: 0 }))).toBeNull();
+  });
+
+  it("hides the owned count on own offers", () => {
+    renderRow(makeOffer({ isOwnOffer: true, canAccept: undefined, wantedOwnedCount: 3 }));
+    expect(screen.queryByText(trJa("ownedCountBadge", { count: 3 }))).toBeNull();
+  });
+
   it("shows the viewer's direction: receive (offered card) first, then give", () => {
     renderRow(makeOffer());
     const receive = screen.getByText(ja.receiveLabel);

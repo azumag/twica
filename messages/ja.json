@@ -791,6 +791,7 @@
     "acceptButtonAllListed": "交換可能な手持ちが足りません（出品中・入札中）",
     "acceptButtonNotEnough": "枚数が足りません",
     "acceptButtonLoginRequired": "ログインして応じる",
+    "ownedCountBadge": "所持: {count}枚",
     "autoSelectNotice": "{count, plural, =1 {※複数所持時は最も古い1枚が自動選択されます} other {※所持カードのうち最も古い#枚が自動選択されます}}",
     "ownOfferBadge": "自分の出品",
     "ownOfferManageLink": "キャンセルはマイトレードから",

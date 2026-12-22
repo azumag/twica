@@ -285,7 +285,7 @@ function listRow(
     wantedStreamer: CHANNEL,
     offerer: OFFERER,
     acceptedBy: NO_USER,
-    acceptState: null,
+    acceptCounts: null,
     ...overrides,
   };
 }
@@ -693,10 +693,10 @@ describe("trade service (#723)", () => {
     const pg = createDbMock({
       selects: [{
         rows: [
-          listRow(OFFER, { viewerUserId: VIEWER_ID, acceptState: "not_owned" }),
-          listRow(second, { viewerUserId: VIEWER_ID, acceptState: "all_listed" }),
-          listRow(third, { viewerUserId: VIEWER_ID, acceptState: "yes" }),
-          listRow(own, { viewerUserId: VIEWER_ID, acceptState: "yes" }),
+          listRow(OFFER, { viewerUserId: VIEWER_ID, acceptCounts: { owned: 0, free: 0 } }),
+          listRow(second, { viewerUserId: VIEWER_ID, acceptCounts: { owned: 1, free: 0 } }),
+          listRow(third, { viewerUserId: VIEWER_ID, acceptCounts: { owned: 1, free: 1 } }),
+          listRow(own, { viewerUserId: VIEWER_ID, acceptCounts: { owned: 1, free: 1 } }),
         ],
       }],
     });
@@ -716,6 +716,7 @@ describe("trade service (#723)", () => {
       "yes",
       undefined,
     ]);
+    expect(result.offers.map((offer) => offer.wantedOwnedCount)).toEqual([0, 1, 1, undefined]);
     // The board never reports tradeability: /mine owns that flag (#1754).
     expect(result.offers[0]).not.toHaveProperty("tradeable");
     expect((pg.selectCalls[0].fields as Record<string, unknown>).tradeableState).toBeUndefined();
@@ -852,7 +853,7 @@ describe("listTradeOffers visibility (#715 PR-C)", () => {
     expect(where.params).toContain(OFFER.offered_card_id);
     const fields = pg.selectCalls[0].fields as Record<string, unknown>;
     expect(render(fields.viewerUserId).sql).toBe("NULL::uuid");
-    expect(render(fields.acceptState).sql).toBe("NULL");
+    expect(render(fields.acceptCounts).sql).toBe("NULL");
   });
 
   it("exposes offeredUserCardId only for the viewer's own offers and acceptedBy for every row", async () => {
@@ -860,9 +861,9 @@ describe("listTradeOffers visibility (#715 PR-C)", () => {
     const pg = createDbMock({
       selects: [{
         rows: [
-          listRow(OFFER, { viewerUserId: VIEWER_ID, acceptState: "not_owned" }),
+          listRow(OFFER, { viewerUserId: VIEWER_ID, acceptCounts: { owned: 0, free: 0 } }),
           // Drizzle may also return a non-matching LEFT JOIN as null.
-          listRow(own, { viewerUserId: VIEWER_ID, acceptState: "yes", acceptedBy: null }),
+          listRow(own, { viewerUserId: VIEWER_ID, acceptCounts: { owned: 1, free: 1 }, acceptedBy: null }),
         ],
       }],
     });
@@ -880,6 +881,7 @@ describe("listTradeOffers visibility (#715 PR-C)", () => {
     expect(offers[0]).toMatchObject({
       isOwnOffer: false,
       canAccept: "not_owned",
+      wantedOwnedCount: 0,
       acceptedBy: null,
       offerer: { twitchUsername: "offerer", twitchDisplayName: "Offerer", twitchProfileImageUrl: null },
       offeredStreamer: CHANNEL,
@@ -892,10 +894,11 @@ describe("listTradeOffers visibility (#715 PR-C)", () => {
       acceptedBy: null,
     });
     expect(offers[1]).not.toHaveProperty("canAccept");
+    expect(offers[1]).not.toHaveProperty("wantedOwnedCount");
   });
 
   it("treats an unknown twitch user (viewer id NULL) like an anonymous viewer in the DTO", async () => {
-    const pg = createDbMock({ selects: [{ rows: [listRow(OFFER, { acceptState: "not_owned" })] }] });
+    const pg = createDbMock({ selects: [{ rows: [listRow(OFFER, { acceptCounts: { owned: 0, free: 0 } })] }] });
     primeDb(pg);
 
     const { listTradeOffers } = await import("@/lib/trade");
@@ -907,7 +910,27 @@ describe("listTradeOffers visibility (#715 PR-C)", () => {
     });
     expect(offers[0]).not.toHaveProperty("isOwnOffer");
     expect(offers[0]).not.toHaveProperty("canAccept");
+    expect(offers[0]).not.toHaveProperty("wantedOwnedCount");
     expect(offers[0]).not.toHaveProperty("offeredUserCardId");
+  });
+
+  it("fails closed when the copy-count payload is malformed", async () => {
+    const pg = createDbMock({
+      selects: [{
+        rows: [listRow(OFFER, { viewerUserId: VIEWER_ID, acceptCounts: { owned: null, free: null } })],
+      }],
+    });
+    primeDb(pg);
+
+    const { listTradeOffers } = await import("@/lib/trade");
+    const { offers } = await listTradeOffers({
+      streamerId: STREAMER_ID,
+      scope: "in_channel",
+      page: 1,
+      twitchUserId: "viewer-2",
+    });
+    expect(offers[0]).not.toHaveProperty("canAccept");
+    expect(offers[0]).not.toHaveProperty("wantedOwnedCount");
   });
 
   it("computes canAccept with the RPC's listed-copy exclusion on aliased inner rows", async () => {
@@ -923,27 +946,26 @@ describe("listTradeOffers visibility (#715 PR-C)", () => {
     });
 
     const fields = pg.selectCalls[0].fields as Record<string, unknown>;
-    const state = render(fields.acceptState);
-    expect(state.sql).toContain('accept_owned.card_id = "trade_offers"."wanted_card_id"');
+    const counts = render(fields.acceptCounts);
+    expect(counts.sql).toContain('accept_owned.card_id = "trade_offers"."wanted_card_id"');
     // #1792 item 3: ONE pass over the viewer's copies yields both counts, so
     // the second per-state scan (accept_free) no longer exists.
-    expect(state.sql).not.toContain("accept_free");
-    expect(state.sql.match(/FROM "user_cards" AS accept_owned/g)).toHaveLength(1);
-    expect(state.sql).toContain("count(*) FILTER");
+    expect(counts.sql).not.toContain("accept_free");
+    expect(counts.sql.match(/FROM "user_cards" AS accept_owned/g)).toHaveLength(1);
+    expect(counts.sql).toContain("count(*) FILTER");
     // #1791: same exclusion rule as the accept RPC, which now picks payment
     // copies with NOT trade_copy_locked(id) (open offer, auction listing or
     // active bid). Refs #1749 item 3 for the original "own open offers" rule.
-    expect(state.sql).toContain("NOT public.trade_copy_locked(accept_owned.id)");
+    expect(counts.sql).toContain("NOT public.trade_copy_locked(accept_owned.id)");
     // The viewer id is bound once: accept_owned.user_id. Before #1792 the
     // owned count was a separate scalar subquery used by two CASE branches,
     // so it was bound (and evaluated) more often.
-    expect(state.params).toEqual(["viewer-2"]);
-    // The CASE reads the single pair of counts by name instead of repeating
-    // a count(*) subquery per branch.
-    expect(state.sql.match(/count\(\*\)/g)).toHaveLength(2);
-    expect(state.sql).toContain("counts.owned = 0");
-    expect(state.sql).toContain("counts.owned < ");
-    expect(state.sql).toContain("counts.free < ");
+    expect(counts.params).toEqual(["viewer-2"]);
+    // One JSONB object carries both counts to the TypeScript state mapping.
+    expect(counts.sql).toContain("jsonb_build_object");
+    expect(counts.sql.match(/count\(\*\)/g)).toHaveLength(2);
+    expect(counts.sql).toContain("'owned', count(*)");
+    expect(counts.sql).toContain("'free', count(*) FILTER");
   });
 });
 
@@ -1640,10 +1662,10 @@ describe("trade wanted quantity (#1789)", () => {
       const pg = createDbMock({
         selects: [{
           rows: [
-            listRow({ ...OFFER, wanted_quantity: 3 }, { viewerUserId: VIEWER_ID, acceptState: "not_enough" }),
+            listRow({ ...OFFER, wanted_quantity: 3 }, { viewerUserId: VIEWER_ID, acceptCounts: { owned: 2, free: 2 } }),
             listRow(
               { ...OFFER, id: "10000000-0000-4000-8000-000000000002", wanted_quantity: 1 },
-              { viewerUserId: VIEWER_ID, acceptState: "yes" },
+              { viewerUserId: VIEWER_ID, acceptCounts: { owned: 1, free: 1 } },
             ),
           ],
         }],
@@ -1655,6 +1677,7 @@ describe("trade wanted quantity (#1789)", () => {
 
       expect(offers.map((offer) => offer.wantedQuantity)).toEqual([3, 1]);
       expect(offers.map((offer) => offer.canAccept)).toEqual(["not_enough", "yes"]);
+      expect(offers.map((offer) => offer.wantedOwnedCount)).toEqual([2, 1]);
       // 1 page + 1 image mask (#2070).
       expect(roundTrips()).toBe(2);
       // The page statement selects the real column.
@@ -1662,21 +1685,49 @@ describe("trade wanted quantity (#1789)", () => {
         .toBe('"trade_offers"."wanted_quantity"');
     });
 
-    it("compares owned / unlisted copy COUNTS with wanted_quantity (not_owned → not_enough → all_listed → yes)", async () => {
-      const pg = createDbMock({ selects: [{ rows: [] }] });
+    it("selects owned / unlisted copy COUNTS in one pass and derives the states from wanted_quantity", async () => {
+      const pg = createDbMock({
+        selects: [{
+          rows: [
+            listRow({ ...OFFER, wanted_quantity: 3 }, { viewerUserId: VIEWER_ID, acceptCounts: { owned: 0, free: 0 } }),
+            listRow(
+              { ...OFFER, id: "10000000-0000-4000-8000-000000000002", wanted_quantity: 3 },
+              // postgres.js may hand raw JSONB back as a string.
+              { viewerUserId: VIEWER_ID, acceptCounts: JSON.stringify({ owned: 2, free: 2 }) },
+            ),
+            listRow(
+              { ...OFFER, id: "10000000-0000-4000-8000-000000000003", wanted_quantity: 3 },
+              { viewerUserId: VIEWER_ID, acceptCounts: { owned: 3, free: 2 } },
+            ),
+            listRow(
+              { ...OFFER, id: "10000000-0000-4000-8000-000000000004", wanted_quantity: 3 },
+              { viewerUserId: VIEWER_ID, acceptCounts: { owned: 3, free: 3 } },
+            ),
+          ],
+        }],
+      });
       primeDb(pg);
 
       const { listTradeOffers } = await import("@/lib/trade");
+      const { offers } = await listTradeOffers(listInput);
+
+      expect(offers.map((offer) => offer.canAccept)).toEqual([
+        "not_owned",
+        "not_enough",
+        "all_listed",
+        "yes",
+      ]);
+      expect(offers.map((offer) => offer.wantedOwnedCount)).toEqual([0, 2, 3, 3]);
+
+      const sqlMock = createDbMock({ selects: [{ rows: [] }] });
+      primeDb(sqlMock);
+
       await listTradeOffers(listInput);
 
-      const { sql } = render((pg.selectCalls[0].fields as Record<string, unknown>).acceptState);
-      expect(sql).toContain("count(*) AS owned");
+      const { sql } = render((sqlMock.selectCalls[0].fields as Record<string, unknown>).acceptCounts);
+      expect(sql).toContain("'owned', count(*)");
       expect(sql).toContain("count(*) FILTER");
-      expect(sql).toContain("'not_enough'");
-      expect(sql).toContain('"trade_offers"."wanted_quantity"');
-      const order = ["'not_owned'", "'not_enough'", "'all_listed'", "'yes'"].map((label) => sql.indexOf(label));
-      expect(order.every((index) => index >= 0)).toBe(true);
-      expect([...order].sort((a, b) => a - b)).toEqual(order);
+      expect(sql).toContain("jsonb_build_object");
     });
 
     it("does not retry an unrelated 42703", async () => {
@@ -1885,7 +1936,7 @@ describe("trade wantable restriction (#1790)", () => {
       const pg = createDbMock({
         selects: [
           { error: MISSING_WANTABLE_COLUMN },
-          { rows: [listRow(OFFER, { viewerUserId: VIEWER_ID, acceptState: "yes" })] },
+          { rows: [listRow(OFFER, { viewerUserId: VIEWER_ID, acceptCounts: { owned: 1, free: 1 } })] },
         ],
       });
       primeDb(pg);
@@ -2145,9 +2196,9 @@ describe("trade copy locks / auction deploy window (#1791)", () => {
       const { listTradeOffers } = await import("@/lib/trade");
       await listTradeOffers({ streamerId: STREAMER_ID, scope: "in_channel", page: 1, twitchUserId: "viewer-2" });
       expect(pg.selectCalls).toHaveLength(2);
-      const state = render((pg.selectCalls[1].fields as Record<string, unknown>).acceptState);
-      expect(state.sql).not.toContain("trade_copy_locked");
-      expect(state.sql).toContain("open_listing.offered_user_card_id = accept_owned.id");
+      const counts = render((pg.selectCalls[1].fields as Record<string, unknown>).acceptCounts);
+      expect(counts.sql).not.toContain("trade_copy_locked");
+      expect(counts.sql).toContain("open_listing.offered_user_card_id = accept_owned.id");
     });
 
     it("listTradeableOwnedCopies: deploy window retries isListed with the pre-auction rule", async () => {
