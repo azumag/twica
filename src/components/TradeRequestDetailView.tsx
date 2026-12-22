@@ -18,6 +18,7 @@ import type {
 } from "@/lib/trade-requests";
 import TradeAcceptModal from "./TradeAcceptModal";
 import TradeCardSummary from "./TradeCardSummary";
+import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
 import { useTradeCardLabel } from "@/lib/trade-card-label";
 
 export type TradeRequestProposalCatalogEntry = {
@@ -88,6 +89,8 @@ export default function TradeRequestDetailView({
   const t = useTranslations("trade");
   const router = useRouter();
   const cardLabel = useTradeCardLabel();
+  const { mode: maintenanceMode } = useMaintenanceStatus();
+  const writeBlocked = maintenanceMode !== "off";
   const { request, proposals } = detail;
   const isOwnRequest = request.isOwnRequest === true;
   const isOpen = request.status === "open";
@@ -101,10 +104,21 @@ export default function TradeRequestDetailView({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [noticeText, setNoticeText] = useState<string | null>(null);
   const [accepting, setAccepting] = useState<
-    | { kind: "choice"; position: number; requestId: string }
-    | { kind: "proposal"; proposal: TradeRequestProposalDto; requestId: string }
+    | { kind: "choice"; position: number; requestId: string; actionKey: string }
+    | { kind: "proposal"; proposal: TradeRequestProposalDto; requestId: string; actionKey: string }
     | null
   >(null);
+  // モーダルを閉じて開き直しても、同じ操作の冪等キーを再利用する
+  // （応答が失われた後の再試行をサーバーが成功として返せるように）。
+  const actionRequestIdsRef = useRef(new Map<string, string>());
+  const requestIdForAction = (actionKey: string) => {
+    let id = actionRequestIdsRef.current.get(actionKey);
+    if (!id) {
+      id = crypto.randomUUID();
+      actionRequestIdsRef.current.set(actionKey, id);
+    }
+    return id;
+  };
 
   // 提案フォーム
   const catalog = proposalCatalog ?? [];
@@ -118,6 +132,10 @@ export default function TradeRequestDetailView({
   const proposalWantedSelected = proposalCards.some((card) => card.cardId === proposalWantedCardId);
   const myProposals = proposals.filter((proposal) => proposal.isOwnProposal === true);
   const activeOwnProposal = myProposals.find((proposal) => proposal.status === "active") ?? null;
+  const secondaryProposals = myProposals.filter(
+    (proposal) =>
+      !(isOpen && isOpenMode && !isOwnRequest && proposal.id === activeOwnProposal?.id),
+  );
 
   const runAction = async (key: string, url: string, confirmMessage: string) => {
     if (busy !== null) return;
@@ -220,13 +238,15 @@ export default function TradeRequestDetailView({
             request.wantedOwnedCount,
           )}
           requestId={accepting.requestId}
-          writeBlocked={false}
+          writeBlocked={writeBlocked}
           submitUrl={`/api/trades/requests/${request.id}/accept`}
           submitBody={(requestId) => ({
             requestId,
             chosenPosition: accepting.position,
           })}
-          onCompleted={() => {}}
+          onCompleted={() => {
+            actionRequestIdsRef.current.delete(accepting.actionKey);
+          }}
           onClose={closeAccept}
           successTitle={t("confirmModalSuccess")}
         />
@@ -244,10 +264,12 @@ export default function TradeRequestDetailView({
             proposal.wantedOwnedCount,
           )}
           requestId={accepting.requestId}
-          writeBlocked={false}
+          writeBlocked={writeBlocked}
           submitUrl={`/api/trades/requests/${request.id}/proposals/${proposal.id}/accept`}
           submitBody={(requestId) => ({ requestId })}
-          onCompleted={() => {}}
+          onCompleted={() => {
+            actionRequestIdsRef.current.delete(accepting.actionKey);
+          }}
           onClose={closeAccept}
           successTitle={t("confirmModalSuccess")}
         />
@@ -368,7 +390,8 @@ export default function TradeRequestDetailView({
                       setAccepting({
                         kind: "choice",
                         position: selectedChoice.position,
-                        requestId: crypto.randomUUID(),
+                        requestId: requestIdForAction(`choice:${selectedChoice.position}`),
+                        actionKey: `choice:${selectedChoice.position}`,
                       });
                     }
                   }}
@@ -572,7 +595,8 @@ export default function TradeRequestDetailView({
                             setAccepting({
                               kind: "proposal",
                               proposal,
-                              requestId: crypto.randomUUID(),
+                              requestId: requestIdForAction(`proposal:${proposal.id}`),
+                              actionKey: `proposal:${proposal.id}`,
                             })
                           }
                           className={PRIMARY_BUTTON}
@@ -596,13 +620,13 @@ export default function TradeRequestDetailView({
         </section>
       )}
 
-      {myProposals.length > 0 && !isOwnRequest && (
+      {secondaryProposals.length > 0 && !isOwnRequest && (
         <section aria-labelledby="request-my-proposals-heading" className="rounded-xl bg-gray-800 p-4">
           <h2 id="request-my-proposals-heading" className="mb-3 text-lg font-semibold text-white">
             {t("requestMyProposalTitle")}
           </h2>
           <ul className="flex flex-col gap-3">
-            {myProposals.map((proposal) => (
+            {secondaryProposals.map((proposal) => (
               <li key={proposal.id} className="rounded-lg border border-gray-700 bg-gray-900/30 p-3">
                 <span className="mb-2 inline-block rounded border border-gray-600 px-2 py-0.5 text-xs text-gray-300">
                   {t(proposalStatusKey(proposal.status))}

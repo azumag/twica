@@ -5,6 +5,7 @@ import {
   type WantableCard,
 } from "@/lib/trade";
 import type { TradeRequestDto } from "@/lib/trade-requests";
+import { loadAllowedWantedByOffered } from "@/lib/trade-wanted-restrictions";
 import { logger } from "@/lib/logger";
 
 export type TradeRequestProposalCatalogEntry = {
@@ -47,6 +48,25 @@ export async function loadTradeRequestProposalCatalog(input: {
     );
     for (const entry of partnerEntries) {
       if (entry.cards.length > 0) entries.push(entry);
+    }
+    // A の配信者が交換対象の制限（allowlist）を持つ場合、提案で求める B も
+    // その許可済みカードに絞る（RPC で 409 になるカードを並べない）。
+    const wantedCardId = input.request.wantedCardId;
+    if (wantedCardId) {
+      const selectable = new Set(
+        entries.flatMap((entry) => entry.cards.map((card) => card.cardId)),
+      );
+      const allowedMap = await loadAllowedWantedByOffered([wantedCardId], selectable);
+      const allowed = allowedMap[wantedCardId];
+      if (allowed) {
+        const allowedSet = new Set(allowed);
+        return entries
+          .map((entry) => ({
+            ...entry,
+            cards: entry.cards.filter((card) => allowedSet.has(card.cardId)),
+          }))
+          .filter((entry) => entry.cards.length > 0);
+      }
     }
     return entries;
   } catch (error) {

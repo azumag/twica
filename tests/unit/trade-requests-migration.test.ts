@@ -324,6 +324,14 @@ describe("trade requests migration: RPC の検証順序", () => {
     expect(replay).toBeLessThan(notOpen);
     expect(body).toContain("SET status = 'lost'");
     expect(body).toContain("INSERT INTO public.trade_offers");
+    // A（募集の欲しいカード）の削除だけが募集全体と全 active 提案を閉じる。
+    // 提案側の求めるカード B が削除された場合は、その提案だけを cancelled にする。
+    expect(body).toMatch(
+      /IF v_request\.wanted_card_id IS NULL THEN[\s\S]*?WHERE request_id = v_request\.id AND status = 'active';/,
+    );
+    expect(body).toMatch(
+      /IF v_proposal\.offered_card_id IS NULL\n\s+OR v_proposal\.wanted_card_id IS NULL THEN\n\s+UPDATE public\.trade_request_proposals\n\s+SET status = 'cancelled', updated_at = now\(\)\n\s+WHERE id = v_proposal\.id;/,
+    );
   });
 });
 

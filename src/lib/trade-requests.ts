@@ -747,7 +747,13 @@ export async function listMyTradeRequests(twitchUserId: string): Promise<{
           eq(offeredStreamerMeta.id, tradeRequestsTable.offered_streamer_id),
         )
         .where(eq(tradeRequestsTable.requester_user_id, viewerUserId))
-        .orderBy(desc(tradeRequestsTable.created_at), desc(tradeRequestsTable.id))
+        // 進行中（open）を必ず先頭に残す。終了済みが50件を超えても
+        // キャンセルが必要な自分の募集が一覧から押し出されないようにする。
+        .orderBy(
+          sql`CASE WHEN ${tradeRequestsTable.status} = 'open' THEN 0 ELSE 1 END`,
+          desc(tradeRequestsTable.created_at),
+          desc(tradeRequestsTable.id),
+        )
         .limit(50);
     },
     "trade-requests:mine-list",
@@ -846,7 +852,13 @@ async function loadProposalRows(input: {
           eq(proposalWantedStreamerMeta.id, tradeRequestProposalsTable.wanted_streamer_id),
         )
         .where(and(...conditions))
-        .orderBy(desc(tradeRequestProposalsTable.created_at), desc(tradeRequestProposalsTable.id))
+        // active を必ず先頭に残す（終了済みが50件を超えても提出中・採用待ちの
+        // 提案が一覧から押し出されないようにする）。
+        .orderBy(
+          sql`CASE WHEN ${tradeRequestProposalsTable.status} = 'active' THEN 0 ELSE 1 END`,
+          desc(tradeRequestProposalsTable.created_at),
+          desc(tradeRequestProposalsTable.id),
+        )
         .limit(50);
     },
     "trade-requests:proposals",
@@ -939,7 +951,7 @@ export async function getTradeRequestDetail(input: {
         ];
         const visibility = viewerUserId
           ? or(
-              ...publicConditions,
+              and(...publicConditions)!,
               eq(tradeRequestsTable.requester_user_id, viewerUserId),
               eq(tradeRequestsTable.accepted_by_user_id, viewerUserId),
               sql<boolean>`EXISTS (
@@ -1119,8 +1131,33 @@ export async function createTradeRequest(input: {
     })),
   };
   item.dto.choices = item.choices.map(({ dto: choice }) => choice);
-  const [masked] = await maskRequestDtos([item], requestRow.requester_user_id);
-  return { kind: "ok", request: masked! };
+  try {
+    const [masked] = await maskRequestDtos([item], requestRow.requester_user_id);
+    return { kind: "ok", request: masked! };
+  } catch (error) {
+    // COMMIT 後のマスク読み取り失敗で、成立済みの募集作成を 500 にしない。
+    // 名前・画像・番号は fail-closed で空にする。
+    logger.warn("trade request: post-commit card mask failed; returning blank snapshots", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    const blank = (snapshot: TradeCardSnapshot): TradeCardSnapshot => ({
+      ...snapshot,
+      name: "",
+      imageUrl: null,
+      collectionNumber: null,
+    });
+    return {
+      kind: "ok",
+      request: {
+        ...item.dto,
+        wantedCard: blank(item.dto.wantedCard),
+        choices: item.dto.choices.map((choice) => ({
+          ...choice,
+          card: blank(choice.card),
+        })),
+      },
+    };
+  }
 }
 
 /** 募集のキャンセル（募集主のみ）。 */

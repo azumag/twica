@@ -1370,15 +1370,23 @@ BEGIN
   END IF;
 
   -- A の定義が削除済みなら募集と全 active 提案を閉じる。
-  IF v_request.wanted_card_id IS NULL
-     OR v_proposal.offered_card_id IS NULL
-     OR v_proposal.wanted_card_id IS NULL THEN
+  IF v_request.wanted_card_id IS NULL THEN
     UPDATE public.trade_requests SET status = 'cancelled', updated_at = now()
     WHERE id = v_request.id;
     UPDATE public.trade_request_proposals
     SET status = 'cancelled', updated_at = now()
     WHERE request_id = v_request.id AND status = 'active';
     RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
+  END IF;
+
+  -- 提案側のカード（A のコピーまたは求める B）だけが削除された場合は、
+  -- その提案だけを閉じる。無関係な他の提案や募集全体を巻き込まない。
+  IF v_proposal.offered_card_id IS NULL
+     OR v_proposal.wanted_card_id IS NULL THEN
+    UPDATE public.trade_request_proposals
+    SET status = 'cancelled', updated_at = now()
+    WHERE id = v_proposal.id;
+    RETURN jsonb_build_object('success', false, 'error', 'PROPOSAL_INVALID');
   END IF;
 
   IF v_proposal.offered_card_id <> v_request.wanted_card_id THEN

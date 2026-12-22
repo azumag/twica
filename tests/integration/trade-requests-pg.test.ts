@@ -73,8 +73,10 @@ async function cleanup() {
   await sql`DELETE FROM trade_offers WHERE offerer_user_id IN (${users}) OR accepted_by_user_id IN (${users})`;
   await sql`DELETE FROM user_cards WHERE user_id IN (${users})`;
   await sql`DELETE FROM users WHERE twitch_user_id LIKE ${`${USER_PREFIX}%`}`;
-  await sql`DELETE FROM cards WHERE streamer_id IN (${S1}, ${S2})`;
-  await sql`DELETE FROM streamers WHERE id IN (${S1}, ${S2})`;
+  await sql`DELETE FROM cards WHERE streamer_id IN (
+    SELECT id FROM streamers WHERE twitch_user_id LIKE ${`${USER_PREFIX}%`}
+  )`;
+  await sql`DELETE FROM streamers WHERE twitch_user_id LIKE ${`${USER_PREFIX}%`}`;
 }
 
 async function seed() {
@@ -592,5 +594,251 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     // Only one of the two A copies moved to u1; loser keeps their copy.
     const aOwners = await Promise.all([ownerOf(a2!), ownerOf(a3!)]);
     expect(aOwners.filter((owner) => owner === u1.id)).toHaveLength(1);
+  });
+
+  it("detail visibility: hidden candidates or disabled channel deny third parties but keep parties", async () => {
+    const u1 = await newUser("hiddendetail-u1");
+    const u2 = await newUser("hiddendetail-u2");
+    const privStreamer = randomUUID();
+    const privA = randomUUID();
+    const privB = randomUUID();
+    const privKey = `${USER_PREFIX}priv-${privStreamer.slice(0, 8)}`;
+    await sql!`
+      INSERT INTO streamers (id, twitch_user_id, twitch_username, twitch_display_name,
+        trade_enabled, cross_channel_trade_enabled, show_unowned_cards)
+      VALUES (${privStreamer}::uuid, ${privKey}, ${privKey}, 'Private Detail', true, true, false)`;
+    await sql!`INSERT INTO cards (id, streamer_id, name, rarity, drop_rate, is_active)
+      VALUES (${privA}::uuid, ${privStreamer}::uuid, 'Private A', 'common', 0.1, true),
+             (${privB}::uuid, ${privStreamer}::uuid, 'Private B', 'common', 0.1, true)`;
+    await giveCopies(u1, privA, 1);
+    await giveCopies(u1, privB, 1);
+    await giveCopies(u1, B, 1);
+
+    const { createTradeRequest, getTradeRequestDetail, cancelTradeRequest } =
+      await import("@/lib/trade-requests");
+    const hidden = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: privA,
+      choiceCardIds: [privB],
+      requestId: randomUUID(),
+    });
+    if (hidden.kind !== "ok") throw new Error("hidden create failed");
+    // 第三者は非公開カードの募集詳細を取得できない（募集主は取得できる）。
+    expect(await getTradeRequestDetail({ requestId: hidden.request.id, twitchUserId: u2.twitch }))
+      .toBeNull();
+    expect(await getTradeRequestDetail({ requestId: hidden.request.id })).toBeNull();
+    expect(
+      (await getTradeRequestDetail({ requestId: hidden.request.id, twitchUserId: u1.twitch }))
+        ?.request.id,
+    ).toBe(hidden.request.id);
+
+    // チャネルのトレード設定をオフにすると、公開カードの募集でも第三者は見えない。
+    const publicRequest = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [B],
+      requestId: randomUUID(),
+    });
+    if (publicRequest.kind !== "ok") throw new Error("public create failed");
+    expect(
+      (await getTradeRequestDetail({
+        requestId: publicRequest.request.id,
+        twitchUserId: u2.twitch,
+      }))?.request.id,
+    ).toBe(publicRequest.request.id);
+    await sql!`UPDATE streamers SET trade_enabled = false WHERE id = ${S1}::uuid`;
+    try {
+      expect(
+        await getTradeRequestDetail({
+          requestId: publicRequest.request.id,
+          twitchUserId: u2.twitch,
+        }),
+      ).toBeNull();
+      expect(
+        (await getTradeRequestDetail({
+          requestId: publicRequest.request.id,
+          twitchUserId: u1.twitch,
+        }))?.request.id,
+      ).toBe(publicRequest.request.id);
+    } finally {
+      await sql!`UPDATE streamers SET trade_enabled = true WHERE id = ${S1}::uuid`;
+    }
+
+    // キャンセル済みの募集は当事者以外に見えない。
+    expect(
+      await cancelTradeRequest({
+        twitchUserId: u1.twitch,
+        requestId: publicRequest.request.id,
+      }),
+    ).toEqual({ kind: "ok", id: publicRequest.request.id });
+    expect(
+      await getTradeRequestDetail({
+        requestId: publicRequest.request.id,
+        twitchUserId: u2.twitch,
+      }),
+    ).toBeNull();
+    expect(
+      (await getTradeRequestDetail({
+        requestId: publicRequest.request.id,
+        twitchUserId: u1.twitch,
+      }))?.request.status,
+    ).toBe("cancelled");
+  });
+
+  it("deleting a proposal's wanted card cancels only that proposal, not the request", async () => {
+    const u1 = await newUser("delb-u1");
+    const u2 = await newUser("delb-u2");
+    const u3 = await newUser("delb-u3");
+    await giveCopies(u1, D, 1);
+    await giveCopies(u1, E, 1);
+    const [a2] = await giveCopies(u2, A, 1);
+    const [a3] = await giveCopies(u3, A, 1);
+    const extraCard = randomUUID();
+    await sql!`INSERT INTO cards (id, streamer_id, name, rarity, drop_rate, is_active)
+      VALUES (${extraCard}::uuid, ${S2}::uuid, 'Delete Me', 'common', 0.1, true)`;
+    await giveCopies(u1, extraCard, 1);
+
+    const {
+      createTradeRequest,
+      createTradeRequestProposal,
+      acceptTradeRequestProposal,
+      getTradeRequestDetail,
+    } = await import("@/lib/trade-requests");
+    const created = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [],
+      requestId: randomUUID(),
+    });
+    if (created.kind !== "ok") throw new Error("create failed");
+    const requestId = created.request.id;
+    const p2 = await createTradeRequestProposal({
+      twitchUserId: u2.twitch,
+      requestId,
+      wantedCardId: extraCard,
+      requestIdempotency: randomUUID(),
+    });
+    if (p2.kind !== "ok") throw new Error("proposal 2 failed");
+    const p3 = await createTradeRequestProposal({
+      twitchUserId: u3.twitch,
+      requestId,
+      wantedCardId: D,
+      requestIdempotency: randomUUID(),
+    });
+    if (p3.kind !== "ok") throw new Error("proposal 3 failed");
+
+    // Delete only the wanted card B of p2. Deleting cards may cascade user_cards;
+    // remove the copies first so the test focuses on the proposal handling.
+    await sql!`DELETE FROM user_cards WHERE card_id = ${extraCard}::uuid`;
+    await sql!`DELETE FROM cards WHERE id = ${extraCard}::uuid`;
+
+    const result = await acceptTradeRequestProposal({
+      twitchUserId: u1.twitch,
+      requestId,
+      proposalId: p2.proposalId,
+      requestIdempotency: randomUUID(),
+    });
+    expect(result).toEqual({ kind: "error", code: "PROPOSAL_INVALID" });
+    const rows = await sql!`
+      SELECT status FROM trade_requests WHERE id = ${requestId}::uuid`;
+    expect(rows[0].status).toBe("open");
+    const proposals = await sql!`
+      SELECT id, status FROM trade_request_proposals WHERE request_id = ${requestId}::uuid`;
+    expect(proposals.find((row) => row.id === p2.proposalId)?.status).toBe("cancelled");
+    expect(proposals.find((row) => row.id === p3.proposalId)?.status).toBe("active");
+    // Other proposal is still acceptable.
+    const detail = await getTradeRequestDetail({ requestId, twitchUserId: u1.twitch });
+    expect(detail?.proposals.some((proposal) => proposal.id === p3.proposalId)).toBe(true);
+    expect(await ownerOf(a2!)).toBe(u2.id);
+    expect(await ownerOf(a3!)).toBe(u3.id);
+    const accepted = await acceptTradeRequestProposal({
+      twitchUserId: u1.twitch,
+      requestId,
+      proposalId: p3.proposalId,
+      requestIdempotency: randomUUID(),
+    });
+    expect(accepted.kind).toBe("ok");
+  });
+
+  it("active requests/proposals stay visible even when more than 50 ended rows exist", async () => {
+    const u1 = await newUser("order-u1");
+    const u2 = await newUser("order-u2");
+    const u3 = await newUser("order-u3");
+    await giveCopies(u1, D, 1);
+    const [a2] = await giveCopies(u2, A, 1);
+    const [a3] = await giveCopies(u3, A, 1);
+
+    const { createTradeRequest, createTradeRequestProposal, getTradeRequestDetail, listMyTradeRequests } =
+      await import("@/lib/trade-requests");
+    const open = await createTradeRequest({
+      twitchUserId: u1.twitch,
+      wantedCardId: A,
+      choiceCardIds: [],
+      requestId: randomUUID(),
+    });
+    if (open.kind !== "ok") throw new Error("open create failed");
+    const active = await createTradeRequestProposal({
+      twitchUserId: u3.twitch,
+      requestId: open.request.id,
+      wantedCardId: D,
+      requestIdempotency: randomUUID(),
+    });
+    if (active.kind !== "ok") throw new Error("active proposal failed");
+
+    // Insert 60 older-ended-looking (but newer created_at) withdrawn proposals
+    // after the active one, which used to push the active proposal out of the
+    // limit(50) result.
+    for (let i = 0; i < 60; i += 1) {
+      await sql!`
+        INSERT INTO trade_request_proposals (
+          request_id, proposer_user_id, offered_user_card_id, offered_card_id, offered_streamer_id,
+          offered_card_snapshot, wanted_card_id, wanted_streamer_id, wanted_card_snapshot,
+          status, request_idempotency, created_at, updated_at
+        ) VALUES (
+          ${open.request.id}::uuid, ${u2.id}::uuid, ${a2!}::uuid, ${A}::uuid, ${S1}::uuid,
+          '{"name":"Card A","rarity":"common","imageUrl":null}'::jsonb,
+          ${D}::uuid, ${S2}::uuid, '{"name":"Card D","rarity":"common","imageUrl":null}'::jsonb,
+          'withdrawn', ${randomUUID()}::uuid, now() + make_interval(secs => ${100 + i}), now()
+        )`;
+    }
+    const detail = await getTradeRequestDetail({
+      requestId: open.request.id,
+      twitchUserId: u1.twitch,
+    });
+    expect(detail?.proposals.some((proposal) => proposal.id === active.proposalId)).toBe(true);
+    expect(detail?.proposals).toHaveLength(50);
+
+    // listMyTradeRequests for the proposer also keeps the active proposal ahead
+    // of 60 newer withdrawn own proposals.
+    for (let i = 0; i < 60; i += 1) {
+      await sql!`
+        INSERT INTO trade_request_proposals (
+          request_id, proposer_user_id, offered_user_card_id, offered_card_id, offered_streamer_id,
+          offered_card_snapshot, wanted_card_id, wanted_streamer_id, wanted_card_snapshot,
+          status, request_idempotency, created_at, updated_at
+        ) VALUES (
+          ${open.request.id}::uuid, ${u3.id}::uuid, ${a3!}::uuid, ${A}::uuid, ${S1}::uuid,
+          '{"name":"Card A","rarity":"common","imageUrl":null}'::jsonb,
+          ${D}::uuid, ${S2}::uuid, '{"name":"Card D","rarity":"common","imageUrl":null}'::jsonb,
+          'withdrawn', ${randomUUID()}::uuid, now() + make_interval(secs => ${200 + i}), now()
+        )`;
+    }
+    const mineU3 = await listMyTradeRequests(u3.twitch);
+    expect(mineU3.proposals.some((proposal) => proposal.id === active.proposalId)).toBe(true);
+    expect(mineU3.proposals).toHaveLength(50);
+
+    // Own open request stays first even with 60 newer cancelled requests.
+    for (let i = 0; i < 60; i += 1) {
+      await sql!`
+        INSERT INTO trade_requests (
+          requester_user_id, wanted_card_id, wanted_streamer_id, wanted_card_snapshot,
+          mode, request_id, status, created_at, updated_at
+        ) VALUES (
+          ${u1.id}::uuid, ${A}::uuid, ${S1}::uuid, '{"name":"Card A","rarity":"common","imageUrl":null}'::jsonb,
+          'open', ${randomUUID()}::uuid, 'cancelled', now() + make_interval(secs => ${300 + i}), now()
+        )`;
+    }
+    const mineU1 = await listMyTradeRequests(u1.twitch);
+    expect(mineU1.requests.some((request) => request.id === open.request.id)).toBe(true);
   });
 });

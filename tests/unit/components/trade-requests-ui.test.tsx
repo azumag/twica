@@ -489,6 +489,29 @@ describe("TradeRequestDetailView", () => {
     expect(await screen.findByText(ja.requestProposalCreated)).toBeInTheDocument();
   });
 
+  it("open: renders an active own proposal only once on the detail view", () => {
+    const openRequest = request({
+      mode: "open",
+      choices: [],
+      offeredStreamerId: null,
+      offeredStreamer: null,
+      canAccept: "yes",
+      wantedOwnedCount: 1,
+    });
+    wrap(
+      <TradeRequestDetailView
+        detail={{
+          request: openRequest,
+          proposals: [proposal({ isOwnProposal: true })],
+        }}
+        isLoggedIn
+        loginHref="/login"
+        proposalCatalog={[]}
+      />,
+    );
+    expect(screen.getAllByText(ja.requestProposalWithdrawButton)).toHaveLength(1);
+  });
+
   it("open: explains when the viewer does not own the wanted card", () => {
     wrap(
       <TradeRequestDetailView
