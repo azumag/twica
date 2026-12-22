@@ -404,6 +404,37 @@ describe("TradeRequestDetailView", () => {
     expect(screen.queryByRole("button", { name: ja.requestAcceptChoiceButton })).toBeNull();
   });
 
+  it("choice: reuses the idempotency requestId when the accept modal is closed and reopened", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(503, { code: "TRADE_REQUEST_BUSY" }))
+      .mockResolvedValueOnce(jsonResponse(200, { success: true }));
+    wrap(
+      <TradeRequestDetailView
+        detail={{ request: request(), proposals: [] }}
+        isLoggedIn
+        loginHref="/login"
+        proposalCatalog={null}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: ja.requestAcceptChoiceButton }));
+    let dialog = await screen.findByRole("dialog", { name: ja.confirmModalTitle });
+    fireEvent.click(within(dialog).getByRole("button", { name: ja.confirmModalSubmitButton }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(ja.errorTradeRequestBusy);
+    fireEvent.click(within(dialog).getByRole("button", { name: ja.confirmModalCancelButton }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: ja.confirmModalTitle })).toBeNull(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: ja.requestAcceptChoiceButton }));
+    dialog = await screen.findByRole("dialog", { name: ja.confirmModalTitle });
+    fireEvent.click(within(dialog).getByRole("button", { name: ja.confirmModalSubmitButton }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const firstBody = JSON.parse(fetchMock.mock.calls[0]![1].body);
+    const secondBody = JSON.parse(fetchMock.mock.calls[1]![1].body);
+    expect(secondBody.requestId).toBe(firstBody.requestId);
+    expect(secondBody.chosenPosition).toBe(1);
+  });
+
   it("choice: anonymous sees login link", () => {
     wrap(
       <TradeRequestDetailView

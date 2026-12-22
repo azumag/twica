@@ -132,9 +132,10 @@ export default function TradeRequestDetailView({
   const proposalWantedSelected = proposalCards.some((card) => card.cardId === proposalWantedCardId);
   const myProposals = proposals.filter((proposal) => proposal.isOwnProposal === true);
   const activeOwnProposal = myProposals.find((proposal) => proposal.status === "active") ?? null;
+  const showsActiveOwnProposal = isOpen && activeOwnProposal !== null;
   const secondaryProposals = myProposals.filter(
     (proposal) =>
-      !(isOpen && isOpenMode && !isOwnRequest && proposal.id === activeOwnProposal?.id),
+      !(showsActiveOwnProposal && activeOwnProposal && proposal.id === activeOwnProposal.id),
   );
 
   const runAction = async (key: string, url: string, confirmMessage: string) => {
@@ -430,7 +431,7 @@ export default function TradeRequestDetailView({
               )}
             </p>
           )}
-          {activeOwnProposal && (
+          {showsActiveOwnProposal && activeOwnProposal && (
             <div className="rounded-lg border border-gray-700 bg-gray-900/30 p-3">
               <p className="mb-2 text-sm font-semibold text-gray-200">
                 {t("requestMyProposalTitle")}
