@@ -75,6 +75,16 @@ const ALL_CODES: Record<TradeApiErrorCode, true> = {
   PROPOSAL_ALREADY_EXISTS: true,
   PROPOSAL_INVALID: true,
   PROPOSAL_LIMIT: true,
+  // 20261224000000: direct offers
+  DIRECT_OFFER_DISABLED: true,
+  DIRECT_OFFER_NOT_READY: true,
+  DIRECT_OFFER_NOT_FOUND: true,
+  DIRECT_OFFER_NOT_OPEN: true,
+  DIRECT_OFFER_UNAVAILABLE: true,
+  DIRECT_OFFER_LIMIT: true,
+  DIRECT_OFFER_ALREADY_SENT: true,
+  DIRECT_OFFER_RECIPIENT_UNAVAILABLE: true,
+  DIRECT_OFFER_CONFLICT: true,
 };
 
 function jsonResponse(status: number, body: unknown) {

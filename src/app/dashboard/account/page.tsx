@@ -5,6 +5,10 @@ import { getUserPlan } from "@/lib/plan";
 import { getTwitchSubRow } from "@/lib/user-data";
 import { getStreamerCollectionSettings } from "@/lib/dashboard-data";
 import { getTradeWantedRestrictionSettings } from "@/lib/trade-wanted-restrictions";
+import {
+  getDirectOfferShowName,
+  getDirectOfferStreamerSettings,
+} from "@/lib/trade-direct-offers";
 import { getCardExchangeRuleSettings } from "@/lib/card-exchange/streamer-rules";
 import { LanguageSwitcherSettings } from "@/components/LanguageSwitcher";
 import SupportPlanSection from "@/components/SupportPlanSection";
@@ -14,6 +18,10 @@ import CardVisibilitySettings from "@/components/CardVisibilitySettings";
 import AlbumDisplaySettings from "@/components/AlbumDisplaySettings";
 import DuplicateDisplayTierSettings from "@/components/DuplicateDisplayTierSettings";
 import TradeSettings from "@/components/TradeSettings";
+import {
+  DirectOfferNameSetting,
+  DirectOfferStreamerSettingsPanel,
+} from "@/components/DirectOfferSettings";
 import CardExchangeSettings from "@/components/CardExchangeSettings";
 import {
   CARD_EXCHANGE_UI_VISIBLE,
@@ -71,6 +79,18 @@ export default async function AccountSettingsPage() {
       ? await getTradeWantedRestrictionSettings(collectionSettings.streamerId)
       : null;
 
+  // オファー設定の初期値（20261224000000）。飾りではなく保存できる設定欄なので、読めなかった
+  // とき（migration 適用前を含む）は既定値を見せず、欄ごと隠す。既定値のまま保存されて
+  // 実際の設定を上書きするのを防ぐため。
+  const [offerShowName, offerStreamerSettings] = CARD_TRADE_UI_VISIBLE
+    ? await Promise.all([
+        getDirectOfferShowName(session.twitchUserId).catch(() => null),
+        collectionSettings
+          ? getDirectOfferStreamerSettings(collectionSettings.streamerId).catch(() => null)
+          : null,
+      ])
+    : [null, null];
+
   // 公式交換所のルール設定の初期値。公開前(CARD_EXCHANGE_UI_VISIBLE=false)は読まない。
   // 取得に失敗した場合は null で、設定欄は「準備中」になる。
   const cardExchangeSettings =
@@ -112,6 +132,9 @@ export default async function AccountSettingsPage() {
           broadcasterType={session.broadcasterType}
           initialEnabled={session.channelPointsEnabled === true}
         />
+
+        {/* オファーの相手に名前を見せるか（全員向け・既定は匿名） */}
+        {offerShowName !== null && <DirectOfferNameSetting initialShowName={offerShowName} />}
 
         {/* 配信者向け: コレクション公開設定とカードトレード設定 (#715 §6.7)
             配信設定(/dashboard/settings)ではなく視聴者向けコレクション/トレードの
@@ -173,6 +196,10 @@ export default async function AccountSettingsPage() {
                 currentCrossChannelTradeEnabled={collectionSettings.crossChannelTradeEnabled}
                 restrictionSettings={tradeRestrictionSettings}
               />
+            )}
+            {/* オファー（既定はオフのオプトイン）。トレードの許可が前提なので直後に置く。 */}
+            {offerStreamerSettings && (
+              <DirectOfferStreamerSettingsPanel initialSettings={offerStreamerSettings} />
             )}
             {/* 公式交換所の交換ルール(tasks/plans/card-exchange-shop.md §6.1)。
                 preview で確認が終わるまで CARD_EXCHANGE_UI_VISIBLE=false で隠す(§6.3)。 */}

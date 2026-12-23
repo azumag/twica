@@ -748,7 +748,7 @@
   },
   "trade": {
     "hubTitle": "Trade",
-    "hubTabsLabel": "Switch between trade and exchange shop",
+    "hubTabsLabel": "Switch trade views",
     "hubTabTrade": "Trade",
     "hubTabExchange": "Exchange shop",
     "hubExchangeTitle": "Streamers with an exchange shop",
@@ -1150,7 +1150,124 @@
     "errorProposalNotActive": "This proposal is no longer active",
     "errorProposalAlreadyExists": "You already have an active proposal on this request",
     "errorProposalInvalid": "This proposal can no longer be completed",
-    "errorProposalLimit": "You have reached the maximum number of proposals"
+    "errorProposalLimit": "You have reached the maximum number of proposals",
+    "directOfferListedNotice": "Your offer was sent",
+    "hubTabOffers": "Direct offers",
+    "tabDirectOffer": "Direct offers",
+    "createKindDirectOffer": "Direct offer",
+    "createKindDirectOfferHelp": "Find someone who owns the card you want and propose a trade",
+    "errorDirectOfferDisabled": "This streamer does not allow direct offers.",
+    "errorDirectOfferNotReady": "Direct offers are not available yet. Please try again later.",
+    "errorDirectOfferNotFound": "The direct offer could not be found.",
+    "errorDirectOfferNotOpen": "This direct offer has already ended.",
+    "errorDirectOfferUnavailable": "This direct offer cannot be completed right now. Choose another card or try again later.",
+    "errorDirectOfferLimit": "You have reached the limit of open direct offers and trade requests (max 10 combined).",
+    "errorDirectOfferAlreadySent": "You already have an open direct offer to this person for the same card.",
+    "errorDirectOfferRecipientUnavailable": "You cannot send an offer to this person right now. Please choose someone else.",
+    "errorDirectOfferConflict": "This conflicts with an earlier action. Please reload the page."
+  },
+  "directOffers": {
+    "backToHub": "Back to direct offers",
+    "createTitle": "Send a direct offer",
+    "loadError": "Could not load direct offers. Please reload in a little while.",
+    "collectionUnavailable": "Direct offers are not available for this collection.",
+    "stepCollection": "Collection",
+    "stepWanted": "Card you want",
+    "stepPartner": "Trade partner",
+    "wantedTitle": "Choose the card you want",
+    "wantedHelp": "Only cards that someone else owns are shown.",
+    "wantedEmpty": "There are no cards you can ask for right now.",
+    "ownedBadge": "Already owned",
+    "holdersTitle": "Choose who to ask",
+    "holderGone": "You cannot send an offer to that person right now. Please choose again.",
+    "holdersHelp": "These people can trade this card. Anyone who has not made their name public appears as “Anonymous”.",
+    "holdersEmpty": "No one can trade this card right now.",
+    "holderCardsLabel": "Some of their cards",
+    "holdersPager": "Pages of trade partners",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "anonymous": "Anonymous",
+    "heldTitle": "Cards they own",
+    "heldPartial": "This person is anonymous, so only some of their cards are shown.",
+    "candidatesTitle": "Choose the cards you can give",
+    "candidatesHelp": "Choose up to {max} different cards. The trade completes when they pick one of them. “Suggested” cards are ones they do not own yet.",
+    "candidatesEmpty": "You have no cards available to give.",
+    "recommendedBadge": "Suggested",
+    "freeCount": "Available: {count}",
+    "lockNotice": "The cards you choose cannot be used in other trades until this offer ends. Cancel the offer to free them right away.",
+    "selectedCount": "{count} / {max} selected",
+    "sending": "Sending...",
+    "sendButton": "Send offer",
+    "giveLabel": "You give",
+    "getLabel": "You get",
+    "chooseLabel": "Choose one card to get",
+    "candidatesLabel": "Cards you offered",
+    "unavailableNotice": "This offer cannot be completed right now.",
+    "noFreeCopyNotice": "The card you would give is in another trade or no longer in your collection.",
+    "declineButton": "Decline",
+    "cancelButton": "Cancel offer",
+    "acceptButton": "Trade",
+    "backButton": "Back",
+    "done": {
+      "accept": "Trade completed",
+      "decline": "Offer declined",
+      "cancel": "Offer cancelled"
+    },
+    "status": {
+      "open": "Waiting for a reply",
+      "completed": "Completed",
+      "declined": "Declined",
+      "cancelled": "Ended"
+    },
+    "confirm": {
+      "accept": {
+        "title": "Make this trade?",
+        "description": "The trade completes immediately and cannot be undone."
+      },
+      "decline": {
+        "title": "Decline this offer?",
+        "description": "A declined offer cannot be restored."
+      },
+      "cancel": {
+        "title": "Cancel this offer?",
+        "description": "The cards you offered become available for other trades."
+      }
+    },
+    "hub": {
+      "receivedTitle": "Offers you received",
+      "receivedEmpty": "You have not received any offers.",
+      "sentTitle": "Offers you sent",
+      "sentEmpty": "You have not sent any offers.",
+      "collectionsTitle": "Send an offer",
+      "collectionsHelp": "Choose a collection to find people who own the card you want.",
+      "collectionsEmpty": "There are no collections you can send offers in.",
+      "disabledNote": "Collections whose streamer has not turned on direct offers are not listed, even if you own their cards. Streamers can turn them on in User Settings.",
+      "ownSettingsLink": "Open your channel's settings",
+      "pendingBadge": "{count} waiting for your reply"
+    },
+    "settings": {
+      "title": "Direct offer settings",
+      "description": "Lets viewers find someone who owns a card they want and propose a trade.",
+      "enabled": "Allow direct offers",
+      "enabledHelp": "Works only while card trading is allowed. When on, other viewers can see cards that someone owns.",
+      "cardDisplay": "How cards a viewer does not own are shown",
+      "cardDisplayHelp": "Applies only to the direct offer screens. Viewers always see the cards they own in full.",
+      "displays": {
+        "image": "Image (image, name, rarity and number)",
+        "text": "Text (name, rarity and number)",
+        "number": "Number only"
+      },
+      "namesAllowed": "Allow viewer names and icons",
+      "namesAllowedHelp": "Even when on, only viewers who chose to show their name are named. When off, everyone is anonymous.",
+      "saved": "Saved",
+      "saveError": "Could not save. Please try again in a little while."
+    },
+    "nameSetting": {
+      "title": "Your name in direct offers",
+      "description": "The other person sees you as “Anonymous” by default.",
+      "label": "Show my name and icon",
+      "help": "Also applies to offers you have already sent or received. In collections whose streamer does not allow names, you stay anonymous."
+    }
   },
   "cardExchange": {
     "settings": {
@@ -1969,9 +2086,15 @@
         "items": {
           "overview": {
             "title": "Trading overview",
-            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card and another viewer accepts, and auctions, where the seller picks from the bids. Trades can happen within one channel, or across channels with cards from another channel.",
+            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card and another viewer accepts, auctions, where the seller picks from the bids, and direct offers, where you propose a trade to a person you choose. Regular trades and auctions can happen within one channel, or across channels with cards from another channel.",
             "where": "Dashboard → “Trade”, and the “Trade” button on each channel’s collection page",
             "notes": "Steps, limits such as the number of listings, and what to do when something does not work are explained in the illustrated guide."
+          },
+          "directOffer": {
+            "title": "Direct offers",
+            "description": "Find someone who owns the card you want and propose a trade directly. They pick one of the cards you offer. A person’s name is shown only if they chose to show it.",
+            "where": "Dashboard → “Trade” → “Direct offers” / For streamers: User Settings → “Streamer settings” → “Direct offer settings”",
+            "notes": "<b>Works only in collections whose streamer has turned on “Allow direct offers”</b> (off by default). Streamers choose whether cards a viewer does not own are shown as image, text or number only, and whether viewer names may be shown."
           },
           "settings": {
             "title": "Streamer trade settings",
@@ -2602,7 +2725,7 @@
   },
   "tradeGuidePage": {
     "title": "How to Use Card Trading",
-    "metaDescription": "A guide to TwiCa card trading: how to accept a listing, how to list the card you want, how auctions work, and the streamer settings.",
+    "metaDescription": "A guide to TwiCa card trading: how to accept a listing, how to list the card you want, how auctions work, how to send a direct offer to someone, and the streamer settings.",
     "entryLink": "How trading works",
     "lead": "You can trade the cards you own with other viewers.",
     "streamerLink": "Streamers need to set up trading first",
@@ -2619,6 +2742,10 @@
       "auction": {
         "title": "Start an auction",
         "description": "Put up a card and collect bids. After the deadline, you pick one bid and trade with it."
+      },
+      "directOffer": {
+        "title": "Send a direct offer to someone",
+        "description": "Find someone who owns the card you want and propose a trade directly. They pick one card from the ones you offer."
       }
     },
     "start": {
@@ -2786,6 +2913,41 @@
         }
       }
     },
+    "directOffer": {
+      "title": "Propose a trade to someone (direct offer)",
+      "lead": "Instead of waiting for a listing, you can propose a trade directly to someone who owns the card you want. It works in collections whose streamer allows direct offers.",
+      "steps": {
+        "title": "How to send one",
+        "collection": {
+          "title": "Pick a collection",
+          "description": "Open the \"Direct offers\" tab on the trade hub and pick a collection under \"Send an offer\". Only collections you own a card of, and whose streamer allows direct offers, are listed."
+        },
+        "wanted": {
+          "title": "Pick the card you want",
+          "description": "Choose one card from the ones other people own."
+        },
+        "partner": {
+          "title": "Pick a person",
+          "description": "People who can give that card are listed. Pick one to see the cards they own."
+        },
+        "candidates": {
+          "title": "Choose what you can give and send",
+          "description": "Choose up to {maxChoices} different cards you are happy to give, then press \"Send offer\". Cards they do not own yet are marked \"Suggested\"."
+        }
+      },
+      "answer": {
+        "title": "When an offer arrives",
+        "description": "A number appears on the \"Direct offers\" tab. Pick the one card you want to get and press \"Trade\": the trade completes on the spot and cannot be undone. If nothing suits you, press \"Decline\"."
+      },
+      "rules": {
+        "summary": "Details",
+        "names": "Both sides start out as \"Anonymous\". Only people who turn on \"Show my name and icon\" in the \"Direct offers\" tab are shown by name. In collections whose streamer does not allow names, everyone stays anonymous.",
+        "display": "The streamer decides how cards you do not own appear: anything from the full image to only the number.",
+        "limit": "You can have up to {maxOpen} open direct offers and trade requests at a time, combined. You cannot send the same person a second offer for the same card.",
+        "locked": "Cards you choose cannot be used in other trades while you wait for an answer. Cards that were not picked, and cards in an offer that was declined or cancelled, are free to use again.",
+        "scope": "Only cards from the same collection can be traded for each other."
+      }
+    },
     "faq": {
       "title": "When something goes wrong",
       "reasonLabel": "Why",
@@ -2835,6 +2997,11 @@
         "reason": "You do not have any cards from a channel yet.",
         "action": "Collect cards and the collection appears here."
       },
+      "directOfferCollections": {
+        "question": "A collection does not appear under \"Send an offer\"",
+        "reason": "Direct offers work only in collections whose streamer has allowed them. They are off by default.",
+        "action": "Wait until the streamer turns them on, or use a regular listing or an auction."
+      },
       "notWantable": {
         "question": "\"The streamer does not allow requesting this card in trades\" is shown",
         "reason": "The streamer has made this card unavailable as a card you want (it cannot be used for an auction bid either; for a bid, \"The streamer does not allow using this card as payment in trades\" is shown).",
@@ -2873,6 +3040,13 @@
         "stateOn": "ON",
         "stateOff": "OFF",
         "off": "When it is OFF, current listings disappear from the listings and cannot be accepted. Regular listings are not deleted and come back when you turn it on again. Auctions cannot be completed while it is OFF either, but their deadline and selection period keep running while it is OFF. An auction whose selection deadline has passed stays expired and does not come back when you turn it on again."
+      },
+      "directOffer": {
+        "title": "Turn direct offers on",
+        "description": "Lets viewers find someone who owns a card they want and propose a trade directly. It is off by default. To use it, allow card trading and turn on \"Allow direct offers\".",
+        "display": "\"How cards a viewer does not own are shown\" sets what the direct offer screens reveal: image, text, or number only. It starts as number only and is separate from the collection visibility settings.",
+        "names": "Even with \"Allow viewer names and icons\" on, only viewers who chose to show their name are named. When it is off, everyone is anonymous.",
+        "off": "If you turn direct offers off, open offers cannot be completed (they are not deleted, and resume when you turn it on again)."
       },
       "restriction": {
         "title": "Limiting what your cards can be traded for",

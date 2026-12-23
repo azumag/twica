@@ -9,7 +9,7 @@ type BoardTabsMockProps = {
 
 /**
  * Static strip of the real board chrome: the collection page's "Trade" button, the
- * three board tabs (same classes as the board's tabClass) and the "My trades" link.
+ * board tabs (same classes as the board's tabClass) and the "My trades" link.
  * It shows the reader which words to look for on the screen.
  */
 export default function BoardTabsMock({ label, tradeButton, tabs, myTradesLink }: BoardTabsMockProps) {

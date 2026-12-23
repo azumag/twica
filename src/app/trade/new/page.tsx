@@ -23,6 +23,7 @@ import {
   TRADE_MAX_WANTED_QUANTITY,
 } from "@/lib/trade";
 import {
+  DIRECT_OFFERS_HUB_PATH,
   tradeCreateFlowPath,
   tradeLoginHref,
   type TradeCreateKind,
@@ -361,7 +362,7 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
           <h2 id="trade-create-kind" className="mb-3 text-lg font-semibold text-white">
             {t("createFlowStepKindTitle")}
           </h2>
-          <ul className="grid gap-3 sm:grid-cols-3">
+          <ul className="grid gap-3 sm:grid-cols-2">
             <li>
               <Link href={tradeCreateFlowPath({ kind: "offer" })} className={CHOICE_CLASS}>
                 <span className="block font-semibold text-white">{t("createKindOffer")}</span>
@@ -392,6 +393,15 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
                   </span>
                 </div>
               )}
+            </li>
+            <li>
+              {/* オファーは相手を選ぶ手順が別なので、この作成フローではなく専用の画面へ進む。 */}
+              <Link href={DIRECT_OFFERS_HUB_PATH} className={CHOICE_CLASS}>
+                <span className="block font-semibold text-white">{t("createKindDirectOffer")}</span>
+                <span className="mt-1 block text-sm text-gray-300">
+                  {t("createKindDirectOfferHelp")}
+                </span>
+              </Link>
             </li>
             <li>
               <Link href={tradeCreateFlowPath({ kind: "request" })} className={CHOICE_CLASS}>

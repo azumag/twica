@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { getSession } from "@/lib/session";
 import { getTradeBoardStreamer, listWantableCards } from "@/lib/trade";
 import {
+  directOfferPath,
   parseTradeBoardTab,
   parseTradeScope,
   tradeAuctionBoardPath,
@@ -152,7 +153,7 @@ export default async function TradeBoardPage({
         <p className="rounded-xl bg-gray-800 p-6 text-center text-gray-300">{t("tradeDisabledNotice")}</p>
       ) : (
         <>
-          {/* Horizontal scroll inside the nav (not the page) keeps the three
+          {/* Horizontal scroll inside the nav (not the page) keeps the four
               tabs usable at 375px. The auction tab is always linked: during
               the migration deploy window it shows a "not available yet"
               notice (design §4.6) instead of the server probing the schema
@@ -178,6 +179,11 @@ export default async function TradeBoardPage({
               className={tabClass(isAuctionTab)}
             >
               {t("tabAuction")}
+            </Link>
+            {/* オファーはログイン必須の別画面なので、ここではリンクだけを並べる。
+                配信者がオフにしている場合の案内は移動先が出す。 */}
+            <Link href={directOfferPath(streamer.id)} prefetch={false} className={tabClass(false)}>
+              {t("tabDirectOffer")}
             </Link>
           </nav>
 

@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   getTwitchSubRow: vi.fn(),
   getStreamerCollectionSettings: vi.fn(),
   getCardExchangeRuleSettings: vi.fn(),
+  getDirectOfferShowName: vi.fn(),
+  getDirectOfferStreamerSettings: vi.fn(),
   redirect: vi.fn(),
 }))
 
@@ -51,6 +53,18 @@ vi.mock('@/lib/constants', async (importOriginal) => {
 })
 vi.mock('@/lib/card-exchange/streamer-rules', () => ({
   getCardExchangeRuleSettings: mocks.getCardExchangeRuleSettings,
+}))
+vi.mock('@/lib/trade-direct-offers', () => ({
+  getDirectOfferShowName: mocks.getDirectOfferShowName,
+  getDirectOfferStreamerSettings: mocks.getDirectOfferStreamerSettings,
+}))
+vi.mock('@/components/DirectOfferSettings', () => ({
+  DirectOfferNameSetting: (props: { initialShowName: boolean }) => (
+    <div data-testid="offer-name-probe" data-show-name={String(props.initialShowName)} />
+  ),
+  DirectOfferStreamerSettingsPanel: (props: { initialSettings: unknown }) => (
+    <div data-testid="offer-streamer-probe" data-settings={JSON.stringify(props.initialSettings)} />
+  ),
 }))
 vi.mock('@/components/CardExchangeSettings', () => ({
   default: (props: { settings: unknown }) => (
@@ -153,6 +167,8 @@ const SETTINGS = {
   duplicateDisplayTiers: { legendary: [2, 5] },
 }
 
+const OFFER_SETTINGS = { enabled: false, cardDisplay: 'number', namesAllowed: true }
+
 describe('AccountSettingsPage collection sharing section', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -160,6 +176,8 @@ describe('AccountSettingsPage collection sharing section', () => {
     flags.duplicateTierUiVisible = true
     flags.cardExchangeUiVisible = false
     mocks.getCardExchangeRuleSettings.mockResolvedValue({ cards: [], rules: [], rarities: [] })
+    mocks.getDirectOfferShowName.mockResolvedValue(false)
+    mocks.getDirectOfferStreamerSettings.mockResolvedValue(OFFER_SETTINGS)
     mocks.getSession.mockResolvedValue({ twitchUserId: 'twitch-user-1' })
     mocks.canUseStreamerFeatures.mockReturnValue(true)
     mocks.getUserPlan.mockResolvedValue('basic')
@@ -277,6 +295,39 @@ describe('AccountSettingsPage collection sharing section', () => {
     expect(screen.getByTestId('collection-sharing-section')).toBeInTheDocument()
     expect(screen.getByTestId('visibility-probe')).toBeInTheDocument()
     expect(screen.getByTestId('album-probe')).toBeInTheDocument()
+  })
+
+  it('オファー設定: 名前の表示は全員に、配信者向けの設定は配信者にだけ出す', async () => {
+    render(await AccountSettingsPage())
+    expect(screen.getByTestId('offer-name-probe')).toHaveAttribute('data-show-name', 'false')
+    expect(screen.getByTestId('offer-streamer-probe')).toHaveAttribute(
+      'data-settings',
+      JSON.stringify(OFFER_SETTINGS)
+    )
+    expect(mocks.getDirectOfferStreamerSettings).toHaveBeenCalledWith('streamer-1')
+    cleanup()
+
+    mocks.canUseStreamerFeatures.mockReturnValue(false)
+    render(await AccountSettingsPage())
+    expect(screen.getByTestId('offer-name-probe')).toBeInTheDocument()
+    expect(screen.queryByTestId('offer-streamer-probe')).toBeNull()
+  })
+
+  it('オファー設定が読めないとき（migration 適用前など）は欄だけを隠し、ページは出す', async () => {
+    mocks.getDirectOfferShowName.mockRejectedValue(new Error('missing table'))
+    mocks.getDirectOfferStreamerSettings.mockRejectedValue(new Error('missing table'))
+    render(await AccountSettingsPage())
+    expect(screen.queryByTestId('offer-name-probe')).toBeNull()
+    expect(screen.queryByTestId('offer-streamer-probe')).toBeNull()
+    expect(screen.getByTestId('trade-probe')).toBeInTheDocument()
+  })
+
+  it('CARD_TRADE_UI_VISIBLE=false ならオファー設定も出さず、DBも読まない', async () => {
+    flags.tradeUiVisible = false
+    render(await AccountSettingsPage())
+    expect(screen.queryByTestId('offer-name-probe')).toBeNull()
+    expect(screen.queryByTestId('offer-streamer-probe')).toBeNull()
+    expect(mocks.getDirectOfferShowName).not.toHaveBeenCalled()
   })
 
   it('DUPLICATE_DISPLAY_TIER_SETTINGS_UI_VISIBLE=false なら重複カードのバッジ設定だけを出さず、他の設定は残す (#1782)', async () => {

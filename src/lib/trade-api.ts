@@ -13,6 +13,7 @@ import {
   type TradeServiceErrorCode,
 } from "@/lib/trade";
 import type { TradeAuctionErrorCode, TradeAuctionServiceErrorCode } from "@/lib/trade-auction";
+import type { DirectOfferErrorCode } from "@/lib/trade-direct-offers";
 import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
 // -----------------------------------------------------------------------------
@@ -56,7 +57,8 @@ export type TradeApiErrorCode =
   | TradeServiceErrorCode
   | TradeAcceptApiErrorCode
   | TradeAuctionErrorCode
-  | TradeRequestActionApiErrorCode;
+  | TradeRequestActionApiErrorCode
+  | DirectOfferErrorCode;
 
 /** Codes produced by the trade-request endpoints (20261222120000). */
 export type TradeRequestActionApiErrorCode =
@@ -172,6 +174,15 @@ const TRADE_API_ERROR_MESSAGES: Record<TradeApiErrorCode, string> = {
   PROPOSAL_ALREADY_EXISTS: ERROR_MESSAGES.PROPOSAL_ALREADY_EXISTS,
   PROPOSAL_INVALID: ERROR_MESSAGES.PROPOSAL_INVALID,
   PROPOSAL_LIMIT: ERROR_MESSAGES.PROPOSAL_LIMIT,
+  DIRECT_OFFER_DISABLED: ERROR_MESSAGES.DIRECT_OFFER_DISABLED,
+  DIRECT_OFFER_NOT_READY: ERROR_MESSAGES.DIRECT_OFFER_NOT_READY,
+  DIRECT_OFFER_NOT_FOUND: ERROR_MESSAGES.DIRECT_OFFER_NOT_FOUND,
+  DIRECT_OFFER_NOT_OPEN: ERROR_MESSAGES.DIRECT_OFFER_NOT_OPEN,
+  DIRECT_OFFER_UNAVAILABLE: ERROR_MESSAGES.DIRECT_OFFER_UNAVAILABLE,
+  DIRECT_OFFER_LIMIT: ERROR_MESSAGES.DIRECT_OFFER_LIMIT,
+  DIRECT_OFFER_ALREADY_SENT: ERROR_MESSAGES.DIRECT_OFFER_ALREADY_SENT,
+  DIRECT_OFFER_RECIPIENT_UNAVAILABLE: ERROR_MESSAGES.DIRECT_OFFER_RECIPIENT_UNAVAILABLE,
+  DIRECT_OFFER_CONFLICT: ERROR_MESSAGES.DIRECT_OFFER_CONFLICT,
 };
 
 export function tradeErrorResponse(

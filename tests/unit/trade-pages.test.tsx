@@ -18,6 +18,10 @@ const mocks = vi.hoisted(() => ({
   listMyTradeOffers: vi.fn(),
   listTradeRequests: vi.fn(),
   listMyTradeRequests: vi.fn(),
+  countPendingDirectOffers: vi.fn(),
+  listMyDirectOffers: vi.fn(),
+  listDirectOfferCollections: vi.fn(),
+  getDirectOfferShowName: vi.fn(),
   loadAllowedBidCardsForAuction: vi.fn(),
   loggerWarn: vi.fn(),
   redirect: vi.fn((url: string) => {
@@ -146,6 +150,18 @@ vi.mock("@/lib/trade-requests", () => ({
   listTradeRequests: mocks.listTradeRequests,
   listMyTradeRequests: mocks.listMyTradeRequests,
 }));
+vi.mock("@/lib/trade-direct-offers", () => ({
+  countPendingDirectOffers: mocks.countPendingDirectOffers,
+  listMyDirectOffers: mocks.listMyDirectOffers,
+  listDirectOfferCollections: mocks.listDirectOfferCollections,
+  getDirectOfferShowName: mocks.getDirectOfferShowName,
+}));
+// オファータブの中身は tests/unit/components/direct-offers-ui.test.tsx が実文言で検証する。
+vi.mock("@/components/DirectOfferHub", () => ({
+  default: (props: Record<string, unknown>) => (
+    <div data-testid="direct-offer-hub" data-props={JSON.stringify(props)} />
+  ),
+}));
 // The notice's own rendering/URL cleanup is covered by
 // tests/unit/components/trade-listed-notice.test.tsx; here the hub only needs
 // to prove it accepts the allowlisted ?listed value and positions the notice.
@@ -238,6 +254,14 @@ beforeEach(() => {
     hasMore: false,
   });
   mocks.listMyTradeRequests.mockResolvedValue({ requests: [], proposals: [] });
+  mocks.countPendingDirectOffers.mockResolvedValue(0);
+  mocks.listMyDirectOffers.mockResolvedValue({ received: [], sent: [] });
+  mocks.listDirectOfferCollections.mockResolvedValue({
+    collections: [],
+    hasDisabled: false,
+    ownChannelDisabled: false,
+  });
+  mocks.getDirectOfferShowName.mockResolvedValue(false);
 });
 
 describe("/trade layout", () => {
@@ -926,5 +950,62 @@ describe("/trade/mine page", () => {
     mocks.getSession.mockResolvedValue(null);
     await expect(MyTradesPage()).rejects.toThrow("REDIRECT:/trade");
     expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+  });
+});
+
+describe("direct offers (20261224000000)", () => {
+  beforeEach(() => mocks.getSession.mockResolvedValue(SESSION));
+
+  it("lists the board tabs as in-channel, cross-channel, auction, direct offer", async () => {
+    render(await TradeBoardPage({ params, searchParams: Promise.resolve({}) }));
+    const tabs = within(screen.getByRole("navigation", { name: "tabsLabel" })).getAllByRole("link");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "tabInChannel",
+      "tabCrossChannel",
+      "tabAuction",
+      "tabDirectOffer",
+    ]);
+    expect(tabs[3]).toHaveAttribute("href", `/trade/offers/${STREAMER_ID}`);
+  });
+
+  it("?tab=offers loads only the offer data and accepts its listed notice", async () => {
+    render(
+      await TradeHubPage({ searchParams: Promise.resolve({ tab: "offers", listed: "direct-offer" }) }),
+    );
+    expect(props("direct-offer-hub")).toEqual({
+      data: {
+        received: [],
+        sent: [],
+        collections: [],
+        hasDisabled: false,
+        ownChannelDisabled: false,
+        showName: false,
+      },
+      canUseStreamerFeatures: false,
+    });
+    expect(props("trade-listed-notice").kind).toBe("direct-offer");
+    expect(screen.getByRole("link", { name: "hubTabOffers" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "hubTabTrade" })).not.toHaveAttribute("aria-current");
+    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listTradeRequests).not.toHaveBeenCalled();
+  });
+
+  it("shows how many offers wait for an answer on every tab", async () => {
+    mocks.countPendingDirectOffers.mockResolvedValue(3);
+    render(await TradeHubPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByRole("link", { name: /hubTabOffers/ })).toHaveTextContent("3");
+    expect(screen.queryByTestId("direct-offer-hub")).toBeNull();
+    expect(mocks.listMyDirectOffers).not.toHaveBeenCalled();
+  });
+
+  it("keeps the hub usable before the migration is applied", async () => {
+    const missing = Object.assign(new Error("relation does not exist"), { code: "42P01" });
+    mocks.countPendingDirectOffers.mockRejectedValue(missing);
+    mocks.listDirectOfferCollections.mockRejectedValue(missing);
+    render(await TradeHubPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByTestId("my-trades")).toBeInTheDocument();
+    cleanup();
+    render(await TradeHubPage({ searchParams: Promise.resolve({ tab: "offers" }) }));
+    expect(props("direct-offer-hub").data).toBeNull();
   });
 });

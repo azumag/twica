@@ -397,12 +397,14 @@ describe("trade guide page", () => {
     ["sellerSteps", ["auction", "seller"], ["title", "note"]],
     ["bidderSteps", ["auction", "bidder"], ["title"]],
     ["auctionRules", ["auction", "rules"], ["summary", "statusTitle", "status"]],
+    ["directOfferSteps", ["directOffer", "steps"], ["title"]],
+    ["directOfferRules", ["directOffer", "rules"], ["summary"]],
     ["phaseChips", ["auction", "rules", "status"], []],
     ["faqItems", ["faq"], ["title", "reasonLabel", "actionLabel"]],
   ] as const;
 
   // 本文のセクション（h2）。視聴者向けが先、配信者向けが最後（ページの並びはページテストが固定する）。
-  const sectionIds = ["choose", "start", "accept", "offer", "auction", "faq", "streamer"] as const;
+  const sectionIds = ["choose", "start", "accept", "offer", "auction", "directOffer", "faq", "streamer"] as const;
 
   function at(root: Record<string, unknown>, path: readonly string[]) {
     return path.reduce<Record<string, unknown>>((node, key) => node[key] as Record<string, unknown>, root);
@@ -485,6 +487,8 @@ describe("trade guide page", () => {
       // #2081: コレクション別一覧の先頭表示件数も同じくコード定数から差し込む
       "TRADE_COLLECTION_PREVIEW_SIZE",
       "EXAMPLE_COLLECTION_TOTAL",
+      "TRADE_REQUEST_MAX_CHOICES",
+      "TRADE_REQUEST_MAX_OPEN",
     ]) {
       expect(source, constant).toContain(constant);
     }
@@ -542,6 +546,17 @@ describe("trade guide page", () => {
         "trade.tabInChannel": trade.tabInChannel,
         "trade.tabCrossChannel": trade.tabCrossChannel,
         "trade.tabAuction": trade.tabAuction,
+        // オファー: タブ名、画面のボタン・印・設定名
+        "trade.hubTabOffers": trade.hubTabOffers,
+        "directOffers.hub.collectionsTitle": messages.directOffers.hub.collectionsTitle,
+        "directOffers.sendButton": messages.directOffers.sendButton,
+        "directOffers.acceptButton": messages.directOffers.acceptButton,
+        "directOffers.declineButton": messages.directOffers.declineButton,
+        "directOffers.recommendedBadge": messages.directOffers.recommendedBadge,
+        "directOffers.nameSetting.label": messages.directOffers.nameSetting.label,
+        "directOffers.settings.enabled": messages.directOffers.settings.enabled,
+        "directOffers.settings.cardDisplay": messages.directOffers.settings.cardDisplay,
+        "directOffers.settings.namesAllowed": messages.directOffers.settings.namesAllowed,
         "trade.myTradesLink": trade.myTradesLink,
         "trade.createSubmitButton": trade.createSubmitButton,
         "trade.acceptButton": trade.acceptButton,
@@ -712,7 +727,8 @@ describe("trade guide page", () => {
       ["「移動」「解放」「拘束」ではなく「また使える」「使えない」", /移動|解放|拘束/],
       ["「渡す」「もらう」に統一", /譲る|譲っ|受け取|引き渡|手渡/],
       ["「応じる」に統一", /応諾|承諾|受諾/],
-      ["「入札」に統一", /落札|オファー/],
+      // 「オファー」は 20261224000000 で機能名になったので禁止しない（出品・入札の言い換えには使わない）
+      ["「入札」に統一", /落札/],
       ["ログインの説明は画面が案内するので書かない", /ログイン/],
     ];
     const bannedEn: [string, RegExp][] = [

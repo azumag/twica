@@ -303,6 +303,9 @@ const proposerMeta = alias(usersTable, "proposal_proposer");
 const proposalWantedStreamerMeta = alias(streamersTable, "proposal_wanted_streamer");
 const proposalOfferedStreamerMeta = alias(streamersTable, "proposal_offered_streamer");
 
+/** 募集（choice / open）だけに絞る条件。オファーは trade-direct-offers.ts が扱う。 */
+const notDirectOffer = inArray(tradeRequestsTable.mode, ["choice", "open"]);
+
 function streamerSummaryFields<
   T extends
     | typeof wantedStreamerMeta
@@ -768,7 +771,8 @@ export async function listMyTradeRequests(twitchUserId: string): Promise<{
           offeredStreamerMeta,
           eq(offeredStreamerMeta.id, tradeRequestsTable.offered_streamer_id),
         )
-        .where(eq(tradeRequestsTable.requester_user_id, viewerUserId))
+        // オファー（mode='offer'）は同じ表に入るが、専用の画面で扱う。
+        .where(and(eq(tradeRequestsTable.requester_user_id, viewerUserId), notDirectOffer))
         // 進行中（open）を必ず先頭に残す。終了済みが50件を超えても
         // キャンセルが必要な自分の募集が一覧から押し出されないようにする。
         .orderBy(
@@ -1006,7 +1010,9 @@ export async function getTradeRequestDetail(input: {
             eq(offeredStreamerMeta.id, tradeRequestsTable.offered_streamer_id),
           )
           .where(
-            and(eq(tradeRequestsTable.id, input.requestId), visibility),
+            // オファーを除く: この詳細は当事者に相手の実名を返すため、匿名の
+            // オファーをここから読めてはいけない。
+            and(eq(tradeRequestsTable.id, input.requestId), notDirectOffer, visibility),
           )
           .limit(1);
       },
