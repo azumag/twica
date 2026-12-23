@@ -3,12 +3,14 @@
 // 公式交換所の交換ルールを保存する。設計: tasks/plans/card-exchange-shop.md §5.1。
 //
 // body: { rules: [{ id?, ruleType, inputRarity?, inputCardId?, inputQuantity,
-//                   outputCardId, outputQuantity, enabled }],
+//                   outputCardId, outputQuantity, enabled, mosaicOutput? }],
 //         deleteRuleIds: string[] }
 //   - rules は編集後の行。削除は deleteRuleIds(利用者が削除操作をした行の id)だけに
 //     行い、body に無い保存済みルールは残す。全置換だと古いタブの保存で、別のタブが
 //     追加したルールまで黙って消えるため(レビュー指摘。Refs #2150)。
 //   - 配信者はセッションから解決する(body の streamerId は読まない)。
+//   - mosaicOutput は省略可。既存行は現在値を維持し、新規行は false になる
+//     (古いタブの保存で公開設定が戻らないようにするため)。
 //
 // 成功時は id の付いた保存後のルール全件を返す。画面はこれで手元の状態を置き換える
 // (置き換えないと、次の保存で新しい行が削除・追加され、ルールの id が変わる)。

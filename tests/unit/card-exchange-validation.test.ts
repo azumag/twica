@@ -78,6 +78,32 @@ describe('parseCardExchangeRulesBody', () => {
     })
   })
 
+  it('mosaicOutput は省略でき、指定されたら boolean だけを受ける', () => {
+    const omitted = parseCardExchangeRulesBody({ deleteRuleIds: [], rules: [rarityRule()] })
+    expect(omitted.ok).toBe(true)
+    if (omitted.ok) expect(omitted.rules[0]).not.toHaveProperty('mosaicOutput')
+
+    const specified = parseCardExchangeRulesBody({
+      deleteRuleIds: [],
+      rules: [rarityRule({ mosaicOutput: true }), cardRule({ mosaicOutput: false })],
+    })
+    expect(specified).toMatchObject({
+      ok: true,
+      rules: [{ mosaicOutput: true }, { mosaicOutput: false }],
+    })
+  })
+
+  it.each(['true', 1, null, {}, []])(
+    'mosaicOutput が boolean でない値 %j は INVALID_REQUEST',
+    (mosaicOutput) => {
+      expect(parseCardExchangeRulesBody({ deleteRuleIds: [], rules: [rarityRule({ mosaicOutput })] })).toEqual({
+        ok: false,
+        code: 'INVALID_REQUEST',
+        ruleIndex: 0,
+      })
+    },
+  )
+
   it('UUID は小文字へ、レアリティは trim + NFC へ正規化する', () => {
     const result = parseCardExchangeRulesBody({
       deleteRuleIds: [],
@@ -257,6 +283,7 @@ const storedRarity: CardExchangeStoredRule = {
   outputCardId: X,
   outputQuantity: 1,
   enabled: true,
+  mosaicOutput: false,
 }
 
 const storedCard: CardExchangeStoredRule = {
@@ -268,6 +295,7 @@ const storedCard: CardExchangeStoredRule = {
   outputCardId: B,
   outputQuantity: 1,
   enabled: true,
+  mosaicOutput: false,
 }
 
 const newCardRule = (inputCardId: string, outputCardId: string): CardExchangeRuleDraft => ({
@@ -279,6 +307,7 @@ const newCardRule = (inputCardId: string, outputCardId: string): CardExchangeRul
   outputCardId,
   outputQuantity: 1,
   enabled: true,
+  mosaicOutput: false,
 })
 
 describe('planCardExchangeRulesSave: 差分', () => {
@@ -311,6 +340,7 @@ describe('planCardExchangeRulesSave: 差分', () => {
             inputQuantity: changed.inputQuantity,
             outputQuantity: changed.outputQuantity,
             enabled: changed.enabled,
+            mosaicOutput: false,
           },
         ],
         inserts: [],
@@ -343,6 +373,73 @@ describe('planCardExchangeRulesSave: 差分', () => {
       ok: false,
       code: 'EXCHANGE_RULE_NOT_FOUND',
       ruleIndex: 0,
+    })
+  })
+
+  it('既存行で mosaicOutput が省略されたら保存済みの現在値を維持する(古いタブの保存対策)', () => {
+    const storedOn = { ...storedRarity, mosaicOutput: true }
+    const withoutMosaic = { ...storedOn, mosaicOutput: undefined }
+    expect(
+      planCardExchangeRulesSave([withoutMosaic], snapshot({ existingRules: [storedOn] }), []),
+    ).toEqual({
+      ok: true,
+      plan: { deleteIds: [], updates: [], inserts: [] },
+    })
+
+    // 他の項目を変える保存でも、省略されたモザイク設定は現在値のまま更新に含まれる。
+    const changed = { ...withoutMosaic, outputQuantity: 2 }
+    expect(
+      planCardExchangeRulesSave([changed], snapshot({ existingRules: [storedOn] }), []),
+    ).toEqual({
+      ok: true,
+      plan: {
+        deleteIds: [],
+        updates: [
+          {
+            id: RULE_1,
+            inputQuantity: 1,
+            outputQuantity: 2,
+            enabled: true,
+            mosaicOutput: true,
+          },
+        ],
+        inserts: [],
+      },
+    })
+  })
+
+  it('mosaicOutput の明示的な変更は UPDATE、新規行の省略は false になる', () => {
+    expect(
+      planCardExchangeRulesSave(
+        [{ ...storedRarity, mosaicOutput: true }],
+        snapshot({ existingRules: [storedRarity] }),
+        [],
+      ),
+    ).toEqual({
+      ok: true,
+      plan: {
+        deleteIds: [],
+        updates: [
+          {
+            id: RULE_1,
+            inputQuantity: 1,
+            outputQuantity: 1,
+            enabled: true,
+            mosaicOutput: true,
+          },
+        ],
+        inserts: [],
+      },
+    })
+
+    const newWithoutMosaic = { ...newCardRule(A, X), mosaicOutput: undefined }
+    expect(planCardExchangeRulesSave([newWithoutMosaic], snapshot(), [])).toEqual({
+      ok: true,
+      plan: {
+        deleteIds: [],
+        updates: [],
+        inserts: [{ ...newWithoutMosaic, mosaicOutput: false }],
+      },
     })
   })
 

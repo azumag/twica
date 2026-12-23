@@ -49,6 +49,8 @@ type Row = {
   inputQuantity: string;
   outputQuantity: string;
   enabled: boolean;
+  /** 受け取りカードを未所持の視聴者にだけモザイク表示するか(既定 OFF)。 */
+  mosaicOutput: boolean;
 };
 
 function rowFromRule(rule: CardExchangeStoredRule): Row {
@@ -62,6 +64,7 @@ function rowFromRule(rule: CardExchangeStoredRule): Row {
     inputQuantity: String(rule.inputQuantity),
     outputQuantity: String(rule.outputQuantity),
     enabled: rule.enabled,
+    mosaicOutput: rule.mosaicOutput === true,
   };
 }
 
@@ -103,6 +106,7 @@ function toPayload(row: Row) {
     outputCardId: row.outputCardId,
     outputQuantity: Number(row.outputQuantity),
     enabled: row.enabled,
+    mosaicOutput: row.mosaicOutput,
   };
 }
 
@@ -198,6 +202,7 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
         inputQuantity: "1",
         outputQuantity: "1",
         enabled: true,
+        mosaicOutput: false,
       },
     ]);
     setStatus(null);
@@ -445,6 +450,23 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
           >
             {t("remove")}
           </button>
+        </div>
+        {/* モザイク表示は「有効/無効」と同じくルールの可変項目。行の見た目を増やしすぎない
+            よう、主な入力欄の下に説明つきのチェックボックスを置く。 */}
+        <div className="mt-2 text-xs text-gray-300">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={row.mosaicOutput}
+              aria-describedby={`card-exchange-mosaic-help-${row.key}`}
+              onChange={(event) => updateRow(row.key, { mosaicOutput: event.target.checked })}
+              className="h-4 w-4 shrink-0 rounded accent-purple-500"
+            />
+            <span>{t("mosaicOutput")}</span>
+          </label>
+          <p id={`card-exchange-mosaic-help-${row.key}`} className="ml-6 text-gray-500">
+            {t("mosaicOutputHelp")}
+          </p>
         </div>
         {notes.length > 0 && (
           <ul className="mt-2 space-y-1">

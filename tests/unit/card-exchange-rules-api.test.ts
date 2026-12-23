@@ -106,6 +106,11 @@ describe("PUT /api/streamer/card-exchange-rules", () => {
     ["deleteRuleIds missing", { rules: [] }, { code: "INVALID_REQUEST" }],
     ["self loop", { rules: [{ ...RULE, outputCardId: A }], deleteRuleIds: [] }, { code: "EXCHANGE_RULE_SELF_LOOP", ruleIndex: 0 }],
     ["duplicate pair", { rules: [RULE, RULE], deleteRuleIds: [] }, { code: "EXCHANGE_RULE_DUPLICATE", ruleIndex: 1 }],
+    [
+      "mosaicOutput is not boolean",
+      { rules: [{ ...RULE, mosaicOutput: "true" }], deleteRuleIds: [] },
+      { code: "INVALID_REQUEST", ruleIndex: 0 },
+    ],
   ])("400 for an invalid body: %s", async (_label, body, detail) => {
     const response = await PUT(put(body));
     expect(response.status).toBe(400);

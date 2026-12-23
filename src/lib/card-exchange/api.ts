@@ -84,12 +84,19 @@ const reject = (code: CardExchangeRequestErrorCode): Authorized => ({
   response: cardExchangeErrorResponse(code),
 });
 
-/** 読み取りの前処理: ログイン → レート制限。 */
-export async function authorizeCardExchangeRead(request: NextRequest): Promise<Authorized> {
+/**
+ * 読み取りの前処理: ログイン → レート制限。
+ * rateLimit は既定の cardExchangeRead。モザイク画像のように1画面で複数回呼ばれる
+ * 読み取りは、呼び出し側が専用のバケット(rateLimits.cardExchangeMosaicRead)を渡す。
+ */
+export async function authorizeCardExchangeRead(
+  request: NextRequest,
+  rateLimit: Parameters<typeof checkRateLimit>[0] = rateLimits.cardExchangeRead,
+): Promise<Authorized> {
   const session = await getSession();
   if (!session) return reject("UNAUTHORIZED");
   const rate = await checkRateLimit(
-    rateLimits.cardExchangeRead,
+    rateLimit,
     await getRateLimitIdentifier(request, session.twitchUserId),
   );
   return rate.success ? { ok: true, session } : reject("RATE_LIMIT_EXCEEDED");

@@ -19,6 +19,12 @@ export type CardExchangeCardView = {
   rarity: string;
   imageUrl: string | null;
   imagePaddingColor: string | null;
+  /**
+   * true のとき、このカードは未所持の視聴者向けにモザイク画像 URL(imageUrl)へ
+   * 差し替えられている。画面は画像を pixelated で拡大し、alt にモザイク表示である旨を
+   * 含める。元画像が無いカードは imageUrl が null のまま mosaic: true になる。
+   */
+  mosaic?: boolean;
 };
 
 /** 受け取りカード。発行上限があれば残りの在庫を持つ(null = 上限なし。D2)。 */
