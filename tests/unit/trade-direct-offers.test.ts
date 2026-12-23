@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/client", () => ({ getDb: vi.fn() }));
 
 import {
+  anonymousHeldLimit,
   maskOfferCard,
   parseOfferCardDisplay,
   rankOfferCandidates,
@@ -67,6 +68,7 @@ describe("rankOfferCandidates", () => {
     const ranked = rankOfferCandidates(
       [item(1, 1, "legendary"), item(2, 3), item(3, 2, "epic"), item(4, 5, "legendary"), item(5, 0)],
       new Set(["card-4"]),
+      false,
     );
     expect(ranked.map((c) => c.cardId)).toEqual(["card-3", "card-2", "card-1", "card-4"]);
     expect(ranked.map((c) => c.recommended)).toEqual([true, true, true, false]);
@@ -76,7 +78,7 @@ describe("rankOfferCandidates", () => {
 
   it("おすすめの数に上限を付け、残りは相手の所持が並びから分からないようにする", () => {
     const candidates = Array.from({ length: 9 }, (_, i) => item(i + 1, 2));
-    const ranked = rankOfferCandidates(candidates, new Set(["card-7"]));
+    const ranked = rankOfferCandidates(candidates, new Set(["card-7"]), true);
     expect(ranked.filter((c) => c.recommended)).toHaveLength(RECOMMENDED_CANDIDATES_MAX);
     // 6, 8, 9 は持っておらず 7 は持っているが、区別が付かない番号順で並ぶ
     expect(ranked.slice(RECOMMENDED_CANDIDATES_MAX).map((c) => c.cardId)).toEqual([
@@ -85,6 +87,22 @@ describe("rankOfferCandidates", () => {
       "card-8",
       "card-9",
     ]);
+  });
+});
+
+describe("匿名の相手の所持数を推測させない", () => {
+  it("見せる種類数は総数より少ない段階に切り下げる（総数と一致させない）", () => {
+    expect([1, 2, 3, 4, 6, 7, 12, 13, 500].map(anonymousHeldLimit)).toEqual([
+      1, 1, 1, 3, 3, 6, 6, 12, 12,
+    ]);
+  });
+
+  it("おすすめの印は該当の一部だけに付け、印が無いことから所持を断定できないようにする", () => {
+    const candidates = [1, 2, 3, 4].map((n) => ({ cardId: `card-${n}`, card: card(n), freeCount: 2 }));
+    const marked = (anonymous: boolean) =>
+      rankOfferCandidates(candidates, new Set(["card-4"]), anonymous).filter((c) => c.recommended).length;
+    expect(marked(false)).toBe(3);
+    expect(marked(true)).toBe(1);
   });
 });
 

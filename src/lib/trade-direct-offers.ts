@@ -30,8 +30,23 @@ export const DIRECT_OFFER_HOLDERS_PAGE_SIZE = 20;
 const HOLDER_SCAN_LIMIT = 200;
 /** 相手の一覧で見せる、持っているカードの枚数。 */
 const HOLDER_PREVIEW_CARDS = 4;
-/** 匿名の相手について見せるカードの最大種類数（不変条件3）。 */
-export const ANONYMOUS_HELD_CARDS_LIMIT = 12;
+/**
+ * 匿名の相手について見せる件数の段階（不変条件3）。上限で切るだけだと、少ししか持って
+ * いない人は表示件数がそのまま総数になるため、必ず総数より少ない段階へ切り下げる。
+ */
+const ANONYMOUS_HELD_STEPS = [1, 3, 6, 12] as const;
+const ANONYMOUS_RECOMMENDED_STEPS = [1, 3, 5] as const;
+
+/** 総数より少ない最大の段階。総数が1以下のときは区別できないので最小の段階にする。 */
+function stepBelow(steps: readonly number[], total: number): number {
+  return steps.findLast((step) => step < total) ?? steps[0]!;
+}
+
+/** 匿名の相手について見せる、持っているカードの種類数。 */
+export function anonymousHeldLimit(total: number): number {
+  return stepBelow(ANONYMOUS_HELD_STEPS, total);
+}
+
 const NAMED_HELD_CARDS_LIMIT = 500;
 /** 「おすすめ」を付ける候補の最大数。匿名の相手の未所持を全部は明かさない（不変条件3）。 */
 export const RECOMMENDED_CANDIDATES_MAX = 5;
@@ -127,7 +142,7 @@ export type OfferCandidate = {
  *
  * 1. 相手が持っていないカードを「おすすめ」候補にする。
  * 2. その中で、自分が2枚以上空きを持つもの（渡しても手元に残る）→ レアリティの高いもの、の順。
- * 3. 先頭 RECOMMENDED_CANDIDATES_MAX 件だけに印を付ける。残りはレアリティ順に並べ、相手が
+ * 3. 先頭 RECOMMENDED_CANDIDATES_MAX 件（匿名の相手では、該当数より少ない段階）だけに印を付ける。残りはレアリティ順に並べ、相手が
  *    持っているかどうかは分からないようにする（不変条件3）。
  *
  * 初期選択は、おすすめのうち手元に残るものだけ。最後の1枚を既定で差し出さない。
@@ -138,6 +153,7 @@ export type OfferCandidate = {
 export function rankOfferCandidates(
   candidates: ReadonlyArray<{ cardId: string; card: DirectOfferCard; freeCount: number }>,
   holderCardIds: ReadonlySet<string>,
+  anonymous: boolean,
 ): OfferCandidate[] {
   const byRarity = (
     a: { cardId: string; card: DirectOfferCard },
@@ -147,10 +163,16 @@ export function rankOfferCandidates(
     compare(getRarityRank(a.card.rarity), getRarityRank(b.card.rarity))
     || compare(a.card.collectionNumber ?? 0, b.card.collectionNumber ?? 0)
     || a.cardId.localeCompare(b.cardId);
-  const recommended = candidates
-    .filter((item) => item.freeCount > 0 && !holderCardIds.has(item.cardId))
+  const missing = candidates.filter(
+    (item) => item.freeCount > 0 && !holderCardIds.has(item.cardId),
+  );
+  // 該当する全部に印を付けると「印が無い = 持っている」と分かるので、匿名の相手では減らす。
+  const recommendedMax = anonymous
+    ? stepBelow(ANONYMOUS_RECOMMENDED_STEPS, missing.length)
+    : RECOMMENDED_CANDIDATES_MAX;
+  const recommended = missing
     .sort((a, b) => compare(b.freeCount >= 2 ? 1 : 0, a.freeCount >= 2 ? 1 : 0) || byRarity(a, b))
-    .slice(0, RECOMMENDED_CANDIDATES_MAX);
+    .slice(0, recommendedMax);
   const recommendedIds = new Set(recommended.map((item) => item.cardId));
   const preselectedIds = new Set(
     recommended
@@ -422,7 +444,13 @@ export async function loadDirectOfferFlow(input: {
   const target = holderUserId ? holderRows[0] : undefined;
   if (target) {
     const [heldAll, freeRows] = await Promise.all([
-      loadHeldCardIds([target.userId], input.streamerId, viewerUserId, NAMED_HELD_CARDS_LIMIT),
+      loadHeldCardIds({
+        userIds: [target.userId],
+        streamerId: input.streamerId,
+        viewerUserId,
+        wantedCardId,
+        limitPerUser: NAMED_HELD_CARDS_LIMIT,
+      }),
       read("free-copies", (sql) => sql<Array<{ cardId: string; freeCount: number }>>`
         SELECT uc.card_id AS "cardId",
           (count(*) FILTER (WHERE NOT public.trade_copy_locked(uc.id)))::int AS "freeCount"
@@ -435,20 +463,19 @@ export async function loadDirectOfferFlow(input: {
         GROUP BY uc.card_id
       `),
     ]);
-    const held = heldAll.get(target.userId) ?? [];
+    const held = heldAll.get(target.userId) ?? { cardIds: [], total: 0 };
     flow.target = {
       ref: input.holderRef!,
       partner: target.partner,
-      heldCards: held
-        .slice(0, target.partner ? held.length : ANONYMOUS_HELD_CARDS_LIMIT)
-        .flatMap((cardId) => show(cardId) ?? []),
+      heldCards: visibleHeld(held, target.partner).flatMap((cardId) => show(cardId) ?? []),
       candidates: rankOfferCandidates(
         freeRows.map(({ cardId, freeCount }) => ({
           cardId,
           freeCount,
           card: catalog.get(cardId)!.card,
         })),
-        new Set(held),
+        new Set(held.cardIds),
+        target.partner === null,
       ),
     };
     return flow;
@@ -459,12 +486,13 @@ export async function loadDirectOfferFlow(input: {
     ? await loadHolders({ viewerUserId, wantedCardId, namesAllowed, holderUserId: null, page: 1 })
     : holderRows;
   const pageRows = listRows.slice(0, DIRECT_OFFER_HOLDERS_PAGE_SIZE);
-  const held = await loadHeldCardIds(
-    pageRows.map((row) => row.userId),
-    input.streamerId,
+  const held = await loadHeldCardIds({
+    userIds: pageRows.map((row) => row.userId),
+    streamerId: input.streamerId,
     viewerUserId,
-    HOLDER_PREVIEW_CARDS,
-  );
+    wantedCardId,
+    limitPerUser: HOLDER_PREVIEW_CARDS,
+  });
   flow.holders = {
     items: await Promise.all(
       pageRows.map(async (row) => ({
@@ -474,7 +502,9 @@ export async function loadDirectOfferFlow(input: {
           wantedCardId,
         }),
         partner: row.partner,
-        cards: (held.get(row.userId) ?? []).flatMap((cardId) => show(cardId) ?? []),
+        cards: visibleHeld(held.get(row.userId) ?? { cardIds: [], total: 0 }, row.partner).flatMap(
+          (cardId) => show(cardId) ?? [],
+        ),
       })),
     ),
     page: holderUserId ? 1 : input.page,
@@ -487,7 +517,8 @@ export async function loadDirectOfferFlow(input: {
  * 欲しいカードの空きコピーを持つ人。userId はサーバー内だけで使い、画面へは
  * sealHolderRef した参照で渡す。
  *
- * 並びは「閲覧者ごとに固定のハッシュ順」。入手日時などの手掛かりを出さず、特定の人に
+ * 並びは「閲覧者と欲しいカードごとに固定のハッシュ順」。カードを変えると順番も変わるので、
+ * 同じ匿名の人を別のカードの一覧と順番で結び付けられない。入手日時などの手掛かりを出さず、特定の人に
  * オファーが集中しないようにもなる。拘束判定（trade_copy_locked）は1枚ずつ走るので、
  * 先に HOLDER_SCAN_LIMIT 人へ絞ってから評価する。すでに同じカードのオファーを送っている
  * 相手は、作成 RPC が拒否するので出さない。
@@ -504,7 +535,9 @@ async function loadHolders(input: {
     Array<{ userId: string; displayName: string | null; profileImageUrl: string | null }>
   >`
     WITH scanned AS MATERIALIZED (
-      SELECT d.user_id, md5(d.user_id::text || ${input.viewerUserId}::text) AS sort_key
+      SELECT d.user_id, md5(
+        d.user_id::text || ${input.viewerUserId}::text || ${input.wantedCardId}::text
+      ) AS sort_key
       FROM (
         SELECT DISTINCT uc.user_id
         FROM public.user_cards uc
@@ -551,22 +584,39 @@ function toPartner(displayName: string | null, profileImageUrl: string | null): 
   return displayName === null ? null : { displayName, profileImageUrl };
 }
 
-/** 各人が持っている有効なカード（種類）。人ごと・閲覧者ごとに固定のハッシュ順で上限まで。 */
-async function loadHeldCardIds(
-  userIds: readonly string[],
-  streamerId: string,
-  viewerUserId: string,
-  limitPerUser: number,
-): Promise<Map<string, string[]>> {
-  const held = new Map<string, string[]>();
+/** total は持っている種類数。サーバー内だけで使い、戻り値の DTO には入れない（不変条件3）。 */
+type HeldCards = { cardIds: string[]; total: number };
+
+function visibleHeld(held: HeldCards, partner: DirectOfferPartner): string[] {
+  return partner ? held.cardIds : held.cardIds.slice(0, anonymousHeldLimit(held.total));
+}
+
+/**
+ * 各人が持っている有効なカード（種類）。欲しいカードを先頭に、残りは人・閲覧者・欲しい
+ * カードごとに固定のハッシュ順で上限まで。欲しいカードを混ぜるのは、別のカードから見た
+ * ときに同じ並びが出ると、匿名の同じ人だと分かり、見える分をつなぎ合わせられるため。
+ */
+async function loadHeldCardIds(input: {
+  userIds: readonly string[];
+  streamerId: string;
+  viewerUserId: string;
+  wantedCardId: string;
+  limitPerUser: number;
+}): Promise<Map<string, HeldCards>> {
+  const { userIds, streamerId, viewerUserId, wantedCardId, limitPerUser } = input;
+  const held = new Map<string, HeldCards>();
   if (userIds.length === 0) return held;
-  const rows = await read("held-cards", (sql) => sql<Array<{ userId: string; cardId: string }>>`
-    SELECT x.user_id AS "userId", x.card_id AS "cardId"
+  const rows = await read("held-cards", (sql) => sql<
+    Array<{ userId: string; cardId: string; total: number }>
+  >`
+    SELECT x.user_id AS "userId", x.card_id AS "cardId", x.total
     FROM (
       SELECT d.user_id, d.card_id, row_number() OVER (
         PARTITION BY d.user_id
-        ORDER BY md5(d.card_id::text || d.user_id::text || ${viewerUserId}::text)
-      ) AS rn
+        ORDER BY (d.card_id = ${wantedCardId}::uuid) DESC,
+          md5(d.card_id::text || d.user_id::text || ${viewerUserId}::text || ${wantedCardId}::text)
+      ) AS rn,
+      (count(*) OVER (PARTITION BY d.user_id))::int AS total
       FROM (
         SELECT DISTINCT uc.user_id, uc.card_id
         FROM public.user_cards uc
@@ -579,7 +629,9 @@ async function loadHeldCardIds(
     WHERE x.rn <= ${limitPerUser}
     ORDER BY x.user_id, x.rn
   `);
-  for (const row of rows) held.set(row.userId, [...(held.get(row.userId) ?? []), row.cardId]);
+  for (const { userId, cardId, total } of rows) {
+    held.set(userId, { cardIds: [...(held.get(userId)?.cardIds ?? []), cardId], total });
+  }
   return held;
 }
 

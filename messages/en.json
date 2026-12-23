@@ -1142,7 +1142,7 @@
     "errorTradeRequestNotFound": "Trade request not found",
     "errorTradeRequestNotOpen": "This trade request is no longer open",
     "errorTradeRequestUnavailable": "This trade request is not currently available",
-    "errorTradeRequestLimit": "You have reached the maximum number of open trade requests",
+    "errorTradeRequestLimit": "You have reached the limit of open trade requests and direct offers (max 10 combined).",
     "errorTradeRequestIdConflict": "This operation conflicted with another. Reload and try again",
     "errorTradeRequestSelfAction": "You cannot respond to your own trade request",
     "errorTradeRequestBusy": "Trade request processing is busy. Please try again",
@@ -1188,7 +1188,7 @@
     "nextPage": "Next",
     "anonymous": "Anonymous",
     "heldTitle": "Cards they own",
-    "heldPartial": "This person is anonymous, so only some of their cards are shown.",
+    "heldPartial": "This person is anonymous, so not all of their cards may be shown.",
     "candidatesTitle": "Choose the cards you can give",
     "candidatesHelp": "Choose up to {max} different cards. The trade completes when they pick one of them. “Suggested” cards are ones they do not own yet.",
     "candidatesEmpty": "You have no cards available to give.",
@@ -2943,7 +2943,7 @@
         "summary": "Details",
         "names": "Both sides start out as \"Anonymous\". Only people who turn on \"Show my name and icon\" in the \"Direct offers\" tab are shown by name. In collections whose streamer does not allow names, everyone stays anonymous.",
         "display": "The streamer decides how cards you do not own appear: anything from the full image to only the number.",
-        "limit": "You can have up to {maxOpen} open direct offers and trade requests at a time, combined. You cannot send the same person a second offer for the same card.",
+        "limit": "You can have up to {maxOpen} open direct offers at a time, including the ones you posted in the \"Requests\" tab. You cannot send the same person a second offer for the same card.",
         "locked": "Cards you choose cannot be used in other trades while you wait for an answer. Cards that were not picked, and cards in an offer that was declined or cancelled, are free to use again.",
         "scope": "Only cards from the same collection can be traded for each other."
       }
