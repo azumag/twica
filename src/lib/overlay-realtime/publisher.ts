@@ -14,6 +14,7 @@ import {
   validateGachaRealtimeEvent,
 } from '@/lib/overlay-realtime/contract'
 import { createPublishSignature } from '@/lib/overlay-realtime/signature'
+import { readCardAnimationDurations } from '@/lib/card-animation-duration'
 
 export interface OverlayPublishPayload {
   card: OverlayRealtimeCard
@@ -63,6 +64,18 @@ async function buildCommittedEnvelope(
   const cards = (
     payload.cards?.length ? payload.cards : [payload.card]
   ).map(normalizeOverlayRealtimeCard)
+
+  // #1025: animation_duration_ms は cards 本体の無指定 select に乗らない狭い列
+  // （schema.ts の cardAnimationDuration 参照）のため、ガチャ経路の payload には
+  // 含まれない。publish 時に描かれたカード id 束だけを別クエリで引いて合成する。
+  // デプロイ窓では空 Map = 延長情報なし（normalize が null へ落とす）。
+  const durations = await readCardAnimationDurations(cards.map((card) => card.id))
+  for (const card of cards) {
+    if (durations.has(card.id)) {
+      card.animation_duration_ms = durations.get(card.id) ?? null
+    }
+  }
+
   const expectedEventIds = cards.map((_, index) => drawEventId(batchId, index))
   const { db } = await getDb()
   const rows = await db

@@ -1533,6 +1533,11 @@ export default function CardManager({
 
     try {
       let finalImageUrl = formData.imageUrl;
+      // #1025: 今回アップロードした画像の GIF アニメーション総時間。
+      // アップロード応答にだけ存在し、ファイルを選び直さない編集では
+      // フィールド自体を送らない（サーバー側の既存値を保持する）。
+      // 非 GIF・静止 GIF・解析不能では null で、サーバーは延長情報なしとして保存する。
+      let uploadedAnimationDurationMs: number | null | undefined;
 
       // Prioritize cropped file over raw file input
       // 生のファイル入力よりトリミング済みファイルを優先
@@ -1591,6 +1596,10 @@ export default function CardManager({
 
         const blob = await uploadResponse.json();
         finalImageUrl = blob.url;
+        // #1025: アップロードAPIは GIF のとき解析した総時間を返す。
+        // トリミング済みファイル（croppedFile）は静止画へ変換されるため、
+        // サーバーが実際の保存バイナリから解析した値だけを信頼する。
+        uploadedAnimationDurationMs = typeof blob.animationDurationMs === "number" ? blob.animationDurationMs : null;
         // Refresh storage status after successful upload
         // アップロード成功後にストレージ状態を更新
         fetchStorageStatus();
@@ -1624,6 +1633,11 @@ export default function CardManager({
           // 既定の指定可で、POST /api/cards はこの項目を扱わない。
           ...(editingCard && formData.tradeWantable !== tradeWantableAtOpen
             ? { tradeWantable: formData.tradeWantable }
+            : {}),
+          // #1025: 新しい画像をアップロードしたときだけ送る。送らない場合、
+          // サーバーは画像が変わっていればクリア、変わっていなければ既存値を保持する。
+          ...(uploadedAnimationDurationMs !== undefined
+            ? { animationDurationMs: uploadedAnimationDurationMs }
             : {}),
         }),
       });
