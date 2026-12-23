@@ -19,7 +19,7 @@ const rule: GachaSoundRule = {
   rewardName: null,
 };
 
-const premiumRequiredMessage = "複数効果音・ターゲット指定は助力プラン以上の機能です。";
+const premiumRequiredMessage = "複数効果音・ターゲット指定は助力プラン以上の機能です。制限を超える追加・変更は保存されませんでしたが、既存ルールの編集と削除は反映されています。";
 
 afterEach(() => {
   vi.unstubAllGlobals();

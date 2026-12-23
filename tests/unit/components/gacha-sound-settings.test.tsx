@@ -161,7 +161,7 @@ describe("GachaSoundSettings premium gate UI state (Issue #547, revised by Issue
     expect(section.className).not.toContain("opacity-50");
     // バナー自体は「複数・ターゲット指定は上位プラン限定」の説明として引き続き表示する
     expect(
-      screen.getByText("複数効果音・ターゲット指定は助力プラン以上の機能です。")
+      screen.getByText("複数効果音・ターゲット指定は助力プラン以上の機能です。制限を超える追加・変更は保存されませんでしたが、既存ルールの編集と削除は反映されています。")
     ).toBeInTheDocument();
   });
 
@@ -215,7 +215,7 @@ describe("GachaSoundSettings premium gate UI state (Issue #547, revised by Issue
     expect(section.hasAttribute("inert")).toBe(false);
     expect(section.className).not.toContain("opacity-50");
     expect(
-      screen.queryByText("複数効果音・ターゲット指定は助力プラン以上の機能です。")
+      screen.queryByText("複数効果音・ターゲット指定は助力プラン以上の機能です。制限を超える追加・変更は保存されませんでしたが、既存ルールの編集と削除は反映されています。")
     ).not.toBeInTheDocument();
   });
 });
