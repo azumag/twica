@@ -3,9 +3,11 @@
 // 公式交換所の交換ルールを保存する。設計: tasks/plans/card-exchange-shop.md §5.1。
 //
 // body: { rules: [{ id?, ruleType, inputRarity?, inputCardId?, inputQuantity,
-//                   outputCardId, outputQuantity, enabled }] }
+//                   outputCardId, outputQuantity, enabled, mosaicOutput? }] }
 //   - rules は「保存後のルールの全体」。送られなかった保存済みの行は削除する。
 //   - 配信者はセッションから解決する(body の streamerId は読まない)。
+//   - mosaicOutput は省略可。既存行は現在値を維持し、新規行は false になる
+//     (古いタブの保存で公開設定が戻らないようにするため)。
 //
 // 成功時は id の付いた保存後のルール全件を返す。画面はこれで手元の状態を置き換える
 // (置き換えないと、次の保存で新しい行が削除・追加され、ルールの id が変わる)。

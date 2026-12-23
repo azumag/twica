@@ -1,0 +1,353 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sql as drizzleSql, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+
+import { getDb } from "@/lib/db/client";
+
+// 公式交換所のモザイク表示(設計 tasks/plans/card-exchange-shop.md D6 の変更履歴)。
+// 未所持の視聴者への応答 JSON に元画像 URL が一切含まれないこと、所持・OFF の場合は
+// 従来どおり元 URL が残ること、所有判定が拘束を見ないことを固定する。
+
+vi.mock("@/lib/db/client", () => ({ getDb: vi.fn() }));
+vi.mock("@/lib/db/retry", () => ({
+  withDbRetry: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+}));
+vi.mock("@/lib/logger.server", () => ({
+  logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
+}));
+
+import { listCardExchangeHistory } from "@/lib/card-exchange/history";
+import {
+  buildCardExchangeMosaicImageUrl,
+  listEnabledMosaicOutputCardIds,
+  maskMosaicSuccessOutputCard,
+} from "@/lib/card-exchange/mosaic";
+import { getCardExchangeShop } from "@/lib/card-exchange/viewer";
+import type { CardExchangeSuccess } from "@/lib/card-exchange/viewer-types";
+
+const STREAMER = "11111111-1111-4111-8111-111111111111";
+const RULE_MOSAIC = "22222222-2222-4222-8222-222222222222";
+const RULE_OFF = "33333333-3333-4333-8333-333333333333";
+const TRANSACTION = "44444444-4444-4444-8444-444444444444";
+const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const X = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const Y = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+const SECRET_A = "https://example.com/a.png";
+const SECRET_X = "https://example.com/secret-x.png";
+const SECRET_Y = "https://example.com/y.png";
+const MOSAIC_X = `/api/card-exchange/${STREAMER}/mosaic/${X}?v=adf5173ff4b8bb91`;
+
+const CARD_A = {
+  id: A, name: "A", rarity: "common", imageUrl: SECRET_A,
+  imagePaddingColor: null, maxIssuanceCount: null,
+};
+const CARD_X = {
+  id: X, name: "X", rarity: "rare", imageUrl: SECRET_X,
+  imagePaddingColor: null, maxIssuanceCount: null,
+};
+const CARD_Y = {
+  id: Y, name: "Y", rarity: "common", imageUrl: SECRET_Y,
+  imagePaddingColor: null, maxIssuanceCount: null,
+};
+
+function ruleRows(mosaicOutput: boolean) {
+  return [
+    {
+      id: RULE_MOSAIC,
+      ruleType: "rarity",
+      inputRarity: "common",
+      inputCardId: null,
+      inputQuantity: 1,
+      outputCardId: X,
+      outputQuantity: 1,
+      enabled: true,
+      mosaicOutput,
+    },
+    {
+      id: RULE_OFF,
+      ruleType: "card",
+      inputRarity: null,
+      inputCardId: X,
+      inputQuantity: 1,
+      outputCardId: Y,
+      outputQuantity: 1,
+      enabled: true,
+      mosaicOutput: false,
+    },
+  ];
+}
+
+function ownedRow(card: typeof CARD_A, ownedCount = 1) {
+  // cardColumns に加えて、viewer の集計列を持つ行。
+  return { ...card, ownedCount, availableCount: ownedCount };
+}
+
+type SelectCall = { fields: Record<string, unknown>; where?: unknown };
+
+/** select() の呼び出し順に結果を返す Drizzle の最小モック。 */
+function primeDb(selectResults: unknown[][]) {
+  let index = 0;
+  const calls: SelectCall[] = [];
+  const select = vi.fn((fields: Record<string, unknown>) => {
+    const rows = selectResults[index++] ?? [];
+    const call: SelectCall = { fields };
+    calls.push(call);
+    const builder: Record<string, unknown> = {};
+    for (const method of ["from", "innerJoin", "orderBy", "groupBy", "limit"]) {
+      builder[method] = vi.fn(() => builder);
+    }
+    builder.where = vi.fn((where: unknown) => {
+      call.where = where;
+      return builder;
+    });
+    builder.then = (onFulfilled: never, onRejected: never) =>
+      Promise.resolve(rows).then(onFulfilled, onRejected);
+    return builder;
+  });
+  vi.mocked(getDb).mockResolvedValue({ db: { select } } as never);
+  return { calls, select };
+}
+
+function sqlOf(fragment: unknown) {
+  return new PgDialect().sqlToQuery(drizzleSql`${fragment as SQL}`);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("buildCardExchangeMosaicImageUrl", () => {
+  it("元 URL の SHA-256 先頭16桁を v に付け、元 URL は含めない", async () => {
+    const url = await buildCardExchangeMosaicImageUrl(STREAMER, X, SECRET_X);
+    expect(url).toBe(MOSAIC_X);
+    expect(url).not.toContain(SECRET_X);
+  });
+});
+
+describe("getCardExchangeShop のモザイク表示", () => {
+  it("未所持: 受け取りカードとカード個別ルールの入力カードの両方で元 URL を応答のどこにも含めない", async () => {
+    const { calls } = primeDb([
+      ruleRows(true),
+      [CARD_A, CARD_X, CARD_Y],
+      [], // mask: 閲覧者は A だけを持ち、X は未所持
+      [], // rewards
+      [ownedRow(CARD_A)], // ownedRows(レアリティ別の入力候補)
+    ]);
+
+    const shop = await getCardExchangeShop(STREAMER, "viewer-1");
+    const json = JSON.stringify(shop);
+
+    expect(json).not.toContain(SECRET_X);
+    // OFF のルール(Y)と、所持している A の画像は従来どおり。
+    expect(json).toContain(SECRET_Y);
+    expect(json).toContain(SECRET_A);
+
+    const mosaicRule = shop.rules.find((rule) => rule.id === RULE_MOSAIC);
+    expect(mosaicRule?.outputCard).toMatchObject({
+      id: X,
+      imageUrl: MOSAIC_X,
+      mosaic: true,
+    });
+
+    const offRule = shop.rules.find((rule) => rule.id === RULE_OFF);
+    expect(offRule?.ruleType).toBe("card");
+    if (offRule?.ruleType === "card") {
+      // モザイク対象カード X は、カード個別ルールの入力カードとして現れてもマスクされる。
+      expect(offRule.inputCard).toMatchObject({ id: X, imageUrl: MOSAIC_X, mosaic: true });
+      expect(offRule.outputCard).toMatchObject({ id: Y, imageUrl: SECRET_Y });
+      expect(offRule.outputCard.mosaic).toBeUndefined();
+    }
+
+    const eligible = shop.eligibleByRarity.common.find((card) => card.cardId === A);
+    expect(eligible).toMatchObject({ imageUrl: SECRET_A });
+    expect(eligible?.mosaic).toBeUndefined();
+
+    // 所有判定のクエリ: user_cards を閲覧者と対象カードで絞るだけ(拘束中も所持に数える)。
+    // 配列バインドではなく inArray で個別の値として渡す。
+    const maskCall = calls[2];
+    const maskQuery = sqlOf(maskCall.where);
+    expect(maskQuery.sql).toContain("user_cards");
+    expect(maskQuery.sql).not.toContain("trade_copy_locked");
+    expect(maskQuery.params).toContain("viewer-1");
+    expect(maskQuery.params).toContain(X);
+    expect(maskQuery.params.some((param) => Array.isArray(param))).toBe(false);
+  });
+
+  it("所持: 拘束中でも所持として扱い、元 URL をそのまま返す", async () => {
+    primeDb([
+      ruleRows(true),
+      [CARD_A, CARD_X, CARD_Y],
+      [{ cardId: X }], // mask: X を所持(出品中などのコピーでも user_cards に行がある)
+      [], // rewards
+      [ownedRow(CARD_A), ownedRow(CARD_X)],
+    ]);
+
+    const shop = await getCardExchangeShop(STREAMER, "viewer-1");
+    const json = JSON.stringify(shop);
+    expect(json).toContain(SECRET_X);
+    expect(json).not.toContain(MOSAIC_X);
+
+    const mosaicRule = shop.rules.find((rule) => rule.id === RULE_MOSAIC);
+    expect(mosaicRule?.outputCard).toMatchObject({ id: X, imageUrl: SECRET_X });
+    expect(mosaicRule?.outputCard.mosaic).toBeUndefined();
+    const offRule = shop.rules.find((rule) => rule.id === RULE_OFF);
+    if (offRule?.ruleType === "card") {
+      expect(offRule.inputCard).toMatchObject({ id: X, imageUrl: SECRET_X });
+      expect(offRule.inputCard.mosaic).toBeUndefined();
+    }
+  });
+
+  it("OFF: モザイク対象のルールが無ければ従来どおり(所有判定のクエリも発行しない)", async () => {
+    const { select } = primeDb([
+      ruleRows(false),
+      [CARD_A, CARD_X, CARD_Y],
+      [], // rewards(mask のクエリは無い)
+      [ownedRow(CARD_A)],
+    ]);
+
+    const shop = await getCardExchangeShop(STREAMER, "viewer-1");
+    const json = JSON.stringify(shop);
+    expect(json).toContain(SECRET_X);
+    expect(json).not.toContain(MOSAIC_X);
+    expect(json).not.toContain('"mosaic":true');
+    expect(select).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("listCardExchangeHistory のモザイク表示", () => {
+  const snapshot = {
+    ruleType: "rarity",
+    inputRarity: "common",
+    inputQuantity: 1,
+    outputQuantity: 1,
+    outputCard: {
+      id: X, name: "X", rarity: "rare", image_url: SECRET_X, image_padding_color: null,
+    },
+  };
+  const transactionRow = {
+    id: TRANSACTION,
+    createdAt: "2026-12-10T01:02:03.000001Z",
+    sets: 1,
+    ruleSnapshot: snapshot,
+    consumedItems: [{ cardId: A, name: "A", rarity: "common", quantity: 1 }],
+  };
+
+  it("未所持なら履歴のスナップショットの元 URL も返さない", async () => {
+    primeDb([
+      [transactionRow],
+      [{ outputCardId: X }],
+      [], // 未所持
+    ]);
+    const page = await listCardExchangeHistory({
+      twitchUserId: "viewer-1",
+      streamerId: STREAMER,
+      cursor: null,
+    });
+    expect(JSON.stringify(page)).not.toContain(SECRET_X);
+    expect(page.entries[0].outputCard).toMatchObject({
+      id: X,
+      imageUrl: MOSAIC_X,
+      mosaic: true,
+    });
+  });
+
+  it("所持していれば履歴の元 URL をそのまま返す", async () => {
+    primeDb([
+      [transactionRow],
+      [{ outputCardId: X }],
+      [{ cardId: X }],
+    ]);
+    const page = await listCardExchangeHistory({
+      twitchUserId: "viewer-1",
+      streamerId: STREAMER,
+      cursor: null,
+    });
+    expect(page.entries[0].outputCard).toMatchObject({ id: X, imageUrl: SECRET_X });
+    expect(page.entries[0].outputCard.mosaic).toBeUndefined();
+  });
+});
+
+describe("listEnabledMosaicOutputCardIds / maskMosaicSuccessOutputCard", () => {
+  it("有効かつ mosaic_output=true の受け取りカードだけを対象にする", async () => {
+    const db = primeMockDb([[{ outputCardId: X }]]);
+    const ids = await listEnabledMosaicOutputCardIds(db, STREAMER, X);
+    expect([...ids]).toEqual([X]);
+  });
+
+  it("交換成功応答の outputCard も未所持なら差し替え、所持していれば元 URL のまま", async () => {
+    const result: CardExchangeSuccess = {
+      success: true,
+      transactionId: TRANSACTION,
+      sets: 1,
+      grantedCount: 1,
+      outputCard: {
+        id: X, name: "X", rarity: "rare", imageUrl: SECRET_X, imagePaddingColor: null,
+      },
+      consumedItems: [{ cardId: A, name: "A", rarity: "common", quantity: 1 }],
+      idempotentReplay: false,
+    };
+
+    // 未所持: rules の照会 → 所有判定(空)。
+    let db = primeMockDb([[{ outputCardId: X }], []]);
+    const unowned = await maskMosaicSuccessOutputCard({
+      db,
+      streamerId: STREAMER,
+      twitchUserId: "viewer-1",
+      result,
+    });
+    expect(unowned.outputCard).toMatchObject({ imageUrl: MOSAIC_X, mosaic: true });
+    expect(JSON.stringify(unowned)).not.toContain(SECRET_X);
+
+    // 所持: rules の照会 → 所有判定(X あり)。
+    db = primeMockDb([[{ outputCardId: X }], [{ cardId: X }]]);
+    const owned = await maskMosaicSuccessOutputCard({
+      db,
+      streamerId: STREAMER,
+      twitchUserId: "viewer-1",
+      result,
+    });
+    expect(owned.outputCard).toMatchObject({ imageUrl: SECRET_X });
+    expect(owned.outputCard.mosaic).toBeUndefined();
+
+    // 元画像が無いカードは imageUrl を null のまま mosaic: true にする(shop/history と同じ)。
+    db = primeMockDb([[{ outputCardId: X }], []]);
+    const noImage = await maskMosaicSuccessOutputCard({
+      db,
+      streamerId: STREAMER,
+      twitchUserId: "viewer-1",
+      result: {
+        ...result,
+        outputCard: { ...result.outputCard, imageUrl: null },
+      },
+    });
+    expect(noImage.outputCard).toMatchObject({ imageUrl: null, mosaic: true });
+  });
+});
+
+/** 直接呼び出し用の db モック(select の結果を順に返す)。 */
+function primeMockDb(selectResults: unknown[][]) {
+  let index = 0;
+  const select = vi.fn(() => {
+    const rows = selectResults[index++] ?? [];
+    const builder: Record<string, unknown> = {};
+    for (const method of ["from", "where", "limit", "orderBy", "groupBy", "innerJoin"]) {
+      builder[method] = vi.fn(() => builder);
+    }
+    builder.then = (onFulfilled: never, onRejected: never) =>
+      Promise.resolve(rows).then(onFulfilled, onRejected);
+    return builder;
+  });
+  return { select } as unknown as Awaited<ReturnType<typeof getDb>>["db"];
+}
+
+describe("wrangler.toml の Images binding", () => {
+  const config = readFileSync(join(process.cwd(), "wrangler.toml"), "utf8");
+
+  it("本番と preview の両方に IMAGES binding がある(モザイク画像ルート用)", () => {
+    expect(config).toMatch(/^\[images\]\n(?:#[^\n]*\n)*binding = "IMAGES"$/m);
+    expect(config).toMatch(/^\[env\.preview\.images\]\n(?:#[^\n]*\n)*binding = "IMAGES"$/m);
+  });
+});

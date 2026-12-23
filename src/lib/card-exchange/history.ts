@@ -15,6 +15,10 @@ import { cardExchangeTransactions as transactionsTable } from "@/lib/db/schema";
 import { viewerUserIdOf } from "@/lib/trade";
 import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
+import {
+  listEnabledMosaicOutputCardIds,
+  maskMosaicCardViews,
+} from "./mosaic";
 import { asJsonRecord, parseConsumedItems, parseSnapshotCard } from "./snapshot";
 import type { CardExchangeHistoryEntry, CardExchangeHistoryPage } from "./viewer-types";
 
@@ -80,10 +84,10 @@ export async function listCardExchangeHistory(input: {
   cursor: CardExchangeHistoryCursor | null;
 }): Promise<CardExchangeHistoryPage> {
   const { twitchUserId, streamerId, cursor } = input;
-  const rows = await withDbRetry(
+  const { entries, hasMore } = await withDbRetry(
     async () => {
       const { db } = await getDb();
-      return db
+      const rows = await db
         .select({
           id: transactionsTable.id,
           createdAt: sql<string>`to_char(
@@ -108,16 +112,41 @@ export async function listCardExchangeHistory(input: {
         .orderBy(desc(transactionsTable.created_at), desc(transactionsTable.id))
         // 1件多く読んで、次のページがあるかを判定する。
         .limit(CARD_EXCHANGE_HISTORY_PAGE_SIZE + 1);
+      const pageEntries = rows.slice(0, CARD_EXCHANGE_HISTORY_PAGE_SIZE).map(toEntry);
+      if (pageEntries.length === 0) {
+        return { entries: pageEntries, hasMore: rows.length > CARD_EXCHANGE_HISTORY_PAGE_SIZE };
+      }
+
+      // 履歴は交換時点のスナップショットから組み立てるため、現在のカード定義の公開設定に
+      // 依存しない。ただしモザイク表示のルールが有効なカードについては、今そのカードを
+      // 1枚も持っていない視聴者へ元画像 URL を返さない(スナップショットにも元 URL が
+      // 保存されているため、ここで差し替える)。ルールが無効・OFF なら従来どおり。
+      const mosaicOutputCardIds = await listEnabledMosaicOutputCardIds(db, streamerId);
+      if (mosaicOutputCardIds.size > 0) {
+        const masked = await maskMosaicCardViews({
+          db,
+          streamerId,
+          twitchUserId,
+          cards: pageEntries.map((entry) => entry.outputCard),
+          mosaicOutputCardIds,
+        });
+        if (masked.size > 0) {
+          for (const entry of pageEntries) {
+            const replacement = masked.get(entry.outputCard.id);
+            if (replacement) entry.outputCard = replacement;
+          }
+        }
+      }
+      return { entries: pageEntries, hasMore: rows.length > CARD_EXCHANGE_HISTORY_PAGE_SIZE };
     },
     "card-exchange:history",
     { idempotent: true },
   );
 
-  const entries = rows.slice(0, CARD_EXCHANGE_HISTORY_PAGE_SIZE).map(toEntry);
   const last = entries.at(-1);
   return {
     entries,
-    nextCursor: rows.length > CARD_EXCHANGE_HISTORY_PAGE_SIZE && last
+    nextCursor: hasMore && last
       ? formatCardExchangeHistoryCursor({ createdAt: last.createdAt, id: last.id })
       : null,
   };

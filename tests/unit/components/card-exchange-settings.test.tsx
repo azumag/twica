@@ -40,6 +40,7 @@ const SAVED_RULE = {
   outputCardId: "card-coin",
   outputQuantity: 1,
   enabled: true,
+  mosaicOutput: false,
 };
 
 function renderSettings(
@@ -192,6 +193,29 @@ describe("CardExchangeSettings", () => {
     renderSettings();
     fireEvent.click(screen.getByRole("button", { name: ja.addRarityRule }));
     expect(saveButton()).toBeDisabled();
+  });
+
+  it("rule ごとに受け取りカードのモザイク表示を切り替えて保存できる", async () => {
+    renderSettings();
+    const [row] = rows();
+    const checkbox = within(row).getByRole("checkbox", { name: ja.mosaicOutput });
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByText(ja.mosaicOutputHelp)).toBeInTheDocument();
+
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByText(ja.messages.saved)).toBeInTheDocument());
+    expect(sentRules()[0]).toMatchObject({ id: "rule-1", mosaicOutput: true });
+  });
+
+  it("保存済みのモザイク設定をチェックボックスに反映する", () => {
+    renderSettings({
+      cards: CARDS,
+      rarities: ["common", "rare"],
+      rules: [{ ...SAVED_RULE, mosaicOutput: true }],
+    });
+    expect(within(rows()[0]).getByRole("checkbox", { name: ja.mosaicOutput })).toBeChecked();
   });
 
   it("stops adding rules at 100", () => {

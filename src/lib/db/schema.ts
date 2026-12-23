@@ -1099,6 +1099,9 @@ export const cardExchangeRules = pgTable('card_exchange_rules', {
   // 1〜100（CHECK は DB 側で担保）
   output_quantity: smallint('output_quantity').notNull(),
   enabled: boolean('enabled').notNull().default(true),
+  // true のとき、受け取りカードを未所持の視聴者にだけモザイク表示する(既定 false)。
+  // 有効/無効と同じく保存 API で変更できる可変項目(設計 D6)。
+  mosaic_output: boolean('mosaic_output').notNull().default(false),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
   // 自動更新トリガーは無い。UPDATE する側が設定する
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
