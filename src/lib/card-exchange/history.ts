@@ -133,7 +133,14 @@ export async function listCardExchangeHistory(input: {
         if (masked.size > 0) {
           for (const entry of pageEntries) {
             const replacement = masked.get(entry.outputCard.id);
-            if (replacement) entry.outputCard = replacement;
+            // 差し替えるのは画像だけ。名前・レアリティは各行の交換時点のものを残す。
+            if (replacement) {
+              entry.outputCard = {
+                ...entry.outputCard,
+                imageUrl: replacement.imageUrl,
+                mosaic: true,
+              };
+            }
           }
         }
       }

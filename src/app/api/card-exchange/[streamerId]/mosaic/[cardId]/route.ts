@@ -21,6 +21,7 @@ import {
   CARD_EXCHANGE_MOSAIC_SOURCE_MAX_BYTES,
   findMosaicSourceImage,
 } from "@/lib/card-exchange/mosaic";
+import { UPLOAD_CONFIG } from "@/lib/constants";
 import { getDb } from "@/lib/db/client";
 import { withDbRetry } from "@/lib/db/retry";
 import { logger } from "@/lib/logger.server";
@@ -29,6 +30,16 @@ import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
 const NO_STORE = "private, no-store";
 const SUCCESS_CACHE_CONTROL = "private, max-age=86400";
+/**
+ * 受け付ける元画像の形式(アップロードで許可している4種と同じ)。SVG は Cloudflare が
+ * 変換せずに返すため、image/* をまとめて受けない。
+ */
+const SOURCE_CONTENT_TYPES: ReadonlySet<string> = new Set(UPLOAD_CONFIG.ALLOWED_TYPES);
+/** 元画像の取得を待つ上限。応答しない外部ホストにリクエストを占有させない。 */
+const SOURCE_FETCH_TIMEOUT_MS = 10_000;
+/** 幅 16px の PNG として妥当な大きさの上限。これより大きければ縮小されていない。 */
+const OUTPUT_MAX_BYTES = 64 * 1024;
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /**
  * Cloudflare Images binding の、このルートで使う部分だけの最小型。
@@ -115,6 +126,41 @@ function boundSourceStream(body: ReadableStream<Uint8Array>): ReadableStream<Uin
   );
 }
 
+/**
+ * 変換結果が本当に「幅 16px 以下の PNG」かを中身で確かめてから返す。Cloudflare は
+ * SVG や巨大なアニメーションを変換せずそのまま返すことがあり、content-type の申告は
+ * 画像を置いた側が決められる。確かめずに返すと元画像が未所持の視聴者に届くため、
+ * 署名・IHDR の幅・全体の大きさのどれかが合わなければ null(呼び出し側で 503)。
+ */
+async function readVerifiedMosaic(
+  stream: ReadableStream<Uint8Array>,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > OUTPUT_MAX_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  // PNG は署名 8 バイトの直後が IHDR で、幅は先頭から 16〜19 バイト目(big endian)。
+  if (total < 24) return null;
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  if (PNG_SIGNATURE.some((value, index) => bytes[index] !== value)) return null;
+  const width = new DataView(bytes.buffer).getUint32(16);
+  return width >= 1 && width <= CARD_EXCHANGE_MOSAIC_IMAGE_WIDTH ? bytes : null;
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ streamerId: string; cardId: string }> },
@@ -157,7 +203,10 @@ export async function GET(
   try {
     // redirect: "manual" で転送に追従しない。https の URL でも転送先が http や
     // 想定外のホストになりうるため、3xx は失敗として扱う(fail-closed)。
-    response = await fetch(sourceUrl.href, { redirect: "manual" });
+    response = await fetch(sourceUrl.href, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(SOURCE_FETCH_TIMEOUT_MS),
+    });
   } catch (error) {
     logger.warn("Card exchange mosaic source fetch failed", { error });
     return failure(503);
@@ -167,7 +216,7 @@ export async function GET(
     .split(";")[0]
     ?.trim()
     .toLowerCase() ?? "";
-  if (!contentType.startsWith("image/")) return failure(404);
+  if (!SOURCE_CONTENT_TYPES.has(contentType)) return failure(404);
   const contentLength = response.headers.get("content-length");
   if (contentLength !== null) {
     const declared = Number(contentLength);
@@ -187,11 +236,16 @@ export async function GET(
       .input(boundSourceStream(body))
       .transform({ width: CARD_EXCHANGE_MOSAIC_IMAGE_WIDTH })
       .output({ format: "image/png", anim: false });
-    return new Response(transformed.image(), {
+    const mosaic = await readVerifiedMosaic(transformed.image());
+    if (!mosaic) {
+      logger.warn("Card exchange mosaic output was not a downscaled PNG", { cardId });
+      return failure(503);
+    }
+    return new Response(mosaic, {
       status: 200,
       headers: {
         "Content-Type": "image/png",
-        // 未所持かどうかは閲覧者ごとに違うので共有キャッシュには載せない(private)。
+        // ログイン必須の応答なので共有キャッシュには載せない(private)。
         // 同じ閲覧者・同じ元 URL なら1日再利用し、元 URL が変わると v が変わる。
         "Cache-Control": SUCCESS_CACHE_CONTROL,
         "X-Content-Type-Options": "nosniff",

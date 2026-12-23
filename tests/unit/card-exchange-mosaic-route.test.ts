@@ -45,7 +45,12 @@ const CARD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const RULE = "22222222-2222-4222-8222-222222222222";
 const SOURCE_URL = "https://example.com/original-card.png";
 const SOURCE_BODY = "ORIGINAL-IMAGE-BODY-MUST-NOT-LEAK";
-const OUTPUT_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+// PNG 署名 + IHDR の長さと型 + 幅 16 / 高さ 16。
+const OUTPUT_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+  0, 0, 0, 16, 0, 0, 0, 16,
+]);
 
 function primeDb(rulesRows: unknown[], cardsRows: unknown[]) {
   const results = [rulesRows, cardsRows];
@@ -274,6 +279,32 @@ describe("GET /api/card-exchange/[streamerId]/mosaic/[cardId]: 変換と応答",
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect(bytes).toEqual(OUTPUT_BYTES);
     expect(new TextDecoder().decode(bytes)).not.toContain(SOURCE_BODY);
+  });
+
+  it.each([
+    ["PNG でない(変換されずに素通し)", new TextEncoder().encode(SOURCE_BODY)],
+    ["縮小されていない PNG", new Uint8Array([...OUTPUT_BYTES.slice(0, 16), 0, 0, 2, 0, 0, 0, 2, 0])],
+    ["大きすぎる出力", new Uint8Array([...OUTPUT_BYTES, ...new Uint8Array(64 * 1024)])],
+  ])("変換結果が %s なら 503", async (_label, bytes) => {
+    mocks.getCloudflareContext.mockResolvedValue({
+      env: {
+        IMAGES: {
+          input: () => ({
+            transform: () => ({
+              output: async () => ({ image: () => new Response(bytes).body }),
+            }),
+          }),
+        },
+      },
+    });
+    await expectFailureWithoutLeak(await call(), 503);
+  });
+
+  it("SVG は変換に回さず 404", async () => {
+    const binding = successfulBinding();
+    mocks.fetch.mockResolvedValue(sourceResponse(SOURCE_BODY, { "content-type": "image/svg+xml" }));
+    await expectFailureWithoutLeak(await call(), 404);
+    expect(binding.input).not.toHaveBeenCalled();
   });
 
   it("変換が失敗したら 503 で本文に元画像を含めない", async () => {
