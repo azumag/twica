@@ -9,7 +9,7 @@ import { logger } from "@/lib/logger";
 import { formatRarityLabel, getRarityDisplayInfo, getRarityStylePresentation } from "@/lib/rarity";
 // Issue #1783: カスタムレアリティの表示スタイル（型のみ）。
 import type { RarityStyle } from "@/lib/rarity-styles";
-import { getOptimizedImageUrl } from "@/lib/image-utils";
+import { getOptimizedImageUrl, isExpiringDiscordUrl } from "@/lib/image-utils";
 import { validateUpload, getUploadErrorMessage } from "@/lib/upload-validation";
 import { countCharacters } from "@/lib/text-utils";
 import { DEFAULT_PACK_SENTINEL } from "@/lib/validation/collection-name";
@@ -1529,6 +1529,22 @@ export default function CardManager({
       return;
     }
 
+    // Prioritize cropped file over raw file input
+    // 生のファイル入力よりトリミング済みファイルを優先
+    const fileToUpload = croppedFile || fileInputRef.current?.files?.[0];
+
+    // Discord の添付URLは約24時間で期限切れになるため、保存前に確認する。
+    // ファイルを選択している場合はアップロード後のURLで保存するので対象外。
+    // 既存カードの編集（URLを変えない保存）でも、後で画像が消えることに
+    // 変わりはないため同じく警告する。
+    if (
+      !fileToUpload &&
+      isExpiringDiscordUrl(formData.imageUrl) &&
+      !confirm(t("confirmations.discordImageUrl"))
+    ) {
+      return;
+    }
+
     setSaving(true);
 
     try {
@@ -1538,10 +1554,6 @@ export default function CardManager({
       // フィールド自体を送らない（サーバー側の既存値を保持する）。
       // 非 GIF・静止 GIF・解析不能では null で、サーバーは延長情報なしとして保存する。
       let uploadedAnimationDurationMs: number | null | undefined;
-
-      // Prioritize cropped file over raw file input
-      // 生のファイル入力よりトリミング済みファイルを優先
-      const fileToUpload = croppedFile || fileInputRef.current?.files?.[0];
 
       // Handle file upload if a file is selected
       // ファイルが選択されている場合はアップロード処理
