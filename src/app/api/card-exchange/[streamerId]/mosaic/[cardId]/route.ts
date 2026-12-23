@@ -19,12 +19,14 @@ import {
 import {
   CARD_EXCHANGE_MOSAIC_IMAGE_WIDTH,
   CARD_EXCHANGE_MOSAIC_SOURCE_MAX_BYTES,
+  buildCardExchangeMosaicStorageKey,
   findMosaicSourceImage,
 } from "@/lib/card-exchange/mosaic";
 import { UPLOAD_CONFIG } from "@/lib/constants";
 import { getDb } from "@/lib/db/client";
 import { withDbRetry } from "@/lib/db/retry";
 import { logger } from "@/lib/logger.server";
+import { readDerivedImage, writeDerivedImage } from "@/lib/r2-client";
 import { rateLimits } from "@/lib/rate-limit";
 import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
@@ -161,6 +163,33 @@ async function readVerifiedMosaic(
   return width >= 1 && width <= CARD_EXCHANGE_MOSAIC_IMAGE_WIDTH ? bytes : null;
 }
 
+function mosaicResponse(mosaic: Uint8Array<ArrayBuffer>): Response {
+  return new Response(mosaic, {
+    status: 200,
+    headers: {
+      "Content-Type": "image/png",
+      // ログイン必須の応答なので共有キャッシュには載せない(private)。
+      // 同じ閲覧者・同じ元 URL なら1日再利用し、元 URL が変わると v が変わる。
+      "Cache-Control": SUCCESS_CACHE_CONTROL,
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+/**
+ * 保存済みのモザイクを読む。保存した内容も中身を確かめ直し、読めない・壊れている
+ * ときは null を返して作り直す(保存先の不調でモザイク表示を止めない)。
+ */
+async function readStoredMosaic(key: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  try {
+    const stored = await readDerivedImage(key);
+    return stored ? await readVerifiedMosaic(stored) : null;
+  } catch (error) {
+    logger.warn("Card exchange mosaic cache read failed", { error });
+    return null;
+  }
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ streamerId: string; cardId: string }> },
@@ -194,6 +223,12 @@ export async function GET(
   if (!source.eligible || !source.imageUrl) return failure(404);
   const sourceUrl = parseSourceUrl(source.imageUrl);
   if (!sourceUrl) return failure(404);
+
+  // 生成済みなら元画像の取得も変換もしない。認可の確認より後に読むので、モザイクを
+  // オフにしたルールの画像はここから配られない。
+  const storageKey = await buildCardExchangeMosaicStorageKey(source.imageUrl);
+  const stored = await readStoredMosaic(storageKey);
+  if (stored) return mosaicResponse(stored);
 
   // binding が無い環境では元画像を fetch せず 503(画面は伏せ絵を出す)。
   const binding = await getImagesBinding();
@@ -241,16 +276,13 @@ export async function GET(
       logger.warn("Card exchange mosaic output was not a downscaled PNG", { cardId });
       return failure(503);
     }
-    return new Response(mosaic, {
-      status: 200,
-      headers: {
-        "Content-Type": "image/png",
-        // ログイン必須の応答なので共有キャッシュには載せない(private)。
-        // 同じ閲覧者・同じ元 URL なら1日再利用し、元 URL が変わると v が変わる。
-        "Cache-Control": SUCCESS_CACHE_CONTROL,
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    // 保存に失敗しても表示はできる(次のリクエストで作り直す)。
+    try {
+      await writeDerivedImage(storageKey, mosaic, "image/png");
+    } catch (error) {
+      logger.warn("Card exchange mosaic cache write failed", { error });
+    }
+    return mosaicResponse(mosaic);
   } catch (error) {
     // 変換失敗(壊れた画像・未対応形式・10MB 超過など)。元画像へフォールバックせず 503。
     logger.warn("Card exchange mosaic transform failed", { error });

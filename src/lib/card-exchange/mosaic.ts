@@ -37,13 +37,23 @@ export const CARD_EXCHANGE_MOSAIC_IMAGE_WIDTH = 16;
  */
 export const CARD_EXCHANGE_MOSAIC_SOURCE_MAX_BYTES = 10 * 1024 * 1024;
 
-/** 元画像 URL の SHA-256(16進小文字)の先頭16桁。URL が変わればキャッシュを分ける。 */
-async function mosaicVersionOf(imageUrl: string): Promise<string> {
+/** 元画像 URL の SHA-256(16進小文字)。 */
+async function sourceHashOf(imageUrl: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(imageUrl));
   const hex = Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
-  return hex.slice(0, 16);
+  return hex;
+}
+
+/**
+ * 生成済みモザイクを置く R2 のキー。Images の変換枠は月単位で他の画像変換と共有する
+ * ため、一度作ったモザイクを保存して使い回し、同じ画像で枠を使うのを1回にする。
+ * 元 URL が変われば別のキーになる。幅を含めるのは、幅を変えたとき古い画像を
+ * 使わないため。カード削除後の残りは1件数百バイトなので回収しない。
+ */
+export async function buildCardExchangeMosaicStorageKey(originalImageUrl: string): Promise<string> {
+  return `mosaic/w${CARD_EXCHANGE_MOSAIC_IMAGE_WIDTH}/${await sourceHashOf(originalImageUrl)}.png`;
 }
 
 /**
@@ -55,7 +65,7 @@ export async function buildCardExchangeMosaicImageUrl(
   cardId: string,
   originalImageUrl: string,
 ): Promise<string> {
-  const version = await mosaicVersionOf(originalImageUrl);
+  const version = (await sourceHashOf(originalImageUrl)).slice(0, 16);
   return `/api/card-exchange/${encodeURIComponent(streamerId)}/mosaic/${encodeURIComponent(cardId)}?v=${version}`;
 }
 

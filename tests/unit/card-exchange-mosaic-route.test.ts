@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   loggerWarn: vi.fn(),
   loggerInfo: vi.fn(),
   fetch: vi.fn(),
+  readDerivedImage: vi.fn(),
+  writeDerivedImage: vi.fn(),
 }));
 
 vi.mock("@/lib/session", () => ({ getSession: mocks.getSession }));
@@ -35,6 +37,10 @@ vi.mock("@/lib/db/client", () => ({ getDb: mocks.getDb }));
 vi.mock("@/lib/db/retry", () => ({ withDbRetry: async (fn: () => Promise<unknown>) => fn() }));
 vi.mock("@/lib/logger.server", () => ({
   logger: { error: mocks.loggerError, warn: mocks.loggerWarn, info: mocks.loggerInfo },
+}));
+vi.mock("@/lib/r2-client", () => ({
+  readDerivedImage: mocks.readDerivedImage,
+  writeDerivedImage: mocks.writeDerivedImage,
 }));
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: mocks.getCloudflareContext }));
 
@@ -112,6 +118,8 @@ async function expectFailureWithoutLeak(response: Response, status: 400 | 401 | 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.readDerivedImage.mockResolvedValue(null);
+  mocks.writeDerivedImage.mockResolvedValue(undefined);
   mocks.getSession.mockResolvedValue({ twitchUserId: "viewer-1" });
   mocks.getRateLimitIdentifier.mockResolvedValue("user:viewer-1");
   mocks.checkRateLimit.mockResolvedValue({ success: true, limit: 600, remaining: 599, reset: 0 });
@@ -322,5 +330,49 @@ describe("GET /api/card-exchange/[streamerId]/mosaic/[cardId]: 変換と応答",
       },
     });
     await expectFailureWithoutLeak(await call(), 503);
+  });
+});
+
+describe("GET /api/card-exchange/[streamerId]/mosaic/[cardId]: 生成済み画像の再利用", () => {
+  const stored = (bytes: Uint8Array<ArrayBuffer>) => new Response(bytes).body;
+  const KEY = expect.stringMatching(/^mosaic\/w16\/[0-9a-f]{64}\.png$/);
+
+  it("保存済みなら元画像の取得も変換もしない", async () => {
+    const binding = successfulBinding();
+    mocks.readDerivedImage.mockResolvedValue(stored(OUTPUT_BYTES));
+    const response = await call();
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(OUTPUT_BYTES);
+    expect(mocks.readDerivedImage).toHaveBeenCalledWith(KEY);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(binding.input).not.toHaveBeenCalled();
+  });
+
+  it("未保存なら生成して保存する", async () => {
+    successfulBinding();
+    expect((await call()).status).toBe(200);
+    expect(mocks.writeDerivedImage).toHaveBeenCalledWith(KEY, OUTPUT_BYTES, "image/png");
+  });
+
+  it("保存内容が縮小画像でなければ配らずに作り直す", async () => {
+    const binding = successfulBinding();
+    mocks.readDerivedImage.mockResolvedValue(stored(new TextEncoder().encode(SOURCE_BODY)));
+    const response = await call();
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(OUTPUT_BYTES);
+    expect(binding.input).toHaveBeenCalledTimes(1);
+  });
+
+  it("保存先の読み書きが失敗しても生成した画像を返す", async () => {
+    successfulBinding();
+    mocks.readDerivedImage.mockRejectedValue(new Error("r2 down"));
+    mocks.writeDerivedImage.mockRejectedValue(new Error("r2 down"));
+    expect((await call()).status).toBe(200);
+  });
+
+  it("対象外のカードは保存済みがあっても読まずに 404", async () => {
+    primeDb([], []);
+    mocks.readDerivedImage.mockResolvedValue(stored(OUTPUT_BYTES));
+    await expectFailureWithoutLeak(await call(), 404);
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
   });
 });
