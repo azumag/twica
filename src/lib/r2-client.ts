@@ -90,9 +90,9 @@ async function getR2Binding(bindingName: 'R2_IMAGES' | 'R2_SOUNDS'): Promise<R2B
 }
 
 /**
- * サーバーが生成した派生画像(交換所のモザイク)を画像バケットから読む。利用者の
+ * サーバーが保存した派生画像(交換所のモザイク)を画像バケットから読む。利用者の
  * アップロードではないので容量の台帳(blob_files)には載せない。binding が無い環境と
- * 未生成のキーは null(呼び出し側が作り直す)。
+ * 未保存のキーは null(呼び出し側が未保存として扱う)。
  */
 export async function readDerivedImage(key: string): Promise<ReadableStream<Uint8Array> | null> {
   const binding = await getR2Binding('R2_IMAGES');

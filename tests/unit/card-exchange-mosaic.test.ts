@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ vi.mock("@/lib/logger.server", () => ({
 
 import { listCardExchangeHistory } from "@/lib/card-exchange/history";
 import {
+  buildCardExchangeMosaicStorageKey,
   buildCardExchangeMosaicImageUrl,
   listEnabledMosaicOutputCardIds,
   maskMosaicSuccessOutputCard,
@@ -124,6 +126,23 @@ describe("buildCardExchangeMosaicImageUrl", () => {
     const url = await buildCardExchangeMosaicImageUrl(STREAMER, X, SECRET_X);
     expect(url).toBe(MOSAIC_X);
     expect(url).not.toContain(SECRET_X);
+  });
+});
+
+describe("buildCardExchangeMosaicStorageKey", () => {
+  it("配信者ごとに分けたキーに元 URL の SHA-256 全体を使う", async () => {
+    const hash = createHash("sha256").update(SECRET_X).digest("hex");
+    await expect(buildCardExchangeMosaicStorageKey(STREAMER, SECRET_X)).resolves.toBe(
+      `mosaic/w16/${STREAMER}/${hash}.png`,
+    );
+    // 同じ元 URL でも別配信者ならキーが分かれる(上書きしない)。
+    const other = "55555555-5555-4555-8555-555555555555";
+    await expect(buildCardExchangeMosaicStorageKey(other, SECRET_X)).resolves.toBe(
+      `mosaic/w16/${other}/${hash}.png`,
+    );
+    await expect(buildCardExchangeMosaicStorageKey(STREAMER, SECRET_X)).resolves.not.toBe(
+      await buildCardExchangeMosaicStorageKey(other, SECRET_X),
+    );
   });
 });
 
@@ -346,8 +365,9 @@ function primeMockDb(selectResults: unknown[][]) {
 describe("wrangler.toml の Images binding", () => {
   const config = readFileSync(join(process.cwd(), "wrangler.toml"), "utf8");
 
-  it("本番と preview の両方に IMAGES binding がある(モザイク画像ルート用)", () => {
-    expect(config).toMatch(/^\[images\]\n(?:#[^\n]*\n)*binding = "IMAGES"$/m);
-    expect(config).toMatch(/^\[env\.preview\.images\]\n(?:#[^\n]*\n)*binding = "IMAGES"$/m);
+  it("Cloudflare Images binding を持たない(モザイクは配信者のブラウザで作る)", () => {
+    expect(config).not.toMatch(/^\[images\]/m);
+    expect(config).not.toMatch(/^\[env\.preview\.images\]/m);
+    expect(config).not.toContain('binding = "IMAGES"');
   });
 });

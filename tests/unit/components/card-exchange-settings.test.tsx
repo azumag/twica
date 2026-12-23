@@ -72,6 +72,12 @@ function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
+const MOSAIC_PREFIX = "/api/streamer/card-exchange-mosaic/";
+const isMosaicRequest = (input: unknown) =>
+  typeof input === "string" && input.startsWith(MOSAIC_PREFIX);
+const isRulesPut = (input: unknown, init?: RequestInit) =>
+  input === "/api/streamer/card-exchange-rules" && init?.method === "PUT";
+
 describe("CardExchangeSettings", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -232,6 +238,13 @@ describe("CardExchangeSettings", () => {
   });
 
   it("rule ごとに受け取りカードのモザイク表示を切り替えて保存できる", async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (isMosaicRequest(input)) return new Response(null, { status: 204 });
+      return jsonResponse(200, {
+        success: true,
+        rules: [{ ...SAVED_RULE, mosaicOutput: true }],
+      });
+    });
     renderSettings();
     const [row] = rows();
     const checkbox = within(row).getByRole("checkbox", { name: ja.mosaicOutput });
@@ -240,9 +253,106 @@ describe("CardExchangeSettings", () => {
 
     fireEvent.click(checkbox);
     expect(checkbox).toBeChecked();
+    // ON にした時点でその受け取りカードの作成が始まる。
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${MOSAIC_PREFIX}card-coin`,
+        expect.objectContaining({ method: "GET", credentials: "include" }),
+      ),
+    );
     fireEvent.click(saveButton());
     await waitFor(() => expect(screen.getByText(ja.messages.saved)).toBeInTheDocument());
-    expect(sentRules()[0]).toMatchObject({ id: "rule-1", mosaicOutput: true });
+    const rulesCall = fetchMock.mock.calls.find(([input, init]) => isRulesPut(input, init));
+    expect(rulesCall).toBeDefined();
+    expect(JSON.parse(rulesCall![1].body as string).rules[0]).toMatchObject({
+      id: "rule-1",
+      mosaicOutput: true,
+    });
+  });
+
+  it("モザイク ON の行の受け取りカードを選び直すと新しいカードの作成を始める", async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (isMosaicRequest(input)) return new Response(null, { status: 204 });
+      return jsonResponse(200, { success: true, rules: [] });
+    });
+    renderSettings({
+      cards: CARDS,
+      rarities: ["common", "rare"],
+      rules: [{ ...SAVED_RULE, mosaicOutput: true }],
+    });
+    // 画面を開いただけでは作り始めない。
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.change(select(rows()[0], ja.outputCard), { target: { value: "card-plain" } });
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${MOSAIC_PREFIX}card-plain`,
+        expect.objectContaining({ method: "GET", credentials: "include" }),
+      ),
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      `${MOSAIC_PREFIX}card-coin`,
+      expect.anything(),
+    );
+  });
+
+  it("保存時はモザイク作成を待ってからルールを保存し、進み具合を表示する", async () => {
+    let resolveMosaic!: (response: Response) => void;
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      if (isMosaicRequest(input)) {
+        return new Promise<Response>((resolve) => {
+          resolveMosaic = resolve;
+        });
+      }
+      return Promise.resolve(
+        jsonResponse(200, { success: true, rules: [{ ...SAVED_RULE, mosaicOutput: true }] }),
+      );
+    });
+    renderSettings({
+      cards: CARDS,
+      rarities: ["common", "rare"],
+      rules: [{ ...SAVED_RULE, mosaicOutput: true }],
+    });
+
+    fireEvent.click(saveButton());
+    expect(await screen.findByText("モザイク画像を作成中 0/1")).toBeInTheDocument();
+    // モザイクの確認が終わるまでルールの保存は送らない。
+    expect(fetchMock.mock.calls.some(([input, init]) => isRulesPut(input, init))).toBe(false);
+
+    resolveMosaic(new Response(null, { status: 204 }));
+    await waitFor(() => expect(screen.getByText(ja.messages.saved)).toBeInTheDocument());
+    expect(screen.queryByText(/モザイク画像を作成中/)).toBeNull();
+    const mosaicIndex = fetchMock.mock.calls.findIndex(([input]) => isMosaicRequest(input));
+    const rulesIndex = fetchMock.mock.calls.findIndex(([input, init]) => isRulesPut(input, init));
+    expect(mosaicIndex).toBeGreaterThanOrEqual(0);
+    expect(rulesIndex).toBeGreaterThan(mosaicIndex);
+  });
+
+  it("モザイク画像を作れなくてもルールは保存し、保存成功後に作り直しを案内する", async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (isMosaicRequest(input)) {
+        return new Response(JSON.stringify({ error: "Not found" }), { status: 404 });
+      }
+      return jsonResponse(200, { success: true, rules: [{ ...SAVED_RULE, mosaicOutput: true }] });
+    });
+    renderSettings({
+      cards: CARDS,
+      rarities: ["common", "rare"],
+      rules: [{ ...SAVED_RULE, mosaicOutput: true }],
+    });
+
+    fireEvent.click(saveButton());
+    await waitFor(() =>
+      expect(screen.getByText(ja.messages.savedWithMosaicFailure)).toBeInTheDocument(),
+    );
+    const mosaicIndex = fetchMock.mock.calls.findIndex(([input]) => isMosaicRequest(input));
+    const rulesCallIndex = fetchMock.mock.calls.findIndex(([input, init]) => isRulesPut(input, init));
+    expect(mosaicIndex).toBeGreaterThanOrEqual(0);
+    expect(rulesCallIndex).toBeGreaterThan(mosaicIndex);
+    expect(JSON.parse(fetchMock.mock.calls[rulesCallIndex][1].body as string).rules[0]).toMatchObject({
+      id: "rule-1",
+      mosaicOutput: true,
+    });
   });
 
   it("保存済みのモザイク設定をチェックボックスに反映する", () => {
