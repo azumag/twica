@@ -205,7 +205,9 @@ export type SaveCardExchangeRulesResult =
   | { kind: "db-error"; error: CardExchangeSaveDbError };
 
 /**
- * 配信者のルールを、`rules`(保存後の全体。parseCardExchangeRulesBody の結果)へ差分更新する。
+ * 配信者のルールを、parseCardExchangeRulesBody の結果(編集後の行 + 削除する id)へ
+ * 差分更新する。削除は deleteRuleIds にある行だけで、body に無い保存済みルールは
+ * 残る(古いタブの保存で他のタブの追加分が黙って消えないようにするため)。
  *
  * 1トランザクションで次の順に行う(設計書 §5.1):
  *   1. 配信者のルール advisory ロックを排他で取る。キーは DB トリガー
@@ -227,8 +229,10 @@ export type SaveCardExchangeRulesResult =
 export async function saveCardExchangeRules(input: {
   streamerId: string;
   rules: CardExchangeRuleDraft[];
+  /** 利用者が削除操作をした保存済みルールの id。body に無い行は削除しない。 */
+  deleteRuleIds: string[];
 }): Promise<SaveCardExchangeRulesResult> {
-  const { streamerId, rules } = input;
+  const { streamerId, rules, deleteRuleIds } = input;
   try {
     return await withDbRetry(async () => {
       const { db } = await getDb();
@@ -252,13 +256,17 @@ export async function saveCardExchangeRules(input: {
           .where(eq(cardsTable.streamer_id, streamerId));
         const rewardCardIds = await selectCompletionRewardCardIds(tx, streamerId);
 
-        const planned = planCardExchangeRulesSave(rules, {
-          existingRules,
-          rarities: new Set(rarityList(streamer?.customRarities)),
-          cards: new Map(
-            cards.map((card) => [card.id, { isCompletionReward: rewardCardIds.has(card.id) }]),
-          ),
-        });
+        const planned = planCardExchangeRulesSave(
+          rules,
+          {
+            existingRules,
+            rarities: new Set(rarityList(streamer?.customRarities)),
+            cards: new Map(
+              cards.map((card) => [card.id, { isCompletionReward: rewardCardIds.has(card.id) }]),
+            ),
+          },
+          deleteRuleIds,
+        );
         if (!planned.ok) return { kind: "invalid", failure: planned };
         const { deleteIds, updates, inserts } = planned.plan;
 

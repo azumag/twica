@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { logger } from "@/lib/logger.server";
-import { withdrawTradeAuctionBid } from "@/lib/trade-auction";
+import { withdrawTradeAuctionBid, TradeAuctionUnavailableError } from "@/lib/trade-auction";
 import {
   authorizeTradeWrite,
   tradeAuctionErrorResponse,
@@ -57,6 +57,11 @@ export async function POST(
       alreadyWithdrawn: result.alreadyWithdrawn,
     });
   } catch (error) {
+    // #2071: deploy 窓(42P01/42883)はサーバ不具合ではなく一時的な未適用状態なので、
+    // ほかのオークションルートと同じく 503 TRADE_AUCTION_UNAVAILABLE へ写像する。
+    if (error instanceof TradeAuctionUnavailableError) {
+      return tradeAuctionErrorResponse("TRADE_AUCTION_UNAVAILABLE");
+    }
     return tradeInternalErrorResponse(error, "Trade auction bid withdraw");
   }
 }

@@ -1207,12 +1207,22 @@ export async function withdrawTradeAuctionBid(input: {
   // entry. A missing bid, or a bid that does not belong to [id], is reported
   // as "not found" rather than forwarded to the RPC.
   if (input.auctionId) {
-    const { db } = await getDb();
-    const rows = await db
-      .select({ auctionId: bidsTable.auction_id })
-      .from(bidsTable)
-      .where(eq(bidsTable.id, input.bidId))
-      .limit(1);
+    // #2071: ほかのオークション読み取りと同じく guardAuctionRead + withDbRetry で
+    // 包む。未適用の deploy 窓(42P01/42883)で生の例外が 500 へ抜けるのを防ぎ、
+    // 一時的な接続断は読み取りなので安全に再試行する。
+    const rows = await guardAuctionRead(() => withDbRetry(
+      async () => {
+        const { db } = await getDb();
+        return db
+          .select({ auctionId: bidsTable.auction_id })
+          .from(bidsTable)
+          .where(eq(bidsTable.id, input.bidId))
+          .limit(1);
+      },
+      "withdraw_trade_auction_bid preselect",
+      // 読み取りのみなので接続断の再試行は安全
+      { idempotent: true },
+    ));
     if (rows.length === 0 || rows[0].auctionId !== input.auctionId) {
       return { kind: "error", code: "TRADE_AUCTION_BID_NOT_FOUND" };
     }

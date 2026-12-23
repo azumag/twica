@@ -82,6 +82,8 @@ describe("CardExchangeSettings", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const sentRules = (call = 0) => JSON.parse(fetchMock.mock.calls[call][1].body as string).rules;
+  const sentDeleteIds = (call = 0) =>
+    JSON.parse(fetchMock.mock.calls[call][1].body as string).deleteRuleIds;
 
   it("shows a preparing message when the settings could not be loaded", () => {
     renderSettings(null);
@@ -107,6 +109,40 @@ describe("CardExchangeSettings", () => {
     fireEvent.click(saveButton());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(sentRules(1)[0]).not.toHaveProperty("id");
+  });
+
+  it("sends explicit deleteRuleIds for removed rows and rows replaced by editing immutable fields", async () => {
+    renderSettings();
+    // 保存済みの行の入力を変えると id を外して送る(削除して追加)ので、
+    // 元の id は deleteRuleIds に入る。
+    fireEvent.change(select(rows()[0], ja.inputRarity), { target: { value: "rare" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(sentRules()[0]).not.toHaveProperty("id");
+    expect(sentDeleteIds()).toEqual(["rule-1"]);
+
+    // 保存成功後に行を削除すると、その id だけが deleteRuleIds に入る。
+    fetchMock.mockClear();
+    fireEvent.click(within(rows()[0]).getByRole("button", { name: ja.remove }));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(sentRules()).toEqual([]);
+    expect(sentDeleteIds()).toEqual(["rule-1"]);
+  });
+
+  it("does not carry deletion state past a successful save", async () => {
+    renderSettings();
+    fireEvent.click(within(rows()[0]).getByRole("button", { name: ja.remove }));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(sentDeleteIds()).toEqual(["rule-1"]);
+
+    // 成功後は削除済み。次の保存では deleteRuleIds は空に戻る
+    // (新しい行はサーバーの応答に無いので、再び消そうとしない)。
+    fetchMock.mockClear();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(sentDeleteIds()).toEqual([]);
   });
 
   it("offers capped cards as input and excludes same-as-output and completion reward cards", () => {

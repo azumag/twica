@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { logger } from "@/lib/logger";
 import { CARD_DESCRIPTION_MAX_CHARACTERS, TWITCH_CHAT_MESSAGE_MAX_CHARACTERS } from "@/lib/constants";
 import { countCharacters } from "@/lib/text-utils";
@@ -11,6 +11,11 @@ import { parseMaintenanceError } from "@/lib/maintenance/client";
 import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
 import { useChatReauthorization } from "@/lib/twitch/use-chat-reauthorization";
 import { parseTwitchAuthorizationResponse } from "@/lib/twitch/authorization-response";
+import {
+  getChatAnnouncementDemoMessages,
+  getDefaultChatTemplate,
+  getDefaultMultiDrawChatTemplate,
+} from "@/lib/chat-announcement-i18n";
 
 interface ChatAnnouncementSettingsProps {
   streamerId: string;
@@ -26,9 +31,6 @@ interface ChatAnnouncementSettingsProps {
     displayName: string | null;
   } | null;
 }
-
-const DEFAULT_CHAT_TEMPLATE = "@{user} が【{rarity}】{card} を獲得しました！";
-const DEFAULT_MULTI_DRAW_CHAT_TEMPLATE = "@{user} が{draws}連ガチャで {rarityCounts} を獲得しました！{cards}";
 
 // N連は追加報酬・Raidとも最大15回にクランプされる（gacha.ts）。カード名は入力検証で
 // 最大100文字（validations.ts）であり、15枚を「、」14個で連結すると 100 * 15 + 14 =
@@ -126,6 +128,7 @@ export default function ChatAnnouncementSettings({
 }: ChatAnnouncementSettingsProps) {
   const t = useTranslations("chatAnnouncementSettings");
   const tMaintenance = useTranslations("maintenance");
+  const locale = useLocale();
   const router = useRouter();
   // #694 Stage 6c: ダッシュボード共有Context経由のmaintenance状態。
   // 各書き込みボタンのたびに個別fetchしない設計（MaintenanceStatusProvider参照）。
@@ -153,32 +156,33 @@ export default function ChatAnnouncementSettings({
   const [botDisplayName, setBotDisplayName] = useState(botAccount?.displayName || botAccount?.username || "");
   const [botConnecting, setBotConnecting] = useState(false);
   const [botDisconnecting, setBotDisconnecting] = useState(false);
-  const activeTemplate = template || DEFAULT_CHAT_TEMPLATE;
-  const activeMultiTemplate = multiTemplate || DEFAULT_MULTI_DRAW_CHAT_TEMPLATE;
+  const activeTemplate = template || getDefaultChatTemplate(locale);
+  const activeMultiTemplate = multiTemplate || getDefaultMultiDrawChatTemplate(locale);
   const canSendChat = hasScope || botConnected;
+  const demoMessages = useMemo(() => getChatAnnouncementDemoMessages(locale), [locale]);
 
   const demoMessage = useMemo(() => {
     return buildChatPreviewMessage(activeTemplate, {
       user: "SampleUser",
-      card: "レジェンダリーカード",
-      cards: "レジェンダリーカード、レアカード、コモンカード",
+      card: demoMessages.card,
+      cards: demoMessages.cards,
       draws: "3",
-      rarityCounts: "レジェンダリーx1、レアx1、コモンx1",
-      rarity: "レジェンダリー",
+      rarityCounts: demoMessages.rarityCounts,
+      rarity: demoMessages.rarity,
       num: "3",
       unique: "5",
       all: "10",
       // パック単位の値は全パック合算より小さくなるので、デモでもそれらしく小さくする
       packUnique: "2",
       packAll: "4",
-      detail: "特別なカードの説明文です",
+      detail: demoMessages.detail,
       url: `https://twica.live/collection/${streamerId}`,
-      newCards: "レジェンダリーカード、レアカード",
-      newCardsOrNone: "レジェンダリーカード、レアカード",
+      newCards: demoMessages.newCards,
+      newCardsOrNone: demoMessages.newCards,
       newCardCount: "2",
-      packName: "サンプルパック",
+      packName: demoMessages.packName,
     });
-  }, [activeTemplate, streamerId]);
+  }, [activeTemplate, demoMessages, streamerId]);
 
   const multiDemoMessage = useMemo(() => {
     // Issue #1548: N連通知は placeholder 駆動。テンプレートに書いた項目だけが
@@ -186,25 +190,25 @@ export default function ChatAnnouncementSettings({
     // 出力されないので、フラグ相当の条件分岐は持たない）。
     return buildChatPreviewMessage(activeMultiTemplate, {
       user: "SampleUser",
-      card: "レジェンダリーカード",
-      cards: "（レジェンダリーカード、レアカード、コモンカード）",
+      card: demoMessages.card,
+      cards: demoMessages.multiCards,
       draws: "3",
-      rarityCounts: "レジェンダリーx1、レアx1、コモンx1",
-      rarity: "レジェンダリー",
+      rarityCounts: demoMessages.rarityCounts,
+      rarity: demoMessages.rarity,
       num: "3",
       unique: "5",
       all: "10",
       // パック単位の値は全パック合算より小さくなるので、デモでもそれらしく小さくする
       packUnique: "2",
       packAll: "4",
-      detail: "特別なカードの説明文です",
+      detail: demoMessages.detail,
       url: `https://twica.live/collection/${streamerId}`,
-      newCards: "レジェンダリーカード、レアカード",
-      newCardsOrNone: "レジェンダリーカード、レアカード",
+      newCards: demoMessages.newCards,
+      newCardsOrNone: demoMessages.newCards,
       newCardCount: "2",
-      packName: "サンプルパック",
+      packName: demoMessages.packName,
     });
-  }, [activeMultiTemplate, streamerId]);
+  }, [activeMultiTemplate, demoMessages, streamerId]);
 
   const demoMessageCharacterCount = useMemo(
     () => countCharacters(demoMessage),

@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import TradeGuideLink from "@/components/TradeGuideLink";
 
 import TradeCreateForm from "@/components/TradeCreateForm";
+import TradeRequestCreateForm from "@/components/TradeRequestCreateForm";
 import { getSession } from "@/lib/session";
 import {
   giveCollectionGate,
@@ -140,14 +141,18 @@ function CollectionIdentity({ collection }: { collection: TradeCreateCollection 
  */
 export default async function TradeNewPage({ searchParams }: { searchParams: SearchParams }) {
   const [query, session] = await Promise.all([searchParams, getSession()]);
-  const kind: TradeCreateKind = query.kind === "auction" ? "auction" : "offer";
+  const kind: TradeCreateKind =
+    query.kind === "auction" ? "auction" : query.kind === "request" ? "request" : "offer";
+  const rawMode: "choice" | "open" | null =
+    query.mode === "choice" || query.mode === "open" ? query.mode : null;
   const rawGive = stringParam(query.give);
   const rawWant = stringParam(query.want);
   const rawOffered = stringParam(query.offered);
   // `kind` defaults to offer, so the bare /trade/new has not chosen it yet and
   // must show step 1. A give value also proves the viewer got past step 1.
   const kindChosen =
-    query.kind === "offer" || query.kind === "auction" || rawGive !== null;
+    query.kind === "offer" || query.kind === "auction" || query.kind === "request"
+    || rawGive !== null;
 
   if (!session) {
     // Keep the whole query in returnTo (never just the path) so OAuth returns
@@ -156,7 +161,13 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
     redirect(
       tradeLoginHref(
         kindChosen
-          ? tradeCreateFlowPath({ kind, give: rawGive, want: rawWant, offered: rawOffered })
+          ? tradeCreateFlowPath({
+              kind,
+              give: rawGive,
+              want: rawWant,
+              offered: rawOffered,
+              mode: kind === "request" ? rawMode : null,
+            })
           : "/trade/new",
       ),
     );
@@ -181,18 +192,24 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
   // Only a selectable candidate is accepted from the URL. The same gate renders
   // the list below, so a value can never be visually selectable yet rejected.
   const give =
-    giveCandidate && giveCollectionGate(giveCandidate).selectable ? giveCandidate : null;
+    kind === "request" && rawMode === "open"
+      ? null
+      : giveCandidate && giveCollectionGate(giveCandidate).selectable
+        ? giveCandidate
+        : null;
 
   // --- Step 3: want collection (offers only) ----------------------------------
   const wantId = rawWant ? normalizeCanonicalUuid(rawWant) : null;
   const wantCandidate =
-    give && wantId ? (collections.find((collection) => collection.id === wantId) ?? null) : null;
+    wantId ? (collections.find((collection) => collection.id === wantId) ?? null) : null;
   const sameCollection = give !== null && wantCandidate?.id === give.id;
   // The allowlist query is skipped for the in-channel case (want === give): it
   // would exclude the base channel anyway and the in-channel rule has no
   // partner condition. It is also skipped for auctions, which have no want.
   const needsCrossPartners =
-    give !== null && kind === "offer" && !sameCollection;
+    give !== null
+    && (kind === "offer" || (kind === "request" && rawMode === "choice"))
+    && !sameCollection;
   const crossPartners =
     give && needsCrossPartners
       ? await listCrossTradePartnerStreamers(viewerId, give.id)
@@ -202,20 +219,50 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
     give && wantCandidate
       ? wantCollectionGate(give, wantCandidate, crossPartnerIds)
       : null;
-  const want = kind === "offer" && wantGate?.selectable ? wantCandidate : null;
+  const want =
+    kind === "request" && rawMode === "open"
+      ? wantCandidate && giveCollectionGate(wantCandidate).selectable
+        ? wantCandidate
+        : null
+      : kind === "offer" || (kind === "request" && rawMode === "choice")
+        ? wantGate?.selectable
+          ? wantCandidate
+          : null
+        : null;
 
   // --- Step 4: the existing card form -----------------------------------------
   let formData: TradeCreateFormData | null = null;
-  if (give && (kind === "offer" ? want !== null : auctionAvailable)) {
+  if (
+    give
+    && (kind === "offer" ? want !== null : kind === "request" ? rawMode === "choice" && want !== null : auctionAvailable)
+  ) {
     formData = await loadTradeCreateFormData({
       viewerId,
       giveStreamerId: give.id,
       // An auction has no counterpart channel, so no wanted catalogue is read.
-      wantStreamerId: kind === "offer" && want ? want.id : null,
+      wantStreamerId: (kind === "offer" || kind === "request") && want ? want.id : null,
+    });
+  } else if (kind === "request" && rawMode === "open" && want) {
+    // open 募集は欲しいカードのカタログだけ必要（所持コピーは使わない）。
+    formData = await loadTradeCreateFormData({
+      viewerId,
+      giveStreamerId: want.id,
+      wantStreamerId: want.id,
     });
   }
 
-  const kindLabel = t(kind === "auction" ? "createKindAuction" : "createKindOffer");
+  const kindLabel = t(
+    kind === "auction"
+      ? "createKindAuction"
+      : kind === "request"
+        ? "createKindRequest"
+        : "createKindOffer",
+  );
+  const firstCandidateCopyCardId = formData?.ownedCopies[0]?.cardId;
+  const allowedWantedCardIds =
+    kind === "request" && rawMode === "choice" && firstCandidateCopyCardId
+      ? formData?.allowedWantedByOfferedCardId?.[firstCandidateCopyCardId]
+      : undefined;
 
   return (
     <>
@@ -241,11 +288,33 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
             changeHref="/trade/new"
             changeLabel={t("createFlowChange")}
           />
-          {give && (
+          {kind === "request" && (
+            <SummaryRow
+              label={t("createRequestModeTitle")}
+              value={t(
+                rawMode === "open"
+                  ? "createRequestModeOpen"
+                  : rawMode === "choice"
+                    ? "createRequestModeChoice"
+                    : "createRequestModeLabel",
+              )}
+              changeHref={tradeCreateFlowPath({ kind: "request" })}
+              changeLabel={t("createFlowChange")}
+            />
+          )}
+          {give && kind !== "request" && (
             <SummaryRow
               label={t("createFlowStepGive")}
               value={give.twitchDisplayName}
               changeHref={tradeCreateFlowPath({ kind })}
+              changeLabel={t("createFlowChange")}
+            />
+          )}
+          {kind === "request" && rawMode === "choice" && give && (
+            <SummaryRow
+              label={t("createFlowStepGiveCandidates")}
+              value={give.twitchDisplayName}
+              changeHref={tradeCreateFlowPath({ kind: "request", mode: "choice" })}
               changeLabel={t("createFlowChange")}
             />
           )}
@@ -265,6 +334,25 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
               changeLabel={t("createFlowChange")}
             />
           )}
+          {kind === "request" && want && (
+            <SummaryRow
+              label={t("createFlowStepWantedCard")}
+              value={want.twitchDisplayName}
+              badge={
+                rawMode === "choice" && give ? (
+                  <span className={BADGE_CLASS}>
+                    {t(want.id === give.id ? "tabInChannel" : "tabCrossChannel")}
+                  </span>
+                ) : undefined
+              }
+              changeHref={
+                rawMode === "choice" && give
+                  ? tradeCreateFlowPath({ kind: "request", mode: "choice", give: give.id })
+                  : tradeCreateFlowPath({ kind: "request", mode: rawMode ?? undefined })
+              }
+              changeLabel={t("createFlowChange")}
+            />
+          )}
         </div>
       )}
 
@@ -273,7 +361,7 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
           <h2 id="trade-create-kind" className="mb-3 text-lg font-semibold text-white">
             {t("createFlowStepKindTitle")}
           </h2>
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="grid gap-3 sm:grid-cols-3">
             <li>
               <Link href={tradeCreateFlowPath({ kind: "offer" })} className={CHOICE_CLASS}>
                 <span className="block font-semibold text-white">{t("createKindOffer")}</span>
@@ -305,8 +393,166 @@ export default async function TradeNewPage({ searchParams }: { searchParams: Sea
                 </div>
               )}
             </li>
+            <li>
+              <Link href={tradeCreateFlowPath({ kind: "request" })} className={CHOICE_CLASS}>
+                <span className="block font-semibold text-white">{t("createKindRequest")}</span>
+                <span className="mt-1 block text-sm text-gray-300">
+                  {t("createKindRequestHelp")}
+                </span>
+              </Link>
+            </li>
           </ul>
         </section>
+      ) : kind === "request" ? (
+        rawMode === null ? (
+          <section aria-labelledby="trade-request-mode">
+            <h2 id="trade-request-mode" className="mb-3 text-lg font-semibold text-white">
+              {t("createRequestModeTitle")}
+            </h2>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              <li>
+                <Link
+                  href={tradeCreateFlowPath({ kind: "request", mode: "choice" })}
+                  className={CHOICE_CLASS}
+                >
+                  <span className="block font-semibold text-white">
+                    {t("createRequestModeChoice")}
+                  </span>
+                  <span className="mt-1 block text-sm text-gray-300">
+                    {t("createRequestModeChoiceHelp")}
+                  </span>
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href={tradeCreateFlowPath({ kind: "request", mode: "open" })}
+                  className={CHOICE_CLASS}
+                >
+                  <span className="block font-semibold text-white">
+                    {t("createRequestModeOpen")}
+                  </span>
+                  <span className="mt-1 block text-sm text-gray-300">
+                    {t("createRequestModeOpenHelp")}
+                  </span>
+                </Link>
+              </li>
+            </ul>
+          </section>
+        ) : rawMode === "choice" && !give ? (
+          <section aria-labelledby="trade-request-give">
+            <h2 id="trade-request-give" className="mb-3 text-lg font-semibold text-white">
+              {t("createFlowStepGiveCandidates")}
+            </h2>
+            {collections.length === 0 ? (
+              <p className="rounded-xl bg-gray-800 p-6 text-center text-gray-300">
+                {t("createFlowNoCollections")}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {collections.map((collection) => {
+                  const gate = giveCollectionGate(collection);
+                  return (
+                    <li key={collection.id}>
+                      {gate.selectable ? (
+                        <Link
+                          href={tradeCreateFlowPath({
+                            kind: "request",
+                            mode: "choice",
+                            give: collection.id,
+                          })}
+                          className={CANDIDATE_CLASS}
+                        >
+                          <CollectionIdentity collection={collection} />
+                          <span aria-hidden="true" className="ml-auto shrink-0 text-gray-400">
+                            →
+                          </span>
+                        </Link>
+                      ) : (
+                        <div
+                          aria-disabled="true"
+                          className={`${CANDIDATE_CLASS} pointer-events-none cursor-not-allowed opacity-60`}
+                        >
+                          <CollectionIdentity collection={collection} />
+                          <span className="w-full text-xs text-gray-400">
+                            {t(blockReasonKey(gate.reason))}
+                          </span>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        ) : (rawMode === "choice" || rawMode === "open") && !want ? (
+          <section aria-labelledby="trade-request-want">
+            <h2 id="trade-request-want" className="mb-3 text-lg font-semibold text-white">
+              {t("createRequestWantedCollectionTitle")}
+            </h2>
+            {rawMode === "choice" && (
+              <p className="mb-3 text-sm text-gray-300">{t("createFlowWantScopeHint")}</p>
+            )}
+            <ul className="flex flex-col gap-2">
+              {collections.map((collection) => {
+                const gate =
+                  rawMode === "choice" && give
+                    ? wantCollectionGate(give, collection, crossPartnerIds)
+                    : giveCollectionGate(collection);
+                const inChannel = give !== null && collection.id === give.id;
+                return (
+                  <li key={collection.id}>
+                    {gate.selectable ? (
+                      <Link
+                        href={tradeCreateFlowPath({
+                          kind: "request",
+                          mode: rawMode,
+                          give: rawMode === "choice" ? give?.id : undefined,
+                          want: collection.id,
+                        })}
+                        className={CANDIDATE_CLASS}
+                      >
+                        <CollectionIdentity collection={collection} />
+                        {rawMode === "choice" && (
+                          <span className={BADGE_CLASS}>
+                            {t(inChannel ? "tabInChannel" : "tabCrossChannel")}
+                          </span>
+                        )}
+                        <span aria-hidden="true" className="ml-auto shrink-0 text-gray-400">
+                          →
+                        </span>
+                      </Link>
+                    ) : (
+                      <div
+                        aria-disabled="true"
+                        className={`${CANDIDATE_CLASS} pointer-events-none cursor-not-allowed opacity-60`}
+                      >
+                        <CollectionIdentity collection={collection} />
+                        {rawMode === "choice" && (
+                          <span className={BADGE_CLASS}>
+                            {t(inChannel ? "tabInChannel" : "tabCrossChannel")}
+                          </span>
+                        )}
+                        <span className="w-full text-xs text-gray-400">
+                          {t(blockReasonKey(gate.reason))}
+                        </span>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : formData && want && rawMode !== null ? (
+          <TradeRequestCreateForm
+            key={`request:${rawMode}:${give?.id ?? ""}:${want.id}`}
+            mode={rawMode}
+            wantedStreamerName={want.twitchDisplayName}
+            candidateStreamerName={give?.twitchDisplayName}
+            wantableCards={formData.wantableCards}
+            ownedCopies={rawMode === "choice" ? formData.ownedCopies : []}
+            allowedWantedCardIds={rawMode === "choice" ? allowedWantedCardIds : undefined}
+          />
+        ) : null
       ) : kind === "auction" && !auctionAvailable ? (
         // Step 1 already chose the auction; the notice replaces step 2 so the
         // viewer never fills a form that cannot be submitted.

@@ -221,9 +221,14 @@ export { stripPostgresJsIncompatibleSslParams }
  * postgres.js クライアントと Drizzle インスタンスを生成する。
  *
  * オプションの根拠:
- * - max: 5
- *   Workers の同時外部接続数制限とのバランス（Cloudflare 公式ガイドの推奨値）。
+ * - max: 5（Workers用）/ 2（Node用シングルトン。第2引数 `maxConnections` で切替）
+ *   Workers側は同時外部接続数制限とのバランス（Cloudflare 公式ガイドの推奨値）で、
  *   クライアントはリクエストスコープなので「1 リクエストあたり最大 5 接続」。
+ *   Node用は Hyperdrive を経由せず PlanetScale へ直結するため、1接続がそのまま
+ *   PlanetScale の接続枠（上限25、非SUPERUSER枠22）を消費する。2026-12-12の
+ *   接続枠枯渇インシデント対策として、同時接続需要の小さい next dev 用は2に絞る
+ *   （docs/handoff/2026-12-15-db-connection-exhaustion.md 参照）。Workers用の5は
+ *   Hyperdrive への接続であり、オリジン側の常駐接続数は Hyperdrive 設定が決めるため据置き。
  * - fetch_types: false
  *   postgres.js は既定で接続時に pg_catalog から型情報（配列型 OID 等）を
  *   フェッチする。この往復を省いてレイテンシを削る（公式ガイド推奨）。
@@ -259,12 +264,12 @@ export { stripPostgresJsIncompatibleSslParams }
  *   放置接続が溜まらないようにするため。Workers ではリクエスト終了時に
  *   ランタイムがソケットを破棄するため実質影響しない。
  */
-function createHandle(connectionString: string): DbHandle {
+function createHandle(connectionString: string, maxConnections = 5): DbHandle {
   // PlanetScale接続文字列が付与する sslrootcert パラメータは postgres.js が
   // 未知の接続オプションとしてサーバーへ送りつけてしまい接続失敗する
   // （stripPostgresJsIncompatibleSslParams のdocコメント参照。実機確認済み）。
   const sql = postgres(stripPostgresJsIncompatibleSslParams(connectionString), {
-    max: 5,
+    max: maxConnections,
     fetch_types: false,
     connect_timeout: 10,
     idle_timeout: 20,
@@ -372,7 +377,8 @@ export async function getDb(): Promise<DbHandle> {
   // Node（next dev）: シングルトンで TCP 接続を再利用
   // （上と同じく判定〜代入は同期ブロックなので並列呼び出しでも二重生成されない）
   if (!nodeSingletonHandle) {
-    nodeSingletonHandle = createHandle(resolveConnectionString(null))
+    // 直結接続のため max: 2（createHandle 冒頭コメント参照）。
+    nodeSingletonHandle = createHandle(resolveConnectionString(null), 2)
   }
   return nodeSingletonHandle
 }

@@ -38,13 +38,15 @@ function getLocaleFromAcceptLanguage(acceptLanguage: string | null): Locale | nu
 }
 
 async function loadMessages(locale: Locale) {
-  const [base, multiDrawChat] = await Promise.all([
+  const [base, multiDrawChat, chatAnnouncement] = await Promise.all([
     import(`../../messages/${locale}.json`),
     import(`../../messages/features/multi-draw-chat/${locale}.json`),
+    import(`../../messages/features/chat-announcement/${locale}.json`),
   ])
   return {
     ...base.default,
     ...multiDrawChat.default,
+    ...chatAnnouncement.default,
   }
 }
 

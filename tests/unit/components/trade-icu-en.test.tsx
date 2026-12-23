@@ -14,6 +14,12 @@ describe("trade ICU plural wording in English (#1799 item 3)", () => {
     );
   });
 
+  it("ownedCountBadge uses the plural branches", () => {
+    expect(trEn("ownedCountBadge", { count: 0 })).toBe("Owned: 0 copies");
+    expect(trEn("ownedCountBadge", { count: 1 })).toBe("Owned: 1 copy");
+    expect(trEn("ownedCountBadge", { count: 3 })).toBe("Owned: 3 copies");
+  });
+
   it("confirmModalWarning uses the one/other branches", () => {
     expect(trEn("confirmModalWarning", { count: 1, receiveCount: 1 })).toBe(
       "Your oldest copy of the card will be given. Trades cannot be undone.",

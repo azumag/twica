@@ -63,6 +63,12 @@ export const STREAMERS_SAFE_COLUMNS = {
   default_card_pack_name: streamersTable.default_card_pack_name,
   show_unowned_cards: streamersTable.show_unowned_cards,
   show_unowned_card_details: streamersTable.show_unowned_card_details,
+  // #2113: 項目別公開の新3列（20261122120000）は全環境へ適用済みで、
+  // デプロイ窓は再現しえないため安全列へ移す。これでフォールバック再試行でも
+  // 項目別の公開設定が取れ、縮退時の公開内容が通常時と変わらない。
+  show_unowned_card_name: streamersTable.show_unowned_card_name,
+  show_unowned_card_image: streamersTable.show_unowned_card_image,
+  show_unowned_card_description: streamersTable.show_unowned_card_description,
   raid_gacha_active_until: streamersTable.raid_gacha_active_until,
   raid_gacha_draw_count: streamersTable.raid_gacha_draw_count,
   created_at: streamersTable.created_at,
@@ -90,8 +96,9 @@ export function isMissingLiveDirectorySettingsColumnError(error: unknown): boole
  * フォールバックする。
  * 対象列の定義は用途別のグループ定数（LIVE_DIRECTORY_SETTINGS_COLUMNS /
  * TRADE_SETTINGS_COLUMNS / ALBUM_SETTINGS_COLUMNS / CARD_RANKING_SETTINGS_COLUMNS /
- * DUPLICATE_DISPLAY_TIER_COLUMNS / RARITY_STYLES_COLUMNS /
- * UNOWNED_CARD_ITEM_COLUMNS）に分け、検知条件だけを共有する。
+ * DUPLICATE_DISPLAY_TIER_COLUMNS / RARITY_STYLES_COLUMNS）に分け、検知条件だけを共有する。
+ * （UNOWNED_CARD_ITEM_COLUMNS は #2113 で撤去。20261122120000 は全環境へ適用済みで
+ * デプロイ窓は再現しえない）
  *
  * 元々は cards テーブルの「本番未デプロイ8列」フォールバック
  * （旧 cards-safe-columns.ts の withCardsBattleColumnFallback）と同型の設計だったが、そちらは
@@ -112,8 +119,7 @@ export async function withLiveDirectorySettingsColumnFallback<T>(
       !isMissingAlbumSettingsColumnError(error) &&
       !isMissingCardRankingSettingsColumnError(error) &&
       !isMissingDuplicateDisplayTiersColumnError(error) &&
-      !isMissingRarityStylesColumnError(error) &&
-      !isMissingUnownedCardItemColumnError(error)
+      !isMissingRarityStylesColumnError(error)
     ) {
       throw error;
     }
@@ -236,35 +242,4 @@ export const RARITY_STYLES_COLUMNS = ["rarity_styles"] as const;
  */
 export function isMissingRarityStylesColumnError(error: unknown): boolean {
   return isPgMissingNamedColumnError(error, RARITY_STYLES_COLUMNS);
-}
-
-/**
- * デプロイ窓で欠落しうる streamers の新3列(20261122120000 の migration で追加。
- * Issue #2070 フォローアップ)。未所持カードの公開内容を名前・画像・説明で個別に
- * 切り替えるための設定列で、上記各グループと同じ「アプリデプロイと migration 適用が
- * 独立したタイミングで完了する」リスクを持つため、同型のフォールバック検知に追加する。
- *
- * 3列は1つの migration で同時に追加されるため、デプロイ窓では3列まとめて欠落する。
- * どれか1列でも 42703 になれば同じ安全列集合での再試行へ倒せばよいので、上の各グループと
- * 同様に1つの検知グループへまとめる。
- *
- * STREAMERS_SAFE_COLUMNS には含めない。消費側は欠落時、旧 show_unowned_card_details から
- * 導出（true→3項目すべて true / false→すべて false）して fail-closed に倒すこと
- * （C4b で resolver・dashboard-data・設定API に実装済み）。この導出は現行の
- * 「詳細公開」と同じ公開内容を維持するためのもので、項目別フラグが undefined のまま
- * 個別判定に流れると、設定意図と異なる公開・非公開になりうる。
- */
-export const UNOWNED_CARD_ITEM_COLUMNS = [
-  "show_unowned_card_name",
-  "show_unowned_card_image",
-  "show_unowned_card_description",
-] as const;
-
-/**
- * streamers の show_unowned_card_name / show_unowned_card_image /
- * show_unowned_card_description 列の欠落
- * (20261122120000 の migration 未適用の環境)を検知する。
- */
-export function isMissingUnownedCardItemColumnError(error: unknown): boolean {
-  return isPgMissingNamedColumnError(error, UNOWNED_CARD_ITEM_COLUMNS);
 }

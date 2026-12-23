@@ -148,6 +148,10 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
 
   const { cards, rarities } = settings;
   const [rows, setRows] = useState<Row[]>(() => settings.rules.map(rowFromRule));
+  // 利用者が削除した保存済みルールの id。サーバーは「body に無い行」を削除しない
+  // (古いタブの保存で他のタブの追加分が黙って消えないようにするため)ので、削除は
+  // この一覧で明示する。保存に成功したときだけ空に戻す(失敗時は削除も未適用なので)。
+  const [deletedRuleIds, setDeletedRuleIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   // state の反映前に2回目のクリックが来ても送らないように、ref でも二重送信を止める。
   const savingRef = useRef(false);
@@ -173,6 +177,12 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
   };
 
   const removeRow = (key: string) => {
+    // rows はレンダー時点の値で十分(クリックのたびにレンダーされる)。
+    // updater の中で別の state を更新すると StrictMode の二重呼び出しに乗るため外に出す。
+    const target = rows.find((row) => row.key === key);
+    if (target?.saved && !deletedRuleIds.includes(target.saved.id)) {
+      setDeletedRuleIds((ids) => [...ids, target.saved!.id]);
+    }
     setRows((current) => current.filter((row) => row.key !== key));
     setStatus(null);
   };
@@ -233,11 +243,17 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
     // 応答の ruleIndex は送った順の位置なので、送信時点の行を覚えておく。
     const sentRows = rows;
     try {
+      // 不変項目(入力・受け取り)を変えた保存済みの行は、id を外して送る
+      // (= 削除して追加)決まりなので、外した id も削除の対象に入れる。
+      const replacedIds = sentRows.flatMap((row) =>
+        row.saved && isReplaced(row) ? [row.saved.id] : [],
+      );
+      const deleteRuleIds = [...new Set([...deletedRuleIds, ...replacedIds])];
       const response = await fetch("/api/streamer/card-exchange-rules", {
         method: "PUT",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rules: sentRows.map(toPayload) }),
+        body: JSON.stringify({ rules: sentRows.map(toPayload), deleteRuleIds }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -255,7 +271,9 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
         return;
       }
       // 新しい行に付いた id を取り込む(次の保存で作り直さないため)。
+      // 応答には他のタブで追加されたルールも残っている(この保存では触らないため)。
       setRows((data as { rules: CardExchangeStoredRule[] }).rules.map(rowFromRule));
+      setDeletedRuleIds([]);
       setStatus({ text: t("messages.saved"), isError: false });
     } catch (error) {
       logger.error("CardExchangeSettings save failed:", error);

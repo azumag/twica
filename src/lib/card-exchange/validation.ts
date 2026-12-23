@@ -128,7 +128,7 @@ function parseRuleTerms(record: Record<string, unknown>): CardExchangeRuleTerms 
 // ---------------------------------------------------------------------------
 
 export type CardExchangeRulesParseResult =
-  | { ok: true; rules: CardExchangeRuleDraft[] }
+  | { ok: true; rules: CardExchangeRuleDraft[]; deleteRuleIds: string[] }
   | {
       ok: false;
       code: Extract<
@@ -143,17 +143,31 @@ export type CardExchangeRulesParseResult =
     };
 
 /**
- * 保存 body `{ rules: [...] }` を解析する。rules は「保存後のルールの全体」
- * (送られなかった保存済みの行は削除する)。空配列は全削除。
+ * 保存 body `{ rules: [...], deleteRuleIds: [...] }` を解析する。
+ *
+ * 削除は推論しない。かつて「rules は保存後の全体で、送られなかった行は削除」という
+ * 全置換だったが、古いタブで保存すると、別のタブで追加した(= そのタブが知らない)
+ * ルールまで黙って消えた。削除は `deleteRuleIds`(利用者が削除操作をした行の id)
+ * だけに行い、body に無い保存済みルールには触れない。`deleteRuleIds` を必須に
+ * しているのは、送り忘れたクライアントで削除だけが黙って効かない状態を防ぐため
+ * (削除できないことに気付けない利用者被害より、保存エラーで表面化する方がよい)。
  * body に streamerId があっても読まない(配信者はセッションから決める)。
  */
 export function parseCardExchangeRulesBody(body: unknown): CardExchangeRulesParseResult {
-  const rawRules = asRecord(body)?.rules;
+  const rawBody = asRecord(body);
+  const rawRules = rawBody?.rules;
   if (!Array.isArray(rawRules)) return { ok: false, code: "INVALID_REQUEST" };
   if (rawRules.length > MAX_CARD_EXCHANGE_RULES) {
     return { ok: false, code: "EXCHANGE_RULE_LIMIT" };
   }
 
+  // 配信者が同時に持てるルールは MAX_CARD_EXCHANGE_RULES までなので、1回の保存で
+  // 削除しうる id の数もそれを超えない。
+  const rawDeleteIds = rawBody?.deleteRuleIds;
+  if (!Array.isArray(rawDeleteIds) || rawDeleteIds.length > MAX_CARD_EXCHANGE_RULES) {
+    return { ok: false, code: "INVALID_REQUEST" };
+  }
+  const deleteRuleIds: string[] = [];
   const rules: CardExchangeRuleDraft[] = [];
   const seenIds = new Set<string>();
   const seenPairs = new Set<string>();
@@ -201,7 +215,20 @@ export function parseCardExchangeRulesBody(body: unknown): CardExchangeRulesPars
     });
   }
 
-  return { ok: true, rules };
+  // deleteRuleIds は UUID の配列。重複は削除対象を一意に決められないわけではないが、
+  // 送り側の状態管理の誤りを表面化させるため拒否する。rules に残した id と同じ id を
+  // 消すのは矛盾した指示なので、こちらも拒否する(どちらが勝つかを決めない)。
+  const seenDeleteIds = new Set<string>();
+  for (const raw of rawDeleteIds) {
+    const id = parseUuid(raw);
+    if (id === null || seenDeleteIds.has(id) || seenIds.has(id)) {
+      return { ok: false, code: "INVALID_REQUEST" };
+    }
+    seenDeleteIds.add(id);
+    deleteRuleIds.push(id);
+  }
+
+  return { ok: true, rules, deleteRuleIds };
 }
 
 /** 保存の検証に使う、DB の現状。呼び出し側が保存トランザクションの中で読んで渡す。 */
@@ -251,13 +278,18 @@ export type CardExchangeSavePlanResult =
 /**
  * 解析済みの body(parseCardExchangeRulesBody の結果)を DB の現状と突き合わせ、
  * 問題が無ければ差分を返す。
+ *
+ * 削除は `deleteRuleIds` にある id だけ。他のタブ・端末で追加されたルールは
+ * この保存では触らない(全置換で黙って消える事故の防止。設計書 §5.1 の改訂)。
+ * deleteRuleIds にあっても DB に無い id(先に他のタブが消した・カード削除の
+ * CASCADE で消えた)は、冪等な再送と同じく無視する。
  */
 export function planCardExchangeRulesSave(
   rules: readonly CardExchangeRuleDraft[],
   snapshot: CardExchangeSaveSnapshot,
+  deleteRuleIds: readonly string[],
 ): CardExchangeSavePlanResult {
   const existingById = new Map(snapshot.existingRules.map((rule) => [rule.id, rule]));
-  const keptIds = new Set<string>();
   const updates: CardExchangeSavePlan["updates"] = [];
   const inserts: CardExchangeRuleDraft[] = [];
 
@@ -280,7 +312,6 @@ export function planCardExchangeRulesSave(
       ) {
         return { ok: false, code: "EXCHANGE_RULE_IMMUTABLE", ruleIndex };
       }
-      keptIds.add(rule.id);
       const nextMosaicOutput = rule.mosaicOutput ?? (stored.mosaicOutput === true);
       unchanged =
         stored.inputQuantity === rule.inputQuantity
@@ -339,9 +370,7 @@ export function planCardExchangeRulesSave(
   return {
     ok: true,
     plan: {
-      deleteIds: snapshot.existingRules
-        .map((rule) => rule.id)
-        .filter((id) => !keptIds.has(id)),
+      deleteIds: deleteRuleIds.filter((id) => existingById.has(id)),
       updates,
       inserts,
     },

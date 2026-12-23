@@ -33,6 +33,7 @@ import {
   type RarityStyleVars,
 } from "@/lib/rarity";
 import type { RarityStyles } from "@/lib/rarity-styles";
+import { effectiveDisplayDurationMs } from "@/lib/overlay-display-duration";
 import { cardImageFitClass, cardImageFitStyle } from "@/lib/card-image-style";
 import {
   normalizeGachaSoundRules,
@@ -105,7 +106,10 @@ interface OverlayPollingEvent {
   eventId: string | null;
   redeemedAt: string;
   userTwitchUsername: string;
-  card: Pick<Card, "id" | "name" | "description" | "image_url" | "rarity">;
+  card: Pick<Card, "id" | "name" | "description" | "image_url" | "rarity"> & {
+    // #1025: GIF アニメーション総時間（ミリ秒）。狭い列のデプロイ窓では省略される
+    animation_duration_ms?: number | null;
+  };
   rewardId?: string | null;
 }
 
@@ -1197,9 +1201,16 @@ export default function OverlayPage() {
         description: next.card.description,
         image_url: next.card.image_url,
         image_padding_color: next.card.image_padding_color,
+        animation_duration_ms: next.card.animation_duration_ms ?? null,
         rarity: next.card.rarity,
       } as Card;
       const displayResult = { ...next, card: displayCard };
+      // #1025: GIF カードはアニメーション 1 ループ分を見せ切れるよう表示時間を
+      // 延長する。判定規則は src/lib/overlay-display-duration.ts を参照。
+      const displayWindowMs = effectiveDisplayDurationMs(
+        options.displayDuration,
+        displayCard.animation_duration_ms,
+      );
       // No-image cards remain synchronous. For image cards, both the network
       // request and decode share the bounded probe timeout. A failed probe uses
       // the existing painted fallback instead of showing an empty image region.
@@ -1359,7 +1370,7 @@ export default function OverlayPage() {
           displayWindowScheduled = false;
           displayWindowElapsed = true;
           finishDisplayWindow();
-        }), options.displayDuration * 1000);
+        }), displayWindowMs);
       }), MIN_REVEAL_LEAD_IN_MS);
     } catch (error) {
       handleQueueError(error);

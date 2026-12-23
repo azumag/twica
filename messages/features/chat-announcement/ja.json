@@ -1,0 +1,32 @@
+{
+  "chatAnnouncementMessages": {
+    "defaultTemplate": "@{user} が【{rarity}】{card} を獲得しました！",
+    "defaultMultiTemplate": "@{user} が{draws}連ガチャで {rarityCounts} を獲得しました！{cards}",
+    "rarity": {
+      "common": "コモン",
+      "rare": "レア",
+      "epic": "エピック",
+      "legendary": "レジェンダリー"
+    },
+    "newCardsOrNone": "なし",
+    "firstNewCardsSuffix": " 初出: ",
+    "cardListSeparator": "、",
+    "cardListMoreSuffix": " ほか{remaining}枚（{shown}/{total}枚表示）",
+    "cardListMoreOnly": "ほか{total}枚（0/{total}枚表示）",
+    "cardListAll": "全{total}枚",
+    "defaultPackName": "デフォルトパック",
+    "soldOut": "カードの発行枚数上限に達しているため、カードを付与できませんでした。",
+    "soldOutRefundedSuffix": " ポイントは返還されました。",
+    "demo": {
+      "card": "レジェンダリーカード",
+      "cards": "レジェンダリーカード、レアカード、コモンカード",
+      "rarityCounts": "レジェンダリーx1、レアx1、コモンx1",
+      "rarity": "レジェンダリー",
+      "detail": "特別なカードの説明文です",
+      "newCards": "レジェンダリーカード、レアカード",
+      "packName": "サンプルパック",
+      "multiCards": "（レジェンダリーカード、レアカード、コモンカード）"
+    },
+    "rarityCountFormat": "{label}x{count}"
+  }
+}

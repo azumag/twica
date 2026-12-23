@@ -53,6 +53,7 @@ import type { Json } from '@/types/database'
 //       20261117120000 trade_unowned_card_names_visible (#2070)
 //       20261122120000 show_unowned_card_name / show_unowned_card_image /
 //                      show_unowned_card_description (#2070 フォローアップ)
+//       20261221120000 locale（チャット通知の表示言語。本体定義には追加しない）
 // -----------------------------------------------------------------------------
 // 列定義を関数にしているのは、Issue #1994 の channel_point_pack_names 列を持つ
 // UPDATE 専用の拡張定義（streamersWithChannelPointPackNames）と列を共有するため。
@@ -158,6 +159,27 @@ const streamerBaseColumns = () => ({
 export const streamers = pgTable('streamers', streamerBaseColumns())
 
 /**
+ * 20261221120000: チャット通知ロケール列（locale）だけを扱う狭い定義。
+ *
+ * なぜ本体の streamerBaseColumns に locale を足さないか:
+ *   Drizzle の `.insert(streamersTable)` は values に渡さなかった列もテーブル定義から
+ *   列挙する。共有定義へ locale を追加すると、migration 未適用のデプロイ窓で
+ *   Twitch 初回ログイン（src/app/api/auth/twitch/callback）や投票特典の配信者行作成が
+ *   存在しない列を INSERT しようとして失敗し、配信者行が作られない。ロケールは
+ *   読み書き専用のこの定義に閉じ込め、列欠落時は 42703 を検知して日本語既定へ倒す。
+ *
+ * locale は NULL = 未同期（読み取りは 'ja' として扱う）。明示的な言語切り替えや
+ * ログイン時の Cookie 取り込みで 'ja' / 'en' が保存されたら、別ブラウザーの
+ * 自動言語判定で上書きしない。
+ */
+export const streamerChatLocale = pgTable('streamers', {
+  id: uuid('id').primaryKey(),
+  twitch_user_id: text('twitch_user_id').notNull(),
+  chat_announcement_enabled: boolean('chat_announcement_enabled').notNull().default(false),
+  locale: text('locale'),
+})
+
+/**
  * Issue #1994: streamers の全列 + channel_point_pack_names を持つ、**UPDATE 専用**の定義。
  *
  * なぜ必要か: Drizzle の `.set()` はテーブル定義にある列だけを SET 句へ描画し、定義に
@@ -254,6 +276,25 @@ export const cardTradeSettings = pgTable('cards', {
   id: uuid('id').primaryKey(),
   streamer_id: uuid('streamer_id').notNull(),
   trade_wantable: boolean('trade_wantable').notNull().default(true),
+})
+
+/**
+ * cards の GIF アニメーション時間列だけを持つ狭い定義
+ * （#1025, 20261221130000_card_animation_duration.sql）。
+ *
+ * animation_duration_ms = GIF アニメーション 1 ループ分の総再生時間
+ * （ミリ秒、フレーム delay はブラウザ実再生に揃えて正規化済み）。NULL = 延長情報なし。
+ *
+ * cards 本体に列を足さない理由は cardTradeSettings のコメントと同じ
+ * （無指定 select / insert / returning が migration 未適用のデプロイ窓で
+ * 42703 になるのを避ける）。読み書きは src/lib/card-animation-duration.ts
+ * だけがこの定義を参照し、デプロイ窓では読み取りは「延長情報なし」、
+ * 書き込みはスキップへ縮退する。
+ */
+export const cardAnimationDuration = pgTable('cards', {
+  id: uuid('id').primaryKey(),
+  streamer_id: uuid('streamer_id').notNull(),
+  animation_duration_ms: integer('animation_duration_ms'),
 })
 
 // -----------------------------------------------------------------------------
@@ -978,6 +1019,77 @@ export const tradeOfferExtraCopies = pgTable('trade_offer_extra_copies', {
   offer_id: uuid('offer_id').notNull(),
   // 意図的に FK なし（trade_offers.offered_user_card_id と同じ理由）
   user_card_id: uuid('user_card_id').notNull(),
+})
+
+// -----------------------------------------------------------------------------
+// trade_requests / trade_request_choices / trade_request_proposals
+// （トレード募集: 複数候補 choice / 提案募集 open。20261222120000）
+//
+// 設計書: tasks/plans/trade-requests.md v3。
+// 書き込みはすべて 20261222120000 の RPC（create/cancel/accept choice/
+// create/withdraw/accept proposal）が行う。アプリは読み取りと DTO 組み立てに
+// だけ使う。募集候補と active な提案のコピーは trade_copy_locked が拘束する。
+// -----------------------------------------------------------------------------
+export const tradeRequests = pgTable('trade_requests', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  requester_user_id: uuid('requester_user_id').notNull(),
+  wanted_card_id: uuid('wanted_card_id'),
+  wanted_streamer_id: uuid('wanted_streamer_id').notNull(),
+  wanted_card_snapshot: jsonb('wanted_card_snapshot').$type<Json>().notNull(),
+  // 'choice' | 'open'（CHECK 制約は DB 側で担保）
+  mode: text('mode').notNull(),
+  offered_streamer_id: uuid('offered_streamer_id'),
+  // 'open' | 'completed' | 'cancelled'
+  status: text('status').notNull().default('open'),
+  request_id: uuid('request_id').notNull(),
+  accepted_by_user_id: uuid('accepted_by_user_id'),
+  accepted_request_id: uuid('accepted_request_id'),
+  accepted_choice_position: smallint('accepted_choice_position'),
+  accepted_proposal_id: uuid('accepted_proposal_id'),
+  accepted_user_card_id: uuid('accepted_user_card_id'),
+  completed_at: timestamp('completed_at', { withTimezone: true, mode: 'string' }),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
+export const tradeRequestChoices = pgTable('trade_request_choices', {
+  request_id: uuid('request_id').notNull(),
+  position: smallint('position').notNull(),
+  user_card_id: uuid('user_card_id').notNull(),
+  card_id: uuid('card_id'),
+  streamer_id: uuid('streamer_id').notNull(),
+  card_snapshot: jsonb('card_snapshot').$type<Json>().notNull(),
+  // その候補を選んだときに渡す枚数(1〜200。CHECK は DB 側で担保)
+  quantity: smallint('quantity').notNull().default(1),
+})
+
+// choice 候補の代表コピー(user_card_id)以外のコピー。書き込みは create_trade_request が行い、
+// 応諾時は選ばれた候補の全コピーを移転する。拘束判定は trade_copy_locked 系が親の
+// status から導出する。
+export const tradeRequestChoiceExtraCopies = pgTable('trade_request_choice_extra_copies', {
+  request_id: uuid('request_id').notNull(),
+  position: smallint('position').notNull(),
+  user_card_id: uuid('user_card_id').notNull(),
+})
+
+export const tradeRequestProposals = pgTable('trade_request_proposals', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  request_id: uuid('request_id').notNull(),
+  proposer_user_id: uuid('proposer_user_id').notNull(),
+  offered_user_card_id: uuid('offered_user_card_id').notNull(),
+  offered_card_id: uuid('offered_card_id'),
+  offered_streamer_id: uuid('offered_streamer_id').notNull(),
+  offered_card_snapshot: jsonb('offered_card_snapshot').$type<Json>().notNull(),
+  wanted_card_id: uuid('wanted_card_id'),
+  wanted_streamer_id: uuid('wanted_streamer_id').notNull(),
+  wanted_card_snapshot: jsonb('wanted_card_snapshot').$type<Json>().notNull(),
+  // 'active' | 'won' | 'lost' | 'withdrawn' | 'cancelled'
+  status: text('status').notNull().default('active'),
+  request_idempotency: uuid('request_idempotency').notNull(),
+  accepted_user_card_id: uuid('accepted_user_card_id'),
+  completed_at: timestamp('completed_at', { withTimezone: true, mode: 'string' }),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
 })
 
 // -----------------------------------------------------------------------------

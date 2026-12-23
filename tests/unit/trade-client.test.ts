@@ -62,6 +62,19 @@ const ALL_CODES: Record<TradeApiErrorCode, true> = {
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: true,
   TRADE_NOT_ENOUGH_CARDS: true,
   TRADE_AUCTION_QUANTITY_MISMATCH: true,
+  // 20261222120000: trade requests
+  TRADE_REQUEST_NOT_FOUND: true,
+  TRADE_REQUEST_NOT_OPEN: true,
+  TRADE_REQUEST_UNAVAILABLE: true,
+  TRADE_REQUEST_LIMIT: true,
+  TRADE_REQUEST_ID_CONFLICT: true,
+  TRADE_REQUEST_SELF_ACTION: true,
+  TRADE_REQUEST_BUSY: true,
+  PROPOSAL_NOT_FOUND: true,
+  PROPOSAL_NOT_ACTIVE: true,
+  PROPOSAL_ALREADY_EXISTS: true,
+  PROPOSAL_INVALID: true,
+  PROPOSAL_LIMIT: true,
 };
 
 function jsonResponse(status: number, body: unknown) {

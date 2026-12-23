@@ -225,15 +225,17 @@ describe('reporter worker', () => {
   });
 
   describe('scheduled: エラー処理と問い合わせ処理の独立実行', () => {
-    it('両処理とも未処理なしなら DB SELECT は2回（errors + support_inquiries のポーリング）、GitHub API は呼ばない', async () => {
+    it('両処理とも未処理なしなら DB SELECT は3回（errors + support_inquiries のポーリング + DB接続数監視）、GitHub API は呼ばない', async () => {
       mockSql.mockResolvedValueOnce([]); // errors select
       mockSql.mockResolvedValueOnce([]); // inquiries select
+      mockSql.mockResolvedValueOnce([]); // DB接続数監視 (pg_stat_activity)
 
       await worker.scheduled(mockEvent, mockEnv, mockCtx);
 
-      expect(mockSql).toHaveBeenCalledTimes(2);
+      expect(mockSql).toHaveBeenCalledTimes(3);
       expect(sqlText(mockSql.mock.calls[0])).toContain('FROM errors');
       expect(sqlText(mockSql.mock.calls[1])).toContain('FROM support_inquiries');
+      expect(sqlText(mockSql.mock.calls[2])).toContain('FROM pg_stat_activity');
       expect(fetchMock).not.toHaveBeenCalled();
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('No pending errors'));
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('No pending inquiries'));
@@ -1093,6 +1095,7 @@ describe('reporter worker', () => {
 
       mockSql.mockResolvedValueOnce([]); // errors
       mockSql.mockResolvedValueOnce([]); // inquiries
+      mockSql.mockResolvedValueOnce([]); // DB接続数監視 (pg_stat_activity)
       fetchMock.mockResolvedValueOnce({
         ok: true,
         json: () => Promise.resolve([]),
@@ -1105,7 +1108,7 @@ describe('reporter worker', () => {
       await worker.scheduled(mockEvent, env, mockCtx);
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(mockSql).toHaveBeenCalledTimes(2);
+      expect(mockSql).toHaveBeenCalledTimes(3);
       expect(console.log).toHaveBeenCalledWith(
         expect.stringContaining('Created issue #200')
       );
@@ -1628,32 +1631,35 @@ describe('reporter worker', () => {
       expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('No pending inquiries'));
     });
 
-    it('event.cron が既存トリガー(*/5 * * * *)の場合は従来どおり既存3処理のみ実行し、自動ドレインは実行しない', async () => {
+    it('event.cron が既存トリガー(*/5 * * * *)の場合は従来どおり既存3処理とDB接続数監視を実行し、自動ドレインは実行しない', async () => {
       const normalEvent = { cron: '*/5 * * * *' } as ScheduledController;
 
       mockSql.mockResolvedValueOnce([]); // errors
       mockSql.mockResolvedValueOnce([]); // inquiries
+      mockSql.mockResolvedValueOnce([]); // DB接続数監視 (pg_stat_activity)
       // mockEnv には RATE_LIMIT_KV も APP_BASE_URL_* も無いため
       // backlog監視は早期return、自動ドレインは呼ばれていればwarnログが出るはず
 
       await worker.scheduled(normalEvent, mockEnv, mockCtx);
 
-      expect(mockSql).toHaveBeenCalledTimes(2);
+      expect(mockSql).toHaveBeenCalledTimes(3);
+      expect(sqlText(mockSql.mock.calls[2])).toContain('FROM pg_stat_activity');
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('No pending errors'));
       expect(console.log).not.toHaveBeenCalledWith(
         expect.stringContaining('[EventSub Auto Drain] Started')
       );
     });
 
-    it('event.cron が未設定(テスト用の空イベント等)の場合も既存3処理が実行される(後方互換)', async () => {
+    it('event.cron が未設定(テスト用の空イベント等)の場合も既存3処理とDB接続数監視が実行される(後方互換)', async () => {
       // mockEvent = {} as ScheduledController は cron が undefined。
       // EVENTSUB_AUTO_DRAIN_CRON と一致しないため、既存トリガーと同じ分岐に落ちる。
       mockSql.mockResolvedValueOnce([]);
       mockSql.mockResolvedValueOnce([]);
+      mockSql.mockResolvedValueOnce([]); // DB接続数監視 (pg_stat_activity)
 
       await worker.scheduled(mockEvent, mockEnv, mockCtx);
 
-      expect(mockSql).toHaveBeenCalledTimes(2);
+      expect(mockSql).toHaveBeenCalledTimes(3);
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('No pending errors'));
     });
 
