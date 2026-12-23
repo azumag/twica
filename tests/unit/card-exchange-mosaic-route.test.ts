@@ -1,26 +1,26 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 // GET /api/card-exchange/[streamerId]/mosaic/[cardId]:
-// 認証・専用レート制限・対象カードの認可・元画像 fetch の制限・Images binding 変換・
-// fail-closed(元画像を本文にもフォールバックにも含めない)を検証する。
+// 認証・専用レート制限・対象カードの認可・保存済みモザイクの検証と返却だけを行い、
+// 未保存・不正な保存内容では 404(元画像の取得も生成もしない)ことを検証する。
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   checkRateLimit: vi.fn(),
   getRateLimitIdentifier: vi.fn(),
   getDb: vi.fn(),
-  getCloudflareContext: vi.fn(),
-  recordApiError: vi.fn(),
   loggerError: vi.fn(),
   loggerWarn: vi.fn(),
   loggerInfo: vi.fn(),
+  readDerivedImage: vi.fn(),
+  writeDerivedImage: vi.fn(),
   fetch: vi.fn(),
 }));
 
 vi.mock("@/lib/session", () => ({ getSession: mocks.getSession }));
 vi.mock("@/lib/csrf", () => ({ validateCSRFToken: vi.fn() }));
-vi.mock("@/lib/request-validation", () => ({ validateContentType: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimit: mocks.checkRateLimit,
   getRateLimitIdentifier: mocks.getRateLimitIdentifier,
@@ -30,13 +30,15 @@ vi.mock("@/lib/rate-limit", () => ({
     cardExchangeMosaicRead: "mosaic-bucket",
   },
 }));
-vi.mock("@/lib/error-handler", () => ({ recordApiError: mocks.recordApiError }));
 vi.mock("@/lib/db/client", () => ({ getDb: mocks.getDb }));
 vi.mock("@/lib/db/retry", () => ({ withDbRetry: async (fn: () => Promise<unknown>) => fn() }));
 vi.mock("@/lib/logger.server", () => ({
   logger: { error: mocks.loggerError, warn: mocks.loggerWarn, info: mocks.loggerInfo },
 }));
-vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: mocks.getCloudflareContext }));
+vi.mock("@/lib/r2-client", () => ({
+  readDerivedImage: mocks.readDerivedImage,
+  writeDerivedImage: mocks.writeDerivedImage,
+}));
 
 import { GET } from "@/app/api/card-exchange/[streamerId]/mosaic/[cardId]/route";
 
@@ -44,13 +46,27 @@ const STREAMER = "11111111-1111-4111-8111-111111111111";
 const CARD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const RULE = "22222222-2222-4222-8222-222222222222";
 const SOURCE_URL = "https://example.com/original-card.png";
+const SOURCE_HASH = createHash("sha256").update(SOURCE_URL).digest("hex");
+const STORAGE_KEY = `mosaic/w16/${STREAMER}/${SOURCE_HASH}.png`;
 const SOURCE_BODY = "ORIGINAL-IMAGE-BODY-MUST-NOT-LEAK";
-// PNG 署名 + IHDR の長さと型 + 幅 16 / 高さ 16。
-const OUTPUT_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-  0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
-  0, 0, 0, 16, 0, 0, 0, 16,
-]);
+
+/** 署名 + IHDR チャンク(長さ13・型 IHDR・幅/高さ)を持つ検証可能な PNG バイト列。 */
+function pngBytes(width = 16, height = 16, totalLength = 33): Uint8Array {
+  const bytes = new Uint8Array(totalLength);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(8, 13);
+  bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  bytes[24] = 8;
+  bytes[25] = 6;
+  return bytes;
+}
+
+function stored(bytes: Uint8Array) {
+  return new Response(bytes as unknown as BodyInit).body;
+}
 
 function primeDb(rulesRows: unknown[], cardsRows: unknown[]) {
   const results = [rulesRows, cardsRows];
@@ -69,28 +85,6 @@ function primeDb(rulesRows: unknown[], cardsRows: unknown[]) {
   return { select };
 }
 
-function successfulBinding() {
-  const output = vi.fn(async () => ({
-    image: () => new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(OUTPUT_BYTES);
-        controller.close();
-      },
-    }),
-  }));
-  const transform = vi.fn(() => ({ output }));
-  const input = vi.fn(() => ({ transform }));
-  mocks.getCloudflareContext.mockResolvedValue({ env: { IMAGES: { input } } });
-  return { input, transform, output };
-}
-
-function sourceResponse(
-  body: BodyInit | null = SOURCE_BODY,
-  headers: Record<string, string> = { "content-type": "image/png" },
-) {
-  return new Response(body, { status: 200, headers });
-}
-
 const context = (streamerId = STREAMER, cardId = CARD) => ({
   params: Promise.resolve({ streamerId, cardId }),
 });
@@ -107,16 +101,23 @@ async function expectFailureWithoutLeak(response: Response, status: 400 | 401 | 
   const text = await response.text();
   expect(text).not.toContain(SOURCE_URL);
   expect(text).not.toContain(SOURCE_BODY);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  // 認証・リクエスト検証のエラーは既存の card-exchange API の応答をそのまま使い、
+  // ルート独自の 404/503(failure)は nosniff を付ける。
+  if (status === 404 || status === 503) {
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  }
   return text;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.readDerivedImage.mockResolvedValue(null);
+  mocks.writeDerivedImage.mockResolvedValue(undefined);
   mocks.getSession.mockResolvedValue({ twitchUserId: "viewer-1" });
   mocks.getRateLimitIdentifier.mockResolvedValue("user:viewer-1");
   mocks.checkRateLimit.mockResolvedValue({ success: true, limit: 600, remaining: 599, reset: 0 });
-  mocks.getCloudflareContext.mockRejectedValue(new Error("not in Workers"));
-  mocks.fetch.mockResolvedValue(sourceResponse());
+  mocks.fetch.mockResolvedValue(new Response(SOURCE_BODY, { status: 200 }));
   vi.stubGlobal("fetch", mocks.fetch);
   primeDb([{ id: RULE }], [{ imageUrl: SOURCE_URL }]);
 });
@@ -126,10 +127,11 @@ afterEach(() => {
 });
 
 describe("GET /api/card-exchange/[streamerId]/mosaic/[cardId]: 認可", () => {
-  it("ログインしていなければ 401 で、DB も fetch も呼ばない", async () => {
+  it("ログインしていなければ 401 で、DB も R2 も呼ばない", async () => {
     mocks.getSession.mockResolvedValue(null);
     await expectFailureWithoutLeak(await call(), 401);
     expect(mocks.getDb).not.toHaveBeenCalled();
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
@@ -149,178 +151,109 @@ describe("GET /api/card-exchange/[streamerId]/mosaic/[cardId]: 認可", () => {
     expect(mocks.getDb).not.toHaveBeenCalled();
   });
 
-  it("有効かつ mosaic_output=true の受け取りカードでなければ 404(fetch しない)", async () => {
+  it("有効かつ mosaic_output=true の受け取りカードでなければ 404(R2 も fetch も呼ばない)", async () => {
     primeDb([], []);
     await expectFailureWithoutLeak(await call(), 404);
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
     expect(mocks.fetch).not.toHaveBeenCalled();
-    expect(mocks.getCloudflareContext).not.toHaveBeenCalled();
   });
 
   it("カード定義が無い・別配信者のカードなら 404", async () => {
     primeDb([{ id: RULE }], []);
     await expectFailureWithoutLeak(await call(), 404);
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
   it("元画像が無いカードなら 404", async () => {
     primeDb([{ id: RULE }], [{ imageUrl: null }]);
     await expectFailureWithoutLeak(await call(), 404);
-    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
   });
-});
 
-describe("GET /api/card-exchange/[streamerId]/mosaic/[cardId]: 元画像 fetch", () => {
-  it("https 以外の元画像 URL は fetch しない", async () => {
+  it("https 以外の元画像 URL は保存キーを作らず 404", async () => {
     primeDb([{ id: RULE }], [{ imageUrl: "http://example.com/card.png" }]);
-    successfulBinding();
     await expectFailureWithoutLeak(await call(), 404);
-    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
   });
 
-  it("binding が無い環境では 503 で元画像を fetch しない(fail-closed)", async () => {
-    mocks.getCloudflareContext.mockResolvedValue({ env: {} });
-    await expectFailureWithoutLeak(await call(), 503);
-    expect(mocks.fetch).not.toHaveBeenCalled();
-  });
-
-  it("getCloudflareContext が使えない環境でも 503", async () => {
-    mocks.getCloudflareContext.mockRejectedValue(new Error("no binding"));
-    await expectFailureWithoutLeak(await call(), 503);
-    expect(mocks.fetch).not.toHaveBeenCalled();
-  });
-
-  it("fetch が失敗したら 503 で本文に元画像を含めない", async () => {
-    successfulBinding();
-    mocks.fetch.mockRejectedValue(new Error("network down"));
-    await expectFailureWithoutLeak(await call(), 503);
-    expect(mocks.checkRateLimit).toHaveBeenCalledTimes(1);
-  });
-
-  it("元画像の fetch が 2xx でなければ 404", async () => {
-    successfulBinding();
-    mocks.fetch.mockResolvedValue(new Response("not found", { status: 404 }));
+  it("認証情報入り URL も 404", async () => {
+    primeDb([{ id: RULE }], [{ imageUrl: "https://user:pass@example.com/card.png" }]);
     await expectFailureWithoutLeak(await call(), 404);
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
   });
 
-  it("content-type が image/* でなければ 404", async () => {
-    successfulBinding();
-    mocks.fetch.mockResolvedValue(
-      sourceResponse(SOURCE_BODY, { "content-type": "text/html; charset=utf-8" }),
-    );
-    await expectFailureWithoutLeak(await call(), 404);
-  });
-
-  it("Content-Length が 10MB を超えたら fetch 後に拒否する", async () => {
-    successfulBinding();
-    mocks.fetch.mockResolvedValue(
-      sourceResponse(SOURCE_BODY, {
-        "content-type": "image/png",
-        "content-length": String(10 * 1024 * 1024 + 1),
-      }),
-    );
-    await expectFailureWithoutLeak(await call(), 404);
-  });
-
-  it("Content-Length が無くても実バイト数が 10MB を超えたら変換を失敗させる", async () => {
-    // Images binding がストリームを読み切る実装を模して、上限超過のエラーを伝播させる。
-    const chunk = new Uint8Array(1024 * 1024);
-    const oversized = new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (let i = 0; i < 11; i += 1) controller.enqueue(chunk);
-        controller.close();
-      },
-    });
-    mocks.fetch.mockResolvedValue(
-      sourceResponse(oversized, { "content-type": "image/png" }),
-    );
-    mocks.getCloudflareContext.mockResolvedValue({
-      env: {
-        IMAGES: {
-          input(stream: ReadableStream<Uint8Array>) {
-            return {
-              transform() {
-                return {
-                  async output() {
-                    // 実 binding と同様にストリームを読み切る。上限超過で reject する。
-                    const reader = stream.getReader();
-                    for (;;) {
-                      const { done } = await reader.read();
-                      if (done) break;
-                    }
-                    return { image: () => new ReadableStream() };
-                  },
-                };
-              },
-            };
-          },
-        },
-      },
-    });
+  it("DB が失敗したら元画像を返さず 503", async () => {
+    mocks.getDb.mockRejectedValue(new Error("db down"));
     await expectFailureWithoutLeak(await call(), 503);
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
   });
 });
 
-describe("GET /api/card-exchange/[streamerId]/mosaic/[cardId]: 変換と応答", () => {
-  it("16px の PNG に変換して返す(元画像は含めない)", async () => {
-    const binding = successfulBinding();
+describe("GET /api/card-exchange/[streamerId]/mosaic/[cardId]: 保存済みモザイクの返却", () => {
+  it("保存済みの有効な PNG を検証して返す(配信者ごとのキーで読み、元画像は取得しない)", async () => {
+    const bytes = pngBytes();
+    mocks.readDerivedImage.mockResolvedValue(stored(bytes));
     const response = await call();
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
     expect(response.headers.get("cache-control")).toBe("private, max-age=86400");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
 
-    expect(mocks.fetch).toHaveBeenCalledTimes(1);
-    expect(mocks.fetch.mock.calls[0][0]).toBe(SOURCE_URL);
-    expect(binding.input).toHaveBeenCalledTimes(1);
-    expect(binding.transform).toHaveBeenCalledWith({ width: 16 });
-    expect(binding.output).toHaveBeenCalledWith({ format: "image/png", anim: false });
+    expect(mocks.readDerivedImage).toHaveBeenCalledTimes(1);
+    expect(mocks.readDerivedImage).toHaveBeenCalledWith(STORAGE_KEY);
+    // 保存済み画像のキーに配信者 id が入る。
+    expect(STORAGE_KEY).toBe(`mosaic/w16/${STREAMER}/${SOURCE_HASH}.png`);
+    // 元画像の fetch・生成・保存は一切しない。
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.writeDerivedImage).not.toHaveBeenCalled();
+  });
 
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    expect(bytes).toEqual(OUTPUT_BYTES);
-    expect(new TextDecoder().decode(bytes)).not.toContain(SOURCE_BODY);
+  it("未保存なら 404(元画像の取得も生成も保存もしない)", async () => {
+    mocks.readDerivedImage.mockResolvedValue(null);
+    await expectFailureWithoutLeak(await call(), 404);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.writeDerivedImage).not.toHaveBeenCalled();
+  });
+
+  it("保存先の読み取りが失敗したら 404(元画像へフォールバックしない)", async () => {
+    mocks.readDerivedImage.mockRejectedValue(new Error("r2 down"));
+    await expectFailureWithoutLeak(await call(), 404);
+    expect(mocks.loggerWarn).toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("対象外のカードは保存済みがあっても R2 を読まずに 404", async () => {
+    primeDb([], []);
+    mocks.readDerivedImage.mockResolvedValue(stored(pngBytes()));
+    await expectFailureWithoutLeak(await call(), 404);
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["PNG でない(変換されずに素通し)", new TextEncoder().encode(SOURCE_BODY)],
-    ["縮小されていない PNG", new Uint8Array([...OUTPUT_BYTES.slice(0, 16), 0, 0, 2, 0, 0, 0, 2, 0])],
-    ["大きすぎる出力", new Uint8Array([...OUTPUT_BYTES, ...new Uint8Array(64 * 1024)])],
-  ])("変換結果が %s なら 503", async (_label, bytes) => {
-    mocks.getCloudflareContext.mockResolvedValue({
-      env: {
-        IMAGES: {
-          input: () => ({
-            transform: () => ({
-              output: async () => ({ image: () => new Response(bytes).body }),
-            }),
-          }),
-        },
-      },
-    });
-    await expectFailureWithoutLeak(await call(), 503);
-  });
-
-  it("SVG は変換に回さず 404", async () => {
-    const binding = successfulBinding();
-    mocks.fetch.mockResolvedValue(sourceResponse(SOURCE_BODY, { "content-type": "image/svg+xml" }));
+    ["PNG でない", new TextEncoder().encode(SOURCE_BODY)],
+    ["短すぎる(23バイト)", pngBytes().slice(0, 23)],
+    ["署名が違う", (() => { const b = pngBytes(); b[0] = 0; return b; })()],
+    ["IHDR 長が13でない", (() => { const b = pngBytes(); new DataView(b.buffer).setUint32(8, 12); return b; })()],
+    ["IHDR 型が違う", (() => { const b = pngBytes(); b[12] = 0; return b; })()],
+    ["幅0", pngBytes(0, 16)],
+    ["幅17", pngBytes(17, 16)],
+    ["高さ0", pngBytes(16, 0)],
+    ["高さ65", pngBytes(16, 65)],
+    ["64KB 超過", pngBytes(16, 16, 64 * 1024 + 1)],
+  ])("保存内容が %s なら 404", async (_label, bytes) => {
+    mocks.readDerivedImage.mockResolvedValue(stored(bytes));
     await expectFailureWithoutLeak(await call(), 404);
-    expect(binding.input).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
-  it("変換が失敗したら 503 で本文に元画像を含めない", async () => {
-    mocks.getCloudflareContext.mockResolvedValue({
-      env: {
-        IMAGES: {
-          input: () => ({
-            transform: () => ({
-              output: async () => {
-                throw new Error("unsupported image");
-              },
-            }),
-          }),
-        },
-      },
-    });
-    await expectFailureWithoutLeak(await call(), 503);
+  it("幅1・高さ64の境界は返す", async () => {
+    const bytes = pngBytes(1, 64);
+    mocks.readDerivedImage.mockResolvedValue(stored(bytes));
+    const response = await call();
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
   });
 });

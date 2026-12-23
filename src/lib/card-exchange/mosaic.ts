@@ -6,7 +6,12 @@
 // カードは「1枚も持っていない視聴者」にだけモザイク表示する。カード名は表示し、
 // 未所持の視聴者へは元画像 URL を一切送らない(API 応答にも含めない)。代わりに
 // /api/card-exchange/[streamerId]/mosaic/[cardId]?v=<元URLのSHA-256先頭16桁> を返し、
-// そのルートが Cloudflare Images binding で作った 16px の PNG を配る。
+// そのルートが R2 に保存済みの 16px の PNG を検証して配る。
+//
+// モザイク画像は Cloudflare Images の変換では作らない。配信者本人の設定画面
+// (ブラウザ)が元画像を同一オリジンの配信者向けルート経由で読み込み、canvas で
+// 幅16pxに縮小して PNG を作り、PUT /api/streamer/card-exchange-mosaic/[cardId]?v=...
+// で保存する。サーバーは保存時と表示時の両方で PNG の中身を検証する(fail-closed)。
 //
 // 所持判定は user_cards の行の有無だけで行う。拘束中(出品・入札中)のコピーでも
 // 「所持している」として扱う(要件)。ここで trade_copy_locked は使わない。
@@ -30,20 +35,131 @@ type Db = Awaited<ReturnType<typeof getDb>>["db"];
 
 /** モザイク画像の幅(px)。16px を表示側で pixelated 拡大してモザイクに見せる。 */
 export const CARD_EXCHANGE_MOSAIC_IMAGE_WIDTH = 16;
+/** モザイク画像の高さの上限(px)。縦長画像でも 64px を超える解像度を残さない。 */
+export const CARD_EXCHANGE_MOSAIC_IMAGE_MAX_HEIGHT = 64;
 /**
  * 元画像として取得する上限(10MB)。カード画像の最大はプラン上限 10MB(plan-constants)に
  * 合わせる。Content-Length とストリームの実バイト数の両方で打ち切る(ヘッダーを偽る
  * 応答でもサーバーのメモリを守るため)。
  */
 export const CARD_EXCHANGE_MOSAIC_SOURCE_MAX_BYTES = 10 * 1024 * 1024;
+/**
+ * 保存・配布するモザイク PNG の上限(64KB)。幅16pxの極小画像なので十分な余裕がある。
+ * 壊れた画像・縮小されていない画像を配らないための検証境界でもある。
+ */
+export const CARD_EXCHANGE_MOSAIC_PNG_MAX_BYTES = 64 * 1024;
+/** モザイク URL の v に載せる元 URL ハッシュの先頭桁数。 */
+export const CARD_EXCHANGE_MOSAIC_VERSION_LENGTH = 16;
 
-/** 元画像 URL の SHA-256(16進小文字)の先頭16桁。URL が変わればキャッシュを分ける。 */
-async function mosaicVersionOf(imageUrl: string): Promise<string> {
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+const PNG_IHDR_TYPE = [0x49, 0x48, 0x44, 0x52] as const;
+/**
+ * PNG 署名(8) + IHDR の長さ(4) + 型(4) + 幅(4) + 高さ(4)。幅・高さを読むのに
+ * 必要な最小長で、ここから先の IHDR データや CRC は画像の判定に使わない
+ * (壊れた残りはブラウザがデコードできず伏せ絵になる)。旧実装の検証済み出力と同じ
+ * 24 バイトのテスト用最小 PNG も通せるようにしておく。
+ */
+const PNG_IHDR_MIN_BYTES = 24;
+
+/** 元画像 URL の SHA-256(16進小文字)。 */
+export async function cardExchangeMosaicSourceHash(imageUrl: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(imageUrl));
   const hex = Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
-  return hex.slice(0, 16);
+  return hex;
+}
+
+/**
+ * 元画像 URL として取得・キー生成に使ってよい形かを確かめる。https のみを許可し、
+ * 認証情報入り URL(user:pass@...)は拒否する。http へのフォールバックはしない。
+ * 視聴者向けルートと配信者向けルートの両方が同じ判定を使う。
+ */
+export function parseCardExchangeMosaicSourceUrl(raw: string): URL | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:") return null;
+    if (url.username || url.password) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * PNG の中身が「モザイク用の小さな PNG」として妥当かを検証する。
+ * 署名・IHDR チャンク(長さ13・型 IHDR)・幅1〜16px・高さ1〜64px・64KB以下を
+ * すべて満たすときだけ true を返す。content-type の申告や保存元は信用せず、
+ * 中身で判定する(fail-closed)。
+ */
+export function verifyCardExchangeMosaicPng(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < PNG_IHDR_MIN_BYTES) return false;
+  if (bytes.byteLength > CARD_EXCHANGE_MOSAIC_PNG_MAX_BYTES) return false;
+  if (PNG_SIGNATURE.some((value, index) => bytes[index] !== value)) return false;
+  // IHDR は PNG の必ず最初のチャンク。長さと型まで確認してから幅・高さを読む。
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(8) !== 13) return false;
+  if (PNG_IHDR_TYPE.some((value, index) => bytes[12 + index] !== value)) return false;
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  if (width < 1 || width > CARD_EXCHANGE_MOSAIC_IMAGE_WIDTH) return false;
+  if (height < 1 || height > CARD_EXCHANGE_MOSAIC_IMAGE_MAX_HEIGHT) return false;
+  return true;
+}
+
+/**
+ * ストリームから PNG を読み、64KB を超えた時点で打ち切って検証する。
+ * 上限超過・不正な PNG は null。ストリーム自体の読み取り失敗は呼び出し側へ投げる
+ * (R2 障害と不正データを呼び出し側が区別できるようにするため)。
+ */
+export async function readCardExchangeMosaicPng(
+  stream: ReadableStream<Uint8Array> | null,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!stream) return null;
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > CARD_EXCHANGE_MOSAIC_PNG_MAX_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return verifyCardExchangeMosaicPng(bytes) ? bytes : null;
+}
+
+/**
+ * 元 URL のハッシュから保存キーを作る。配信者ごとに分けるのは、同じ外部画像 URL を
+ * 複数の配信者が使っているときに、片方の配信者のモザイクがもう片方の保存分を
+ * 上書きしないため。幅を含めるのは、幅を変えたとき古い画像を使わないため。
+ * カード削除後の残りは1件数百バイトなので回収しない。
+ */
+export function buildCardExchangeMosaicStorageKeyFromHash(
+  streamerId: string,
+  sourceHash: string,
+): string {
+  return `mosaic/w${CARD_EXCHANGE_MOSAIC_IMAGE_WIDTH}/${streamerId}/${sourceHash}.png`;
+}
+
+/** 元画像 URL から保存キーを作る。 */
+export async function buildCardExchangeMosaicStorageKey(
+  streamerId: string,
+  originalImageUrl: string,
+): Promise<string> {
+  return buildCardExchangeMosaicStorageKeyFromHash(
+    streamerId,
+    await cardExchangeMosaicSourceHash(originalImageUrl),
+  );
 }
 
 /**
@@ -55,7 +171,8 @@ export async function buildCardExchangeMosaicImageUrl(
   cardId: string,
   originalImageUrl: string,
 ): Promise<string> {
-  const version = await mosaicVersionOf(originalImageUrl);
+  const version = (await cardExchangeMosaicSourceHash(originalImageUrl))
+    .slice(0, CARD_EXCHANGE_MOSAIC_VERSION_LENGTH);
   return `/api/card-exchange/${encodeURIComponent(streamerId)}/mosaic/${encodeURIComponent(cardId)}?v=${version}`;
 }
 

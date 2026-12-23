@@ -722,6 +722,17 @@
     "reviewedAt": "2026-12-10"
   },
   {
+    "path": "/api/streamer/card-exchange-mosaic/[cardId]",
+    "methods": [
+      "PUT"
+    ],
+    "category": "streamer",
+    "maintenanceBehavior": "block",
+    "reason": "公式交換所のモザイク画像をR2へ保存する配信者向けルート。書き込みを伴うため、既存の一般 write 拒否に従う。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-24"
+  },
+  {
     "path": "/api/card-exchange/[streamerId]/exchanges",
     "methods": [
       "POST"

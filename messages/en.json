@@ -1282,7 +1282,7 @@
       "noCards": "Create a card first.",
       "enabled": "Enabled",
       "mosaicOutput": "Mosaic the received card",
-      "mosaicOutputHelp": "Shows an image of the received card as a mosaic only to people who do not own that card. The card name is still shown. This does not affect displays outside the exchange shop, such as the unowned-card visibility settings on collection pages.",
+      "mosaicOutputHelp": "Shows an image of the received card as a mosaic only to people who do not own that card. The card name is still shown. This does not affect displays outside the exchange shop, such as the unowned-card visibility settings on collection pages. After you replace a card image, the card is hidden until you save the exchange rules again.",
       "inputRarity": "Rarity to give",
       "inputCard": "Card to give",
       "inputQuantity": "Number of cards to give",
@@ -1302,6 +1302,7 @@
       "incomplete": "Fill in every field before saving. Quantities must be whole numbers from 1 to {max}.",
       "save": "Save exchange rules",
       "saving": "Saving...",
+      "mosaicProgress": "Creating mosaic images {done}/{total}",
       "warnings": {
         "unknownRarity": "This rarity is not in your list",
         "inactiveOutput": "The received card is inactive. It does not appear in gacha and cannot be traded",
@@ -1311,7 +1312,8 @@
         "rewardOutput": "The received card is a pack completion reward. This rule does not work"
       },
       "messages": {
-        "saved": "Exchange rules saved"
+        "saved": "Exchange rules saved",
+        "savedWithMosaicFailure": "Some cards' mosaic images could not be created. Those cards are shown as \"Hidden\". Save again to retry creating them."
       },
       "errors": {
         "saveFailed": "Failed to save exchange rules",
@@ -1347,6 +1349,7 @@
       "quantity": "×{count}",
       "mosaicAlt": "{name} (mosaic)",
       "imageUnavailable": "Image unavailable",
+      "mosaicUnavailable": "Hidden",
       "stockRemaining": "{count} left",
       "soldOut": "Out of stock",
       "notAccepting": "This exchange is not being accepted right now",

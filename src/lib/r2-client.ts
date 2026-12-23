@@ -40,6 +40,8 @@ interface R2ListResultLike {
 interface R2BucketLike {
   put(key: string, value: ArrayBuffer | ArrayBufferView | string | ReadableStream | Blob, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
   delete(key: string | string[]): Promise<void>;
+  /** 交換所のモザイク画像の再利用に使う。存在しないキーは null。 */
+  get(key: string): Promise<{ body: ReadableStream<Uint8Array> } | null>;
   /**
    * 回収ジョブ (#1907) 用。Cloudflare の R2Bucket.list() と同じ最小形。
    * 既存のアップロード/削除経路は list を使わないため、バインディング未実装の
@@ -85,6 +87,25 @@ async function getR2Binding(bindingName: 'R2_IMAGES' | 'R2_SOUNDS'): Promise<R2B
     // Cloudflare Workers環境では実行されていない
     return null;
   }
+}
+
+/**
+ * サーバーが保存した派生画像(交換所のモザイク)を画像バケットから読む。利用者の
+ * アップロードではないので容量の台帳(blob_files)には載せない。binding が無い環境と
+ * 未保存のキーは null(呼び出し側が未保存として扱う)。
+ */
+export async function readDerivedImage(key: string): Promise<ReadableStream<Uint8Array> | null> {
+  const binding = await getR2Binding('R2_IMAGES');
+  if (!binding) return null;
+  const object = await binding.get(key);
+  return object?.body ?? null;
+}
+
+/** readDerivedImage で読み戻す派生画像を保存する。binding が無い環境では何もしない。 */
+export async function writeDerivedImage(key: string, body: Uint8Array, contentType: string): Promise<void> {
+  const binding = await getR2Binding('R2_IMAGES');
+  if (!binding) return;
+  await binding.put(key, body, { httpMetadata: { contentType } });
 }
 
 /**

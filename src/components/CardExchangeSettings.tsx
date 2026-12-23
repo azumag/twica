@@ -8,6 +8,7 @@ import {
   MAX_CARD_EXCHANGE_RULES,
   MIN_CARD_EXCHANGE_QUANTITY,
 } from "@/lib/card-exchange/constants";
+import { ensureCardExchangeMosaic } from "@/lib/card-exchange/mosaic-client";
 // 型だけを借りる。streamer-rules.ts は DB を読むサーバー専用モジュール。
 import type {
   CardExchangeRuleSettings,
@@ -158,6 +159,13 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
   const newRowSequence = useRef(0);
   const [status, setStatus] = useState<Status>(null);
   const [invalidRowKeys, setInvalidRowKeys] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * 保存前のモザイク画像作成の進み具合。null = 作成中ではない。
+   * モザイク ON の行の受け取りカードを重複なく数え、作成を待つ間に n/m を出す。
+   */
+  const [mosaicProgress, setMosaicProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
 
   const cardById = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
   const rarityLabel = (rarity: string) => formatRarityLabel(rarity, tRarity);
@@ -172,6 +180,21 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
   const disabled = saving || isMaintenanceBlocked;
 
   const updateRow = (key: string, patch: Partial<Row>) => {
+    // モザイクを ON にした時点、および ON の行の受け取りカードを選び直した時点で、
+    // そのカードのモザイク画像作成をバックグラウンドで始める(結果は待たない)。
+    // 失敗しても保存時に再確認するので、ここでは表示も状態も変えない。
+    // StrictMode の二重呼び出しを避けるため state updater の外で判定する。
+    const currentRow = rows.find((row) => row.key === key);
+    if (currentRow) {
+      const nextRow = { ...currentRow, ...patch };
+      const shouldPrepareMosaic =
+        nextRow.mosaicOutput
+        && nextRow.outputCardId !== ""
+        && (patch.mosaicOutput === true || patch.outputCardId !== undefined);
+      if (shouldPrepareMosaic) {
+        void ensureCardExchangeMosaic(nextRow.outputCardId);
+      }
+    }
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
     setStatus(null);
   };
@@ -243,6 +266,31 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
     // 応答の ruleIndex は送った順の位置なので、送信時点の行を覚えておく。
     const sentRows = rows;
     try {
+      // モザイク ON の全行の受け取りカードについて、保存済みか確認し、未保存なら
+      // ブラウザで作って保存する。作成済みのカードは GET が 204 で即終了する。
+      // 同じ受け取りカードを複数行が使うことはあるので、カード単位で重複を除く。
+      const mosaicCardIds = [
+        ...new Set(
+          sentRows
+            .filter((row) => row.mosaicOutput && row.outputCardId !== "")
+            .map((row) => row.outputCardId),
+        ),
+      ];
+      let mosaicFailed = false;
+      if (mosaicCardIds.length > 0) {
+        let done = 0;
+        setMosaicProgress({ done: 0, total: mosaicCardIds.length });
+        await Promise.all(
+          mosaicCardIds.map(async (cardId) => {
+            const ready = await ensureCardExchangeMosaic(cardId);
+            if (!ready) mosaicFailed = true;
+            done += 1;
+            setMosaicProgress({ done, total: mosaicCardIds.length });
+          }),
+        );
+        setMosaicProgress(null);
+      }
+
       // 不変項目(入力・受け取り)を変えた保存済みの行は、id を外して送る
       // (= 削除して追加)決まりなので、外した id も削除の対象に入れる。
       const replacedIds = sentRows.flatMap((row) =>
@@ -274,11 +322,17 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
       // 応答には他のタブで追加されたルールも残っている(この保存では触らないため)。
       setRows((data as { rules: CardExchangeStoredRule[] }).rules.map(rowFromRule));
       setDeletedRuleIds([]);
-      setStatus({ text: t("messages.saved"), isError: false });
+      // 作れなかったカードがあってもルールの保存自体は成功として通す。そのカードは
+      // 交換所で「非表示」になるため、保存成功の後に再保存で作り直せる旨を伝える。
+      setStatus({
+        text: mosaicFailed ? t("messages.savedWithMosaicFailure") : t("messages.saved"),
+        isError: false,
+      });
     } catch (error) {
       logger.error("CardExchangeSettings save failed:", error);
       setStatus({ text: t("errors.saveFailed"), isError: true });
     } finally {
+      setMosaicProgress(null);
       savingRef.current = false;
       setSaving(false);
     }
@@ -538,6 +592,12 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
           {saving ? t("saving") : t("save")}
         </button>
       </fieldset>
+
+      {mosaicProgress && (
+        <p role="status" className="mt-3 text-sm text-gray-300">
+          {t("mosaicProgress", { done: mosaicProgress.done, total: mosaicProgress.total })}
+        </p>
+      )}
 
       {status && (
         <p
