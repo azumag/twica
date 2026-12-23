@@ -1251,6 +1251,7 @@
       "enabledHelp": "Works only while card trading is allowed. When on, other viewers can see cards that someone owns.",
       "cardDisplay": "How cards a viewer does not own are shown",
       "cardDisplayHelp": "Applies only to the direct offer screens. Viewers always see the cards they own in full.",
+      "saveDisplay": "Save this display",
       "displays": {
         "image": "Image (image, name, rarity and number)",
         "text": "Text (name, rarity and number)",

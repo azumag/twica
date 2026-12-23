@@ -19,11 +19,28 @@ function useInstantSave<T extends Record<string, unknown>>(url: string, initial:
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const save = async (next: T) => {
     const previous = value;
+    // 保存中は操作していた要素が disabled になり、ブラウザーはフォーカスを
+    // body へ落とす。再び有効になっても位置は戻らないので、落ちていた場合だけ
+    // 保存前の要素へ戻す（落ちていなければ触らない）。
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setValue(next);
     setSaving(true);
     setMessage(null);
     const result = await postTradeJson<{ success: true }>(url, next);
     setSaving(false);
+    // React の再描画で disabled が外れるのを待ってから戻す。同期実行では
+    // 要素がまだ disabled で focus() が効かない。
+    if (focused) {
+      window.setTimeout(() => {
+        if (
+          document.activeElement !== focused
+          && (document.activeElement === null || document.activeElement === document.body)
+          && document.contains(focused)
+        ) {
+          focused.focus();
+        }
+      }, 0);
+    }
     if (result.ok) {
       setMessage({ text: t("settings.saved"), error: false });
       return;
@@ -121,6 +138,11 @@ export function DirectOfferStreamerSettingsPanel({
     initialSettings,
   );
   const disabled = saving || mode !== "off";
+  // ラジオは矢印キーで項目をまたぐたびに change が発火する。即時保存だと
+  // 途中の広い公開範囲が一時的に保存されうるため、見せ方だけは選択をローカルに
+  // 留めて保存ボタンで確定する（トグルは2値なので即時保存のまま）。
+  const [pendingDisplay, setPendingDisplay] = useState(value.cardDisplay);
+  const displayDirty = pendingDisplay !== value.cardDisplay;
   return (
     <div className="rounded-xl bg-gray-800 p-6">
       <h2 className="mb-2 text-xl font-semibold text-white">{t("settings.title")}</h2>
@@ -144,14 +166,24 @@ export function DirectOfferStreamerSettingsPanel({
                   type="radio"
                   name={groupId}
                   value={display}
-                  checked={value.cardDisplay === display}
-                  onChange={() => save({ ...value, cardDisplay: display })}
+                  checked={pendingDisplay === display}
+                  onChange={() => setPendingDisplay(display)}
                   className="mt-0.5 h-4 w-4 accent-purple-500"
                 />
                 {t(`settings.displays.${display}`)}
               </label>
             ))}
           </div>
+          {displayDirty && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => save({ ...value, cardDisplay: pendingDisplay })}
+              className="mt-3 rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {t("settings.saveDisplay")}
+            </button>
+          )}
         </fieldset>
         <Toggle
           checked={value.namesAllowed}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -46,6 +46,16 @@ export default function DirectOfferList({
   const [doneText, setDoneText] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+
+  // 操作が成功するとダイアログごと押していたボタンが DOM から消えるため、
+  // 何もしなければフォーカスは body へ落ちる。完了文へ移して操作結果と
+  // 現在位置を両方伝える（role="status" の読み上げだけでは位置が分からない）。
+  useEffect(() => {
+    if (doneText) {
+      doneRef.current?.focus();
+    }
+  }, [doneText]);
 
   const open = (offer: DirectOfferDto, action: Action, trigger: HTMLElement) => {
     triggerRef.current = trigger;
@@ -94,7 +104,12 @@ export default function DirectOfferList({
   return (
     <>
       {doneText && (
-        <p role="status" className="mb-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">
+        <p
+          ref={doneRef}
+          role="status"
+          tabIndex={-1}
+          className="mb-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100 outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        >
           {doneText}
         </p>
       )}
