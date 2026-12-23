@@ -511,6 +511,7 @@
     },
     "form": {
       "selectFile": "Select sound file",
+      "replaceHint": "Uploading replaces your existing sound (adding more requires the support plan)",
       "fileRequirements": "Supported: {formats} | Max size: {maxSize}",
       "currentSound": "Current sound",
       "enableSound": "Enable sound effect",

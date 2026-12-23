@@ -511,6 +511,7 @@
     },
     "form": {
       "selectFile": "効果音ファイルを選択",
+      "replaceHint": "アップロードすると既存の効果音が置き換わります（追加は支援プラン以上の機能です）",
       "fileRequirements": "対応形式: {formats} | 最大サイズ: {maxSize}",
       "currentSound": "現在の効果音",
       "enableSound": "効果音を有効にする",
