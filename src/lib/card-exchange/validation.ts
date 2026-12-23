@@ -47,12 +47,22 @@ export type CardExchangeRuleTerms = CardExchangeRuleInputSide & {
 export type CardExchangeRuleDraft = CardExchangeRuleTerms & {
   id: string | null;
   enabled: boolean;
+  /**
+   * 受け取りカードを未所持の視聴者にだけモザイク表示するか。
+   * undefined は body での省略を表す。既存行では保存済みの現在値を維持し、新規行では
+   * false にする(古いタブが mosaicOutput を送らない保存で、配信者がオンにした公開設定が
+   * 勝手に戻らないようにするため)。CardExchangeRuleTerms には含めない(交換の
+   * compare-and-set の対象ではない可変項目。enabled と同じ扱い)。
+   */
+  mosaicOutput?: boolean;
 };
 
 /** DB に保存済みのルール。 */
 export type CardExchangeStoredRule = CardExchangeRuleTerms & {
   id: string;
   enabled: boolean;
+  /** 既定は false。有効/無効と同じく保存 API で変更できる。 */
+  mosaicOutput: boolean;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -166,6 +176,10 @@ export function parseCardExchangeRulesBody(body: unknown): CardExchangeRulesPars
     const invalid = { ok: false, code: "INVALID_REQUEST", ruleIndex } as const;
     const record = asRecord(raw);
     if (!record || typeof record.enabled !== "boolean") return invalid;
+    // mosaicOutput は省略を許すが、指定されたら boolean だけを受ける(null や "true" は
+    // 拒否する)。省略時はプロパティ自体を付けず、差分の組み立てで「維持/既定 false」を
+    // 判定できるようにする。
+    if (record.mosaicOutput !== undefined && typeof record.mosaicOutput !== "boolean") return invalid;
     const terms = parseRuleTerms(record);
     if (!terms) return invalid;
 
@@ -193,7 +207,12 @@ export function parseCardExchangeRulesBody(body: unknown): CardExchangeRulesPars
     }
     seenPairs.add(pair);
 
-    rules.push({ ...terms, id, enabled: record.enabled });
+    rules.push({
+      ...terms,
+      id,
+      enabled: record.enabled,
+      ...(record.mosaicOutput === undefined ? {} : { mosaicOutput: record.mosaicOutput }),
+    });
   }
 
   // deleteRuleIds は UUID の配列。重複は削除対象を一意に決められないわけではないが、
@@ -228,12 +247,13 @@ export type CardExchangeSaveSnapshot = {
 /** 差分。DELETE → UPDATE → INSERT の順に実行する(設計書 §5.1)。 */
 export type CardExchangeSavePlan = {
   deleteIds: string[];
-  /** 変えられる列は N・M・有効/無効だけ。内容が変わった行だけが入る。 */
+  /** 変えられる列は N・M・有効/無効・モザイク表示だけ。内容が変わった行だけが入る。 */
   updates: {
     id: string;
     inputQuantity: number;
     outputQuantity: number;
     enabled: boolean;
+    mosaicOutput: boolean;
   }[];
   inserts: CardExchangeRuleDraft[];
 };
@@ -275,6 +295,10 @@ export function planCardExchangeRulesSave(
 
   for (const [ruleIndex, rule] of rules.entries()) {
     let unchanged = false;
+    // 省略時のモザイク表示: 既存行は保存済みの現在値を維持し、新規行は false にする。
+    // 旧アプリ(古いタブ)の保存 body には mosaicOutput が無いので、ここで現在値へ倒す
+    // ことで、オンにした設定が知らないうちに公開へ戻るのを防ぐ。
+    const mosaicOutput = rule.mosaicOutput ?? false;
     if (rule.id !== null) {
       const stored = existingById.get(rule.id);
       // 他の画面で削除された(カード削除の CASCADE を含む)か、他配信者のルール。
@@ -288,20 +312,24 @@ export function planCardExchangeRulesSave(
       ) {
         return { ok: false, code: "EXCHANGE_RULE_IMMUTABLE", ruleIndex };
       }
+      const nextMosaicOutput = rule.mosaicOutput ?? (stored.mosaicOutput === true);
       unchanged =
         stored.inputQuantity === rule.inputQuantity
         && stored.outputQuantity === rule.outputQuantity
-        && stored.enabled === rule.enabled;
+        && stored.enabled === rule.enabled
+        && (stored.mosaicOutput === true) === nextMosaicOutput;
       if (!unchanged) {
         updates.push({
           id: rule.id,
           inputQuantity: rule.inputQuantity,
           outputQuantity: rule.outputQuantity,
           enabled: rule.enabled,
+          mosaicOutput: nextMosaicOutput,
         });
       }
     } else {
-      inserts.push(rule);
+      // 新規行で省略された場合は DB の DEFAULT と同じ false を明示して入れる。
+      inserts.push({ ...rule, mosaicOutput });
     }
 
     const outputCard = snapshot.cards.get(rule.outputCardId);

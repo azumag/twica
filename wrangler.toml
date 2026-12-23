@@ -59,6 +59,13 @@ binding = "R2_SOUNDS"
 bucket_name = "twica-sound-prod"
 preview_bucket_name = "twica-sound-dev"
 
+# 公式交換所のモザイク画像ルート(GET /api/card-exchange/[streamerId]/mosaic/[cardId])が
+# 元画像をサーバー側で 16px の PNG に縮小するための Cloudflare Images binding。未所持の
+# 視聴者には元画像 URL を一切送らず、この binding で生成した画像だけを配る。binding が
+# 無い環境ではルートは 503 を返し、画面は伏せ絵のプレースホルダーを出す(fail-closed)。
+[images]
+binding = "IMAGES"
+
 # Authoritative production PostgreSQL connection. The retired Supabase
 # Hyperdrive binding was removed so a stale DB target cannot open the old
 # project after shutdown. Query caching remains disabled on the referenced
@@ -137,6 +144,11 @@ enabled = true
 
 [env.preview.vars]
 NEXT_PUBLIC_TWITCH_CLIENT_ID = "k40qdqew0buz3cjshwp6fbr5pmuayw"
+
+# [env.preview] は binding を継承せず(Images binding も named environment へ明示が必要)、
+# preview のモザイク画像ルートでも本番と同じ binding 名 "IMAGES" を使う。
+[env.preview.images]
+binding = "IMAGES"
 
 [[env.preview.kv_namespaces]]
 binding = "RATE_LIMIT_KV"

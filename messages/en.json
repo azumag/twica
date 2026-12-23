@@ -1273,7 +1273,7 @@
     "settings": {
       "title": "Exchange shop",
       "description": "Let viewers trade cards they own for other cards at rates you decide.",
-      "notice": "Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards. If a card with an issuance cap is exchanged away, its issuance slot frees up and the card can be issued again in gacha pulls.",
+      "notice": "Cards set in exchange rules appear by name in the exchange shop even if you've chosen to hide unowned cards. If you turn on \"Mosaic the received card\", only people who do not own that card see its image as a mosaic (this does not affect displays outside the exchange shop, such as the unowned-card visibility settings on collection pages). If a card with an issuance cap is exchanged away, its issuance slot frees up and the card can be issued again in gacha pulls.",
       "unavailable": "Exchange shop settings are not ready yet. Please reload in a moment.",
       "rarityHeading": "Exchange by rarity",
       "rarityHelp": "Viewers can offer any mix of cards of that rarity. Cards that can be received from the exchange shop are not included.",
@@ -1282,6 +1282,8 @@
       "empty": "No rules yet.",
       "noCards": "Create a card first.",
       "enabled": "Enabled",
+      "mosaicOutput": "Mosaic the received card",
+      "mosaicOutputHelp": "Shows an image of the received card as a mosaic only to people who do not own that card. The card name is still shown. This does not affect displays outside the exchange shop, such as the unowned-card visibility settings on collection pages.",
       "inputRarity": "Rarity to give",
       "inputCard": "Card to give",
       "inputQuantity": "Number of cards to give",
@@ -1344,6 +1346,8 @@
       "cardOwned": "Owned: {owned} ({available} available to exchange)",
       "cardCounts": "Owned {owned}, {available} available",
       "quantity": "×{count}",
+      "mosaicAlt": "{name} (mosaic)",
+      "imageUnavailable": "Image unavailable",
       "stockRemaining": "{count} left",
       "soldOut": "Out of stock",
       "notAccepting": "This exchange is not being accepted right now",
@@ -1840,7 +1844,7 @@
       "point4": "You can even give your last copy of a card. Copies used in listings or bids cannot be exchanged. Check the confirmation screen for cards you will no longer have.",
       "point6": "If the card you receive has an issuance limit, you can no longer exchange for it once it runs out.",
       "point7": "Cards that can be received from the exchange shop cannot be given in rarity exchanges. If a rule asks for that specific card, you can give it there.",
-      "point8": "Streamers set up exchange rules in User Settings → \"Streamer settings\" → \"Exchange shop\".",
+      "point8": "Streamers set up exchange rules in User Settings → \"Streamer settings\" → \"Exchange shop\". They can also choose to show each received card as a mosaic.",
       "exampleTitle": "Example: a two-step exchange with a currency card",
       "example1": "Exchange one duplicate common card for one \"Coin\" card.",
       "example2": "Exchange 10 \"Coin\" cards for one limited card.",
@@ -2069,7 +2073,7 @@
             "title": "Setting exchange rules",
             "description": "A streamer sets exchange rules: how many of which cards to give, and which card comes back in what quantity. “Exchange by rarity” accepts any mix of cards of one rarity, and “Exchange by card (currency cards)” asks for one specific card. Combined, they make a two-step exchange: cards become a currency card first, and the currency card is then exchanged for a limited card.",
             "where": "User Settings → “Streamer settings” → “Exchange shop”",
-            "notes": "You can have <b>up to {maxExchangeRules} rules in total</b>, and each side of a rule can be up to {maxExchangeQuantity} cards. One exchange can give up to {maxExchangeItems} cards and receive up to {maxExchangeOutputs} cards. Rules that form a loop cannot be saved. An inactive card can be set as the card to receive (it does not appear in gacha and cannot be traded). <b>Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards</b>."
+            "notes": "You can have <b>up to {maxExchangeRules} rules in total</b>, and each side of a rule can be up to {maxExchangeQuantity} cards. One exchange can give up to {maxExchangeItems} cards and receive up to {maxExchangeOutputs} cards. Rules that form a loop cannot be saved. An inactive card can be set as the card to receive (it does not appear in gacha and cannot be traded). <b>Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards</b>. If you turn on \"Mosaic the received card\" for a rule, viewers who do not own that card see only a mosaic of its image in the exchange shop (the card name is still shown, and this does not affect displays outside the exchange shop, such as collection-page unowned-card visibility settings)."
           },
           "restrictions": {
             "title": "Exchange restrictions and stock",
