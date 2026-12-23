@@ -233,7 +233,7 @@ export function collectEnabledMosaicCardIds(
 /**
  * 配信者の有効なルールから、モザイク対象カード id の集合(受け取り側と入力側の
  * 和集合)を返す。cardId を渡すと、そのカードが対象かどうかだけを1行で判定する
- * (対象ならそのカード id だけを含む集合、対象外なら空集合)。
+ * (対象なら集合に cardId が入る。同じ行のもう片方のカードが混ざることがあるので、呼び出し側は has(cardId) で判定する)。
  *
  * SQL の条件は collectEnabledMosaicCardIds と同じ規則を表す:
  *   - (mosaic_output=true かつ output_card_id = cardId)

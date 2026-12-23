@@ -101,9 +101,13 @@ describe("CardExchangeSettings", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  const sentRules = (call = 0) => JSON.parse(fetchMock.mock.calls[call][1].body as string).rules;
-  const sentDeleteIds = (call = 0) =>
-    JSON.parse(fetchMock.mock.calls[call][1].body as string).deleteRuleIds;
+  // モザイク ON の行があると、ルール保存の前にモザイク確認の通信が入るので、保存の PUT だけを数える。
+  const sentBody = (call: number) =>
+    JSON.parse(
+      fetchMock.mock.calls.filter(([input, init]) => isRulesPut(input, init))[call][1].body as string,
+    );
+  const sentRules = (call = 0) => sentBody(call).rules;
+  const sentDeleteIds = (call = 0) => sentBody(call).deleteRuleIds;
 
   it("shows a preparing message when the settings could not be loaded", () => {
     renderSettings(null);
