@@ -1313,7 +1313,7 @@
       },
       "messages": {
         "saved": "Exchange rules saved",
-        "savedWithMosaicFailure": "Some cards' mosaic images could not be created. Those cards are shown as \"Hidden\". Save again to retry creating them."
+        "savedWithMosaicFailure": "Some cards' mosaic images could not be created ({names}). Those cards are shown as \"Hidden\". Save again to retry creating them."
       },
       "errors": {
         "saveFailed": "Failed to save exchange rules",

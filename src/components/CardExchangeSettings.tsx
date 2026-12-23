@@ -276,14 +276,14 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
             .map((row) => row.outputCardId),
         ),
       ];
-      let mosaicFailed = false;
+      const failedMosaicCardIds: string[] = [];
       if (mosaicCardIds.length > 0) {
         let done = 0;
         setMosaicProgress({ done: 0, total: mosaicCardIds.length });
         await Promise.all(
           mosaicCardIds.map(async (cardId) => {
             const ready = await ensureCardExchangeMosaic(cardId);
-            if (!ready) mosaicFailed = true;
+            if (!ready) failedMosaicCardIds.push(cardId);
             done += 1;
             setMosaicProgress({ done, total: mosaicCardIds.length });
           }),
@@ -325,7 +325,10 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
       // 作れなかったカードがあってもルールの保存自体は成功として通す。そのカードは
       // 交換所で「非表示」になるため、保存成功の後に再保存で作り直せる旨を伝える。
       setStatus({
-        text: mosaicFailed ? t("messages.savedWithMosaicFailure") : t("messages.saved"),
+        // どのカードの画像を直せばよいか分かるように、失敗したカード名を並べる。
+        text: failedMosaicCardIds.length > 0
+          ? t("messages.savedWithMosaicFailure", { names: failedMosaicCardIds.map(cardName).join(" / ") })
+          : t("messages.saved"),
         isError: false,
       });
     } catch (error) {

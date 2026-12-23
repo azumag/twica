@@ -175,7 +175,6 @@ describe("GET /api/streamer/card-exchange-mosaic/[cardId]: 認可", () => {
   it.each([
     ["他人のカード・存在しないカード", [{ id: STREAMER_ID }], []],
     ["配信者行が無い", [], []],
-    ["元画像 URL が無い", [{ id: STREAMER_ID }], [{ imageUrl: null }]],
     ["http の元画像 URL", [{ id: STREAMER_ID }], [{ imageUrl: "http://example.com/card.png" }]],
     [
       "認証情報入りの元画像 URL",
@@ -186,6 +185,12 @@ describe("GET /api/streamer/card-exchange-mosaic/[cardId]: 認可", () => {
     primeDb(streamerRows, cardRows);
     await expectError(await callGet(), 404);
     expect(mocks.readDerivedImage).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([null, ""])("画像が未登録(%j)のカードは作るものが無いので 204", async (imageUrl) => {
+    primeDb([{ id: STREAMER_ID }], [{ imageUrl }]);
+    expect((await callGet()).status).toBe(204);
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
