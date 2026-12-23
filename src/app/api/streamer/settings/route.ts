@@ -1568,11 +1568,13 @@ export async function POST(request: NextRequest) {
       //      （削除・enabled切替・label/url編集は自由。他のルールを編集しただけで
       //      無関係な既存ルールが消えてはいけない — クライアントは1件の編集でも
       //      rules配列全体を毎回再送信するため）
-      //   2. ただし「idは既存と一致するがtargetType/rarity/rewardId/rewardName
+      //   2. ただし「idは既存と一致するがtargetType/rarity/rewardId
       //      （プレミアム限定フィールド）が既存と異なる」送信は、idの使い回しに
       //      よるプラン制限バイパス試行とみなし、そのプレミアム限定フィールドは
       //      DB上の既存値へ差し戻す（ルールそのものは消さない。他の自由編集
-      //      フィールドは送信値を反映する）
+      //      フィールドは送信値を反映する。rewardNameは表示名キャッシュなので
+      //      ゲート判定には含めないが、差し戻し時はスナップショットの一貫性の
+      //      ため既存値に揃える — #991 item 4）
       //   3. 新規に追加されたルール（idが既存に無い）は、温存後の状態に"all"対象が
       //      1件も無い場合に限り、"all"対象の1件だけを追加で許可する
       //   4. 同一idの重複送信は1件に正規化する（正当な既存ルールの複製による
@@ -1587,11 +1589,18 @@ export async function POST(request: NextRequest) {
       } else {
         const currentRules = await getCurrentGachaSoundRules(streamerId);
         const currentRulesById = new Map(currentRules.map((rule) => [rule.id, rule]));
+        // rewardName はゲート対象に含めない (#991 item 4): これは Twitch 側表示名の
+        // キャッシュでありプラン制限の実体ではない。Twitch 側で報酬名を変更すると
+        // クライアントは新しい表示名で再送信するため、名前の不一致だけでバイパス
+        // 試行と誤判定し既存値へ差し戻すと、表示名が永久に更新されず無関係な編集で
+        // premiumRequired が立ってしまう。ルールのマッチングは rewardId で行われる
+        // ため、表示名キャッシュの更新にバイパス能力はない。targetType/rarity/
+        // rewardId の不一致時は従来どおり rewardName も含めて既存値へ差し戻す
+        // (フィールド間で一貫したスナップショットを保つため)。
         const hasUnchangedGatedFields = (rule: GachaSoundRule, existing: GachaSoundRule) =>
           rule.targetType === existing.targetType
           && rule.rarity === existing.rarity
-          && rule.rewardId === existing.rewardId
-          && rule.rewardName === existing.rewardName;
+          && rule.rewardId === existing.rewardId;
 
         const preservedExisting: GachaSoundRule[] = [];
         const newRules: GachaSoundRule[] = [];
