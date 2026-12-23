@@ -74,7 +74,8 @@ export default function CardExchangeCardTile({
             data-testid="card-exchange-image-placeholder"
             className="flex h-full w-full items-center justify-center bg-gradient-to-br from-gray-600 to-gray-800 p-1 text-center text-[10px] leading-tight text-gray-300"
           >
-            {t("imageUnavailable")}
+            {/* モザイクを作れないのは絵を隠している状態なので、不具合ではなく「非表示」と出す。 */}
+            {card.mosaic ? t("mosaicUnavailable") : t("imageUnavailable")}
           </div>
         ) : (
           <div className="flex h-full w-full items-center justify-center text-center text-[10px] text-gray-400">

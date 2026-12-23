@@ -67,7 +67,7 @@ describe("CardExchangeCardTile のモザイク表示", () => {
     fireEvent.error(image);
     expect(screen.queryByTestId("card-exchange-image-placeholder")).toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
-    expect(screen.getByRole("img", { name: "X（モザイク表示）" })).toHaveTextContent(ja.imageUnavailable);
+    expect(screen.getByRole("img", { name: "X（モザイク表示）" })).toHaveTextContent(ja.mosaicUnavailable);
     expect(document.body.innerHTML).not.toContain("original-x.png");
   });
 

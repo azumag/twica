@@ -1231,6 +1231,7 @@
       "quantity": "×{count}",
       "mosaicAlt": "{name} (mosaic)",
       "imageUnavailable": "Image unavailable",
+      "mosaicUnavailable": "Hidden",
       "stockRemaining": "{count} left",
       "soldOut": "Out of stock",
       "notAccepting": "This exchange is not being accepted right now",

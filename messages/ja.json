@@ -1231,6 +1231,7 @@
       "quantity": "×{count}",
       "mosaicAlt": "{name}（モザイク表示）",
       "imageUnavailable": "画像を表示できません",
+      "mosaicUnavailable": "非表示",
       "stockRemaining": "残り {count} 枚",
       "soldOut": "在庫切れ",
       "notAccepting": "この交換は現在受け付けていません",
