@@ -78,6 +78,7 @@ async function downscaleToMosaicPng(source: Blob): Promise<Blob | null> {
     if (!context) return null;
     // 縮小で平均化して細部を落とす(モザイク表示の元になる極小画像のため)。
     context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, width, height);
     return await new Promise<Blob | null>((resolve) => {
       canvas.toBlob((blob) => resolve(blob), "image/png");
