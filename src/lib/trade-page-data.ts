@@ -117,7 +117,7 @@ export type DirectOfferHubData = Awaited<ReturnType<typeof listMyDirectOffers>>
 
 /**
  * Server prefetch of the hub's direct-offer tab. Returns null on failure (this
- * includes the deploy window before migration 20261224000000 is applied), so the
+ * includes the deploy window before migration 20261224010000 is applied), so the
  * tab shows an error with a retry link and the rest of the hub keeps working.
  */
 export async function loadDirectOfferHub(

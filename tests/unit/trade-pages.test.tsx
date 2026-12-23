@@ -953,7 +953,7 @@ describe("/trade/mine page", () => {
   });
 });
 
-describe("direct offers (20261224000000)", () => {
+describe("direct offers (20261224010000)", () => {
   beforeEach(() => mocks.getSession.mockResolvedValue(SESSION));
 
   it("lists the board tabs as in-channel, cross-channel, auction, direct offer", async () => {

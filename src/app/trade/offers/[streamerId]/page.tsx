@@ -24,7 +24,7 @@ const single = (value: string | string[] | undefined) =>
   typeof value === "string" && value.length > 0 ? value : null;
 
 /**
- * オファーを送る画面（20261224000000）。ログイン必須。
+ * オファーを送る画面（20261224010000）。ログイン必須。
  *
  *   1. 欲しいカード  ?card=<cardId>
  *   2. 相手          &to=<暗号化した参照>（&page= で一覧を送る）

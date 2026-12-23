@@ -19,7 +19,7 @@ import {
   TRADE_REQUEST_MAX_OPEN,
 } from "@/lib/trade-request-limits";
 
-/** オファー（20261224000000）の純粋な部分。SQL の挙動は tests/integration/trade-direct-offers-pg.test.ts。 */
+/** オファー（20261224010000）の純粋な部分。SQL の挙動は tests/integration/trade-direct-offers-pg.test.ts。 */
 
 const card = (n: number, rarity = "common"): DirectOfferCard => ({
   cardId: `card-${n}`,
@@ -145,7 +145,7 @@ describe("directOfferPath", () => {
 
 describe("migration contract", () => {
   const sql = readFileSync(
-    join(process.cwd(), "db/planetscale/migrations/20261224000000_trade_direct_offers.sql"),
+    join(process.cwd(), "db/planetscale/migrations/20261224010000_trade_direct_offers.sql"),
     "utf8",
   );
 

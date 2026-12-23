@@ -10,7 +10,7 @@ import { isCanonicalUuid } from "@/lib/uuid-validation";
 
 // =============================================================================
 // オファー（特定の所有者への交換の申し込み）
-// 設計: tasks/plans/trade-direct-offers.md、DB: 20261224000000_trade_direct_offers.sql
+// 設計: tasks/plans/trade-direct-offers.md、DB: 20261224010000_trade_direct_offers.sql
 //
 // このモジュールが守る不変条件:
 //   1. 相手の users.id / Twitch ID を戻り値に含めない。名前とアイコンは「配信者が許し、

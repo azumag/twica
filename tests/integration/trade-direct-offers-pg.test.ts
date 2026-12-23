@@ -1,4 +1,4 @@
-// オファー（20261224000000_trade_direct_offers.sql）を実 PostgreSQL に対して検証する。
+// オファー（20261224010000_trade_direct_offers.sql）を実 PostgreSQL に対して検証する。
 // 設計: tasks/plans/trade-direct-offers.md。
 //
 // 使い捨ての PostgreSQL 専用（ほかの *-pg.test.ts と同じ）。TRADE_TEST_DATABASE_URL が
@@ -169,7 +169,7 @@ afterAll(async () => {
   await sql.end({ timeout: 5 });
 });
 
-describe.skipIf(!url)("trade direct offers (20261224000000)", () => {
+describe.skipIf(!url)("trade direct offers (20261224010000)", () => {
   it("送る → 候補が拘束される → 受け手が1つ選ぶ → その2枚だけが入れ替わる", async () => {
     const [alice, bob] = [await newUser("alice"), await newUser("bob")];
     const [b1, b2] = await give(alice, B, 2);

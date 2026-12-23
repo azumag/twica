@@ -2,7 +2,7 @@
 
 - 作成: 2026-12-24
 - コード上の名前は **direct offer**（`trade_offers` = 通常出品と衝突するため。画面では「オファー」/ "Direct offer"）
-- migration: `db/planetscale/migrations/20261224000000_trade_direct_offers.sql`
+- migration: `db/planetscale/migrations/20261224010000_trade_direct_offers.sql`
 
 ## 1. 仕様
 

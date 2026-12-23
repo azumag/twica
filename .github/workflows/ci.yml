@@ -805,7 +805,7 @@ jobs:
         run: npx vitest run tests/integration/trade-requests-pg.test.ts
 
       - name: Verify trade direct offers against PostgreSQL
-        # オファー（20261224000000）: 相手の検索・匿名・見せる範囲・候補の拘束・応諾/辞退/取消・
+        # オファー（20261224010000）: 相手の検索・匿名・見せる範囲・候補の拘束・応諾/辞退/取消・
         # 募集の一覧に混ざらないこと・schema.ts との一致を実 DB で検証する。
         env:
           TRADE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres

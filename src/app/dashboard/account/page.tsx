@@ -79,7 +79,7 @@ export default async function AccountSettingsPage() {
       ? await getTradeWantedRestrictionSettings(collectionSettings.streamerId)
       : null;
 
-  // オファー設定の初期値（20261224000000）。飾りではなく保存できる設定欄なので、読めなかった
+  // オファー設定の初期値（20261224010000）。飾りではなく保存できる設定欄なので、読めなかった
   // とき（migration 適用前を含む）は既定値を見せず、欄ごと隠す。既定値のまま保存されて
   // 実際の設定を上書きするのを防ぐため。
   const [offerShowName, offerStreamerSettings] = CARD_TRADE_UI_VISIBLE

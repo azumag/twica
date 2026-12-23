@@ -1053,7 +1053,7 @@ export const tradeRequests = pgTable('trade_requests', {
 })
 
 /**
- * 20261224000000: オファー（mode='offer' の trade_requests 行）だけが使う列。
+ * 20261224010000: オファー（mode='offer' の trade_requests 行）だけが使う列。
  *
  * tradeRequests 本体へ足さず狭い定義に分けるのは streamerChatLocale と同じ理由:
  * 本体の全列を選ぶ既存の募集クエリが、migration 未適用の窓で存在しない列を読んで
@@ -1065,7 +1065,7 @@ export const tradeRequestOffers = pgTable('trade_requests', {
   declined_at: timestamp('declined_at', { withTimezone: true, mode: 'string' }),
 })
 
-// オファーの設定（20261224000000）。行が無い = 既定値。
+// オファーの設定（20261224010000）。行が無い = 既定値。
 export const tradeOfferStreamerSettings = pgTable('trade_offer_streamer_settings', {
   streamer_id: uuid('streamer_id').primaryKey(),
   enabled: boolean('enabled').notNull().default(false),

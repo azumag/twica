@@ -132,7 +132,7 @@ export const TRADE_ERROR_MESSAGE_KEYS: Record<TradeApiErrorCode, TradeErrorMessa
   PROPOSAL_ALREADY_EXISTS: "errorProposalAlreadyExists",
   PROPOSAL_INVALID: "errorProposalInvalid",
   PROPOSAL_LIMIT: "errorProposalLimit",
-  // Direct offers (20261224000000).
+  // Direct offers (20261224010000).
   DIRECT_OFFER_DISABLED: "errorDirectOfferDisabled",
   DIRECT_OFFER_NOT_READY: "errorDirectOfferNotReady",
   DIRECT_OFFER_NOT_FOUND: "errorDirectOfferNotFound",
@@ -362,7 +362,7 @@ export function tradeRequestDetailPath(requestId: string): string {
   return `/trade/requests/${requestId}`;
 }
 
-/** オファー（20261224000000）の一覧とコレクション選択。 */
+/** オファー（20261224010000）の一覧とコレクション選択。 */
 export const DIRECT_OFFERS_HUB_PATH = "/trade?tab=offers";
 
 /**

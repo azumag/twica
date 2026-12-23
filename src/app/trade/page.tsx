@@ -80,7 +80,7 @@ function parseTradeListed(
  * its own queries. With CARD_EXCHANGE_UI_VISIBLE=false there are no tabs and
  * the parameter is ignored.
  *
- * `?tab=offers` (20261224000000) は「オファー」タブ。受け取った／送ったオファーと、
+ * `?tab=offers` (20261224010000) は「オファー」タブ。受け取った／送ったオファーと、
  * オファーを送るコレクションの選択を並べる。返事待ちの件数はどのタブを開いていても
  * タブ名の横に出す（受け手がオファーに気付く唯一の通知のため）。
  */

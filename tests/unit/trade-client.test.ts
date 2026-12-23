@@ -75,7 +75,7 @@ const ALL_CODES: Record<TradeApiErrorCode, true> = {
   PROPOSAL_ALREADY_EXISTS: true,
   PROPOSAL_INVALID: true,
   PROPOSAL_LIMIT: true,
-  // 20261224000000: direct offers
+  // 20261224010000: direct offers
   DIRECT_OFFER_DISABLED: true,
   DIRECT_OFFER_NOT_READY: true,
   DIRECT_OFFER_NOT_FOUND: true,

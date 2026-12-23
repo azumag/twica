@@ -505,7 +505,7 @@
     ],
     "category": "trade",
     "maintenanceBehavior": "block",
-    "reason": "オファーの作成（20261224000000）。create_trade_direct_offer DB関数がtrade_requestsと候補コピーの拘束を書き込むためメンテナンス中はブロックする。",
+    "reason": "オファーの作成（20261224010000）。create_trade_direct_offer DB関数がtrade_requestsと候補コピーの拘束を書き込むためメンテナンス中はブロックする。",
     "owner": "azumag",
     "reviewedAt": "2026-12-24"
   },

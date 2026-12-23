@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 
-/** The only ?listed values the hub accepts (#2080 / 20261222120000 / 20261224000000). */
+/** The only ?listed values the hub accepts (#2080 / 20261222120000 / 20261224010000). */
 export type TradeListedKind = "offer" | "auction" | "request" | "direct-offer";
 
 const NOTICE_KEYS: Record<TradeListedKind, string> = {
