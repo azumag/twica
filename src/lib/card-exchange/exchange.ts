@@ -129,11 +129,14 @@ async function ruleBelongsToAnotherStreamer(ruleId: string, streamerId: string):
 }
 
 /**
- * 交換成功応答の受け取りカードも、モザイク対象で未所持の視聴者には元画像 URL を
- * 返さない。成功直後の通常経路では受け取りコピーを付与済みなので所持扱いになるが、
- * 同じ requestId の再送(冪等リプレイ)は交換時点のスナップショットを返すため、
- * その後にコピーを失っていると未所持のまま元 URL が返りうる。画面はこの応答の
- * imageUrl を使わないが、API 応答に元 URL を一切含めないためここで確認する。
+ * 交換成功応答の受け取りカードも、モザイク対象集合(有効ルールの受け取りカードの
+ * mosaic_output と、カード個別ルールの入力カードの mosaic_input の和集合)に入って
+ * いて未所持の視聴者には元画像 URL を返さない。成功直後の通常経路では受け取りコピーを
+ * 付与済みなので所持扱いになるが、同じ requestId の再送(冪等リプレイ)は交換時点の
+ * スナップショットを返すため、その後にコピーを失っていると未所持のまま元 URL が
+ * 返りうる。画面はこの応答の imageUrl を使わないが、API 応答に元 URL を一切含めない
+ * ためここで確認する。受け取りカードが別ルールの入力カードとして対象になっている
+ * 場合も、同じ集合で隠す(maskMosaicSuccessOutputCard が共通の集合を作る)。
  */
 async function maskOutputCardForViewer(
   outcome: CardExchangeOutcome,

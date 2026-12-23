@@ -111,11 +111,40 @@ describe("PUT /api/streamer/card-exchange-rules", () => {
       { rules: [{ ...RULE, mosaicOutput: "true" }], deleteRuleIds: [] },
       { code: "INVALID_REQUEST", ruleIndex: 0 },
     ],
+    [
+      "mosaicInput is not boolean",
+      { rules: [{ ...RULE, mosaicInput: "true" }], deleteRuleIds: [] },
+      { code: "INVALID_REQUEST", ruleIndex: 0 },
+    ],
+    [
+      "mosaicInput is true on a rarity rule",
+      {
+        rules: [{
+          ruleType: "rarity",
+          inputRarity: "common",
+          inputQuantity: 1,
+          outputCardId: B,
+          outputQuantity: 1,
+          enabled: true,
+          mosaicInput: true,
+        }],
+        deleteRuleIds: [],
+      },
+      { code: "INVALID_REQUEST", ruleIndex: 0 },
+    ],
   ])("400 for an invalid body: %s", async (_label, body, detail) => {
     const response = await PUT(put(body));
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject(detail);
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("accepts mosaicOutput and mosaicInput independently on a card rule", async () => {
+    const response = await PUT(
+      put({ rules: [{ ...RULE, mosaicOutput: true, mosaicInput: true }], deleteRuleIds: [] }),
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
   });
 
   it("passes the rules forming a cycle through so the UI can mark the rows", async () => {

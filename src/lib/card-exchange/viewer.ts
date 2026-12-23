@@ -27,7 +27,7 @@ import {
 } from "@/lib/db/schema";
 import { copyLockedExpr, qualifiedColumn, viewerUserIdOf } from "@/lib/trade";
 
-import { maskMosaicCardViews } from "./mosaic";
+import { collectEnabledMosaicCardIds, maskMosaicCardViews } from "./mosaic";
 import type {
   CardExchangeCardView,
   CardExchangeCopyCounts,
@@ -50,6 +50,7 @@ async function selectAllRules(db: Db, streamerId: string) {
       outputQuantity: rulesTable.output_quantity,
       enabled: rulesTable.enabled,
       mosaicOutput: rulesTable.mosaic_output,
+      mosaicInput: rulesTable.mosaic_input,
     })
     .from(rulesTable)
     .where(eq(rulesTable.streamer_id, streamerId))
@@ -109,12 +110,13 @@ export async function getCardExchangeShop(
       const enabledRules = allRules.filter((rule) => rule.enabled);
       if (enabledRules.length === 0) return EMPTY_SHOP;
 
-      // モザイク表示の対象: 有効かつ mosaic_output=true のルールの受け取りカード。
-      // 対象カードが未所持なら、受け取りカードとしても、カード個別ルールの入力カードと
-      // しても、応答のどこに現れても元画像 URL を送らない(設計 D6 の変更履歴)。
-      const mosaicOutputCardIds = new Set(
-        enabledRules.filter((rule) => rule.mosaicOutput === true).map((rule) => rule.outputCardId),
-      );
+      // モザイク表示の対象: 有効ルールの (mosaic_output の受け取りカード) ∪
+      // (mosaic_input の入力カード)。この和集合を応答のどこに現れるカードにも同じように
+      // 適用し、対象カードが未所持なら、受け取りカードとしても、カード個別ルールの
+      // 入力カードとしても元画像 URL を送らない(設計 D6 の変更履歴)。
+      // ルールの読み取りは既存の全件クエリを使い回し、他経路(履歴・成功応答・モザイク
+      // ルート)と同じ collectEnabledMosaicCardIds で集合を作る。
+      const mosaicCardIds = collectEnabledMosaicCardIds(enabledRules);
 
       // (I1) の除外集合。有効/無効も種類も問わない。
       const allOutputIds = new Set(allRules.map((rule) => rule.outputCardId));
@@ -143,7 +145,7 @@ export async function getCardExchangeShop(
         streamerId,
         twitchUserId,
         cards: referencedCards.map((card) => toCardView(card)),
-        mosaicOutputCardIds,
+        mosaicCardIds,
       });
       const viewCard = (card: CardExchangeCardView): CardExchangeCardView =>
         maskedMosaicCards.get(card.id) ?? toCardView(card);

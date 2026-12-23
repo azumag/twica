@@ -41,6 +41,20 @@ const SAVED_RULE = {
   outputQuantity: 1,
   enabled: true,
   mosaicOutput: false,
+  mosaicInput: false,
+};
+
+const SAVED_CARD_RULE = {
+  id: "rule-card-1",
+  ruleType: "card" as const,
+  inputRarity: null,
+  inputCardId: "card-plain",
+  inputQuantity: 1,
+  outputCardId: "card-coin",
+  outputQuantity: 1,
+  enabled: true,
+  mosaicOutput: false,
+  mosaicInput: false,
 };
 
 function renderSettings(
@@ -87,9 +101,13 @@ describe("CardExchangeSettings", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  const sentRules = (call = 0) => JSON.parse(fetchMock.mock.calls[call][1].body as string).rules;
-  const sentDeleteIds = (call = 0) =>
-    JSON.parse(fetchMock.mock.calls[call][1].body as string).deleteRuleIds;
+  // モザイク ON の行があると、ルール保存の前にモザイク確認の通信が入るので、保存の PUT だけを数える。
+  const sentBody = (call: number) =>
+    JSON.parse(
+      fetchMock.mock.calls.filter(([input, init]) => isRulesPut(input, init))[call][1].body as string,
+    );
+  const sentRules = (call = 0) => sentBody(call).rules;
+  const sentDeleteIds = (call = 0) => sentBody(call).deleteRuleIds;
 
   it("shows a preparing message when the settings could not be loaded", () => {
     renderSettings(null);
@@ -363,6 +381,125 @@ describe("CardExchangeSettings", () => {
       rules: [{ ...SAVED_RULE, mosaicOutput: true }],
     });
     expect(within(rows()[0]).getByRole("checkbox", { name: ja.mosaicOutput })).toBeChecked();
+  });
+
+  it("入力カードのモザイク表示はカード個別ルールにだけ出し、既定は OFF", () => {
+    renderSettings();
+    // レアリティ別ルールの行には入力カードが無いのでチェックボックスを出さない。
+    expect(within(rows()[0]).queryByRole("checkbox", { name: ja.mosaicInput })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: ja.addCardRule }));
+    const cardRow = rows()[1];
+    const checkbox = within(cardRow).getByRole("checkbox", { name: ja.mosaicInput });
+    expect(checkbox).not.toBeChecked();
+    expect(within(cardRow).getByText(ja.mosaicInputHelp)).toBeInTheDocument();
+  });
+
+  it("入力カードのモザイクを ON にした時点と入力カードを選び直した時点で作成を始める", async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (isMosaicRequest(input)) return new Response(null, { status: 204 });
+      return jsonResponse(200, { success: true, rules: [SAVED_CARD_RULE] });
+    });
+    renderSettings({
+      cards: CARDS,
+      rarities: ["common", "rare"],
+      rules: [SAVED_CARD_RULE],
+    });
+    // 画面を開いただけでは作り始めない。
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const cardRow = rows()[0];
+    fireEvent.click(within(cardRow).getByRole("checkbox", { name: ja.mosaicInput }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${MOSAIC_PREFIX}card-plain`,
+        expect.objectContaining({ method: "GET", credentials: "include" }),
+      ),
+    );
+    // 受け取り側は OFF のままなので、受け取りカードの作成は始まらない。
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      `${MOSAIC_PREFIX}card-coin`,
+      expect.anything(),
+    );
+
+    fetchMock.mockClear();
+    fireEvent.change(select(cardRow, ja.inputCard), { target: { value: "card-reward" } });
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${MOSAIC_PREFIX}card-reward`,
+        expect.objectContaining({ method: "GET", credentials: "include" }),
+      ),
+    );
+  });
+
+  it("保存時は受け取りカードと入力カードのモザイクをカード id で重複排除し、両方の設定を送る", async () => {
+    const secondRule = {
+      ...SAVED_CARD_RULE,
+      id: "rule-card-2",
+      outputCardId: "card-prize",
+    };
+    const resolvers: Array<(response: Response) => void> = [];
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      if (isMosaicRequest(input)) {
+        return new Promise<Response>((resolve) => {
+          resolvers.push(resolve);
+        });
+      }
+      return Promise.resolve(
+        jsonResponse(200, {
+          success: true,
+          rules: [
+            { ...SAVED_CARD_RULE, mosaicOutput: true, mosaicInput: true },
+            { ...secondRule, mosaicOutput: true, mosaicInput: true },
+          ],
+        }),
+      );
+    });
+    renderSettings({
+      cards: CARDS,
+      rarities: ["common", "rare"],
+      rules: [
+        { ...SAVED_CARD_RULE, mosaicOutput: true, mosaicInput: true },
+        { ...secondRule, mosaicOutput: true, mosaicInput: true },
+      ],
+    });
+
+    fireEvent.click(saveButton());
+    // 受け取り・入力の重複を除いたカード id の数: coin / plain / prize の3枚。
+    expect(await screen.findByText("モザイク画像を作成中 0/3")).toBeInTheDocument();
+    for (const resolve of resolvers) resolve(new Response(null, { status: 204 }));
+    await waitFor(() => expect(screen.getByText(ja.messages.saved)).toBeInTheDocument());
+
+    const mosaicUrls = fetchMock.mock.calls
+      .map(([input]) => String(input))
+      .filter(isMosaicRequest)
+      .map((url) => url.slice(MOSAIC_PREFIX.length))
+      .sort();
+    expect(mosaicUrls).toEqual(["card-coin", "card-plain", "card-prize"]);
+    const rulesCall = fetchMock.mock.calls.find(([input, init]) => isRulesPut(input, init));
+    expect(rulesCall).toBeDefined();
+    expect(JSON.parse(rulesCall![1].body as string).rules).toMatchObject([
+      { id: "rule-card-1", mosaicOutput: true, mosaicInput: true },
+      { id: "rule-card-2", mosaicOutput: true, mosaicInput: true },
+    ]);
+  });
+
+  it("保存済みの入力カードのモザイク設定をチェックボックスに反映し、レアリティ別ルールでは送らない", async () => {
+    const savedRules = [SAVED_RULE, { ...SAVED_CARD_RULE, mosaicInput: true }];
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (isMosaicRequest(input)) return new Response(null, { status: 204 });
+      return jsonResponse(200, { success: true, rules: savedRules });
+    });
+    renderSettings({
+      cards: CARDS,
+      rarities: ["common", "rare"],
+      rules: savedRules,
+    });
+    expect(within(rows()[1]).getByRole("checkbox", { name: ja.mosaicInput })).toBeChecked();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByText(ja.messages.saved)).toBeInTheDocument());
+    expect(sentRules()[0]).toMatchObject({ mosaicInput: false });
+    expect(sentRules()[1]).toMatchObject({ id: "rule-card-1", mosaicInput: true });
   });
 
   it("stops adding rules at 100", () => {

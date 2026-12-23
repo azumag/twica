@@ -2,9 +2,13 @@
 // 公式交換所のモザイク表示(サーバー専用)。
 // 設計の正本: tasks/plans/card-exchange-shop.md §0.1 の D6(変更履歴) / §3.7 / §5.2。
 //
-// 配信者がルールごとに「受け取りカードをモザイク表示」をオンにすると、その受け取り
-// カードは「1枚も持っていない視聴者」にだけモザイク表示する。カード名は表示し、
-// 未所持の視聴者へは元画像 URL を一切送らない(API 応答にも含めない)。代わりに
+// 配信者がルールごとに「受け取りカードをモザイク表示」(mosaic_output)または
+// 「交換に出すカードをモザイク表示」(mosaic_input、カード個別ルール限定)をオンにすると、
+// そのカードは「1枚も持っていない視聴者」にだけモザイク表示する。両方の設定は独立で、
+// 対象カードの集合は有効ルールの (mosaic_output の受け取りカード) ∪
+// (mosaic_input の入力カード) の和集合になる。同じカードが受け取り・入力のどちらに
+// 現れても、集合に入っていれば未所持の視聴者へは隠す。カード名は表示し、未所持の
+// 視聴者へは元画像 URL を一切送らない(API 応答にも含めない)。代わりに
 // /api/card-exchange/[streamerId]/mosaic/[cardId]?v=<元URLのSHA-256先頭16桁> を返し、
 // そのルートが R2 に保存済みの 16px の PNG を検証して配る。
 //
@@ -19,7 +23,7 @@
 // 配列そのものをバインドしない(本番の postgres.js は fetch_types:false で配列が壊れる)。
 // -----------------------------------------------------------------------------
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 
 import { getDb } from "@/lib/db/client";
 import {
@@ -177,28 +181,106 @@ export async function buildCardExchangeMosaicImageUrl(
 }
 
 /**
- * 配信者の「有効かつ mosaic_output=true」のルールの受け取りカード id を返す。
- * cardId を渡すとそのカードに絞る(1行だけ読む)。
+ * モザイク対象の判定に使うルールの列。DB の行と、視聴者向け応答で既に読んだルールの
+ * 両方をこの形にそろえる。mosaic_output(受け取り側)と mosaic_input(入力側)は独立した
+ * 設定だが、モザイク対象かどうかは常にこの2つの和集合で判定する。
  */
-export async function listEnabledMosaicOutputCardIds(
+export type CardExchangeMosaicRule = {
+  ruleType: string;
+  inputCardId: string | null;
+  outputCardId: string;
+  enabled: boolean;
+  mosaicOutput: boolean;
+  mosaicInput: boolean;
+};
+
+/**
+ * 有効なルールから、モザイク対象カード id の集合を作る。
+ *   - mosaic_output=true のルールの受け取りカード(output_card_id)
+ *   - rule_type='card' かつ mosaic_input=true のルールの入力カード(input_card_id)
+ *
+ * 交換所応答(viewer.ts)・履歴(history.ts)・交換成功応答(exchange.ts)・視聴者向け
+ * モザイクルートの認可(mosaic.ts の findMosaicSourceImage)は、すべてこの同じ集合を
+ * 使う。同じカードが受け取りとして現れてもカード個別ルールの入力として現れても、
+ * 集合に入っていれば未所持の視聴者には元画像 URL を返さない(どこに現れても隠す)。
+ *
+ * レアリティ別ルールの mosaic_input は保存検証と DB の CHECK
+ * (card_exchange_rules_mosaic_input_card_only)で true にできないが、ここでも
+ * rule_type='card' を確かめ、壊れた行やモックの行で入力カードの無いレアリティ別
+ * ルールを対象にしない。文字列でない id も対象にしない(想定外の行で別カードを
+ * 対象にしないため。旧実装の listEnabledMosaicOutputCardIds と同じ防御)。
+ */
+export function collectEnabledMosaicCardIds(
+  rules: readonly CardExchangeMosaicRule[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const rule of rules) {
+    if (rule.enabled !== true) continue;
+    if (rule.mosaicOutput === true && typeof rule.outputCardId === "string") {
+      ids.add(rule.outputCardId);
+    }
+    if (
+      rule.ruleType === "card"
+      && rule.mosaicInput === true
+      && typeof rule.inputCardId === "string"
+    ) {
+      ids.add(rule.inputCardId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * 配信者の有効なルールから、モザイク対象カード id の集合(受け取り側と入力側の
+ * 和集合)を返す。cardId を渡すと、そのカードが対象かどうかだけを1行で判定する
+ * (対象なら集合に cardId が入る。同じ行のもう片方のカードが混ざることがあるので、呼び出し側は has(cardId) で判定する)。
+ *
+ * SQL の条件は collectEnabledMosaicCardIds と同じ規則を表す:
+ *   - (mosaic_output=true かつ output_card_id = cardId)
+ *   - (rule_type='card' かつ mosaic_input=true かつ input_card_id = cardId)
+ * cardId を渡したときも最後は collectEnabledMosaicCardIds を通し、判定規則を1箇所に保つ。
+ */
+export async function listEnabledMosaicCardIds(
   db: Db,
   streamerId: string,
   cardId?: string,
 ): Promise<Set<string>> {
+  // cardId 指定時は、そのカードが受け取り側の対象か入力側の対象かを SQL で直接絞る。
+  // どちらの条件もその行の対象カードが cardId であることを含むので、limit(1) で
+  // 見つかるかどうかがそのまま「集合に cardId が入るか」になる。
+  const targetCardMatch = cardId === undefined
+    ? undefined
+    : or(
+        and(eq(rulesTable.mosaic_output, true), eq(rulesTable.output_card_id, cardId)),
+        and(
+          eq(rulesTable.rule_type, "card"),
+          eq(rulesTable.mosaic_input, true),
+          eq(rulesTable.input_card_id, cardId),
+        ),
+      );
   const query = db
-    .select({ outputCardId: rulesTable.output_card_id })
+    .select({
+      ruleType: rulesTable.rule_type,
+      inputCardId: rulesTable.input_card_id,
+      outputCardId: rulesTable.output_card_id,
+      enabled: rulesTable.enabled,
+      mosaicOutput: rulesTable.mosaic_output,
+      mosaicInput: rulesTable.mosaic_input,
+    })
     .from(rulesTable)
     .where(
       and(
         eq(rulesTable.streamer_id, streamerId),
         eq(rulesTable.enabled, true),
-        eq(rulesTable.mosaic_output, true),
-        ...(cardId === undefined ? [] : [eq(rulesTable.output_card_id, cardId)]),
+        or(
+          eq(rulesTable.mosaic_output, true),
+          and(eq(rulesTable.rule_type, "card"), eq(rulesTable.mosaic_input, true)),
+        ),
+        targetCardMatch,
       ),
     );
   const rows = cardId === undefined ? await query : await query.limit(1);
-  // 想定外の行(モックや将来の列追加)で別カードを対象にしないよう、文字列の id だけを入れる。
-  return new Set(rows.map((row) => row.outputCardId).filter((id): id is string => typeof id === "string"));
+  return collectEnabledMosaicCardIds(rows);
 }
 
 /**
@@ -215,12 +297,13 @@ export async function maskMosaicCardViews(input: {
   streamerId: string;
   twitchUserId: string;
   cards: readonly CardExchangeCardView[];
-  mosaicOutputCardIds: ReadonlySet<string>;
+  /** collectEnabledMosaicCardIds / listEnabledMosaicCardIds が作ったモザイク対象カードの集合。 */
+  mosaicCardIds: ReadonlySet<string>;
 }): Promise<Map<string, CardExchangeCardView>> {
-  const { db, streamerId, twitchUserId, cards, mosaicOutputCardIds } = input;
+  const { db, streamerId, twitchUserId, cards, mosaicCardIds } = input;
   const candidates = new Map<string, CardExchangeCardView>();
   for (const card of cards) {
-    if (mosaicOutputCardIds.has(card.id)) candidates.set(card.id, card);
+    if (mosaicCardIds.has(card.id)) candidates.set(card.id, card);
   }
   if (candidates.size === 0) return new Map();
 
@@ -257,27 +340,19 @@ export async function maskMosaicCardViews(input: {
 
 /**
  * モザイク画像ルート GET /api/card-exchange/[streamerId]/mosaic/[cardId] の認可判定。
- * その配信者の「有効かつ mosaic_output=true」のルールの受け取りカードでなければ
- * eligible: false。カード定義が見つからない(削除済み・他配信者)場合も false。
+ * その配信者の有効なルールのモザイク対象集合(受け取りカードの mosaic_output と、
+ * カード個別ルールの入力カードの mosaic_input の和集合)に含まれなければ eligible: false。
+ * カード定義が見つからない(削除済み・他配信者)場合も false。
  */
 export async function findMosaicSourceImage(
   db: Db,
   streamerId: string,
   cardId: string,
 ): Promise<{ eligible: boolean; imageUrl: string | null }> {
-  const rules = await db
-    .select({ id: rulesTable.id })
-    .from(rulesTable)
-    .where(
-      and(
-        eq(rulesTable.streamer_id, streamerId),
-        eq(rulesTable.output_card_id, cardId),
-        eq(rulesTable.enabled, true),
-        eq(rulesTable.mosaic_output, true),
-      ),
-    )
-    .limit(1);
-  if (rules.length === 0) return { eligible: false, imageUrl: null };
+  // 履歴・交換成功応答と同じ listEnabledMosaicCardIds を使い、認可の対象を
+  // 他の経路のモザイク対象集合と一致させる(受け取り側だけ/入力側だけにずらさない)。
+  const mosaicCardIds = await listEnabledMosaicCardIds(db, streamerId, cardId);
+  if (!mosaicCardIds.has(cardId)) return { eligible: false, imageUrl: null };
 
   // ルールのトリガーは受け取りカードが同じ配信者のカードであることを保存時に強制するが、
   // 念のためカード定義側でも配信者を確かめる(他配信者のカードを引かない)。
@@ -291,10 +366,12 @@ export async function findMosaicSourceImage(
 }
 
 /**
- * 交換成功応答の outputCard も、未所持の視聴者にはモザイク表示用の URL に差し替える。
- * 成功直後は受け取りコピーを付与しているので通常は所持扱いになるが、同じ requestId の
- * 再送(冪等リプレイ)や並行操作で手元から失われた後でも、元画像 URL を返さないための
- * 防御。元画像 URL が無いカードは、モザイク対象で未所持なら imageUrl を null のまま
+ * 交換成功応答の outputCard も、モザイク対象集合(受け取り側と入力側の和集合)に入って
+ * いて未所持の視聴者にはモザイク表示用の URL に差し替える。成功直後は受け取りコピーを
+ * 付与しているので通常は所持扱いになるが、同じ requestId の再送(冪等リプレイ)や
+ * 並行操作で手元から失われた後でも、元画像 URL を返さないための防御。受け取りカードが
+ * 別ルールの入力カードとして mosaic_input の対象になっている場合も同じ集合で隠す。
+ * 元画像 URL が無いカードは、モザイク対象で未所持なら imageUrl を null のまま
  * mosaic: true にする(shop / history と同じ契約)。
  */
 export async function maskMosaicSuccessOutputCard(input: {
@@ -305,18 +382,18 @@ export async function maskMosaicSuccessOutputCard(input: {
 }): Promise<CardExchangeSuccess> {
   const { result } = input;
   const outputCard = result.outputCard;
-  const mosaicOutputCardIds = await listEnabledMosaicOutputCardIds(
+  const mosaicCardIds = await listEnabledMosaicCardIds(
     input.db,
     input.streamerId,
     outputCard.id,
   );
-  if (!mosaicOutputCardIds.has(outputCard.id)) return result;
+  if (!mosaicCardIds.has(outputCard.id)) return result;
   const masked = await maskMosaicCardViews({
     db: input.db,
     streamerId: input.streamerId,
     twitchUserId: input.twitchUserId,
     cards: [outputCard],
-    mosaicOutputCardIds,
+    mosaicCardIds,
   });
   const next = masked.get(outputCard.id);
   return next ? { ...result, outputCard: next } : result;
