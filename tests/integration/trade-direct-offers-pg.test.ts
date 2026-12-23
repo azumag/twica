@@ -422,18 +422,11 @@ describe.skipIf(!url)("trade direct offers (20261224010000)", () => {
     const holderRef = (await flow(alice, { wantedCardId: A }))!.holders!.items[0]!.ref;
     const selected = (await flow(alice, { wantedCardId: A, holderRef }))!;
     expect(selected.holders).toBeNull();
-    // 匿名の間は総数（2種）と同じ件数を出さない。名前を見せる人なら全部出る
-    expect(selected.target!.heldCards.map((card) => card.cardId)).toEqual([A]);
-    await offers.saveDirectOfferShowName(bob.twitch, true);
-    const named = (await flow(alice, { wantedCardId: A, holderRef }))!;
-    expect(named.target!.heldCards.map((card) => card.cardId).sort()).toEqual([A, B]);
-    // 匿名の間は、見せていない B の所持をおすすめに反映しない（印から所持を断定させない）
-    expect(selected.target!.candidates.map((c) => [c.cardId, c.recommended])).toEqual([
-      [C, true],
-      [B, true],
-    ]);
+    // 匿名の相手でも、持っているカードは全部出し、おすすめもその全部から決める
+    expect(selected.target!.partner).toBeNull();
+    expect(selected.target!.heldCards.map((card) => card.cardId)).toEqual([A, B]);
     expect(
-      named.target!.candidates.map((c) => [c.cardId, c.freeCount, c.recommended, c.preselected]),
+      selected.target!.candidates.map((c) => [c.cardId, c.freeCount, c.recommended, c.preselected]),
     ).toEqual([
       [C, 2, true, true],
       [B, 2, false, false],
@@ -447,7 +440,7 @@ describe.skipIf(!url)("trade direct offers (20261224010000)", () => {
     expect(retry.holders).not.toBeNull();
   });
 
-  it("匿名の相手のカードは、欲しいカードを先頭に、総数より少ない件数だけ見せる", async () => {
+  it("相手の一覧では、匿名でも欲しいカードを先頭に4枚まで見せる", async () => {
     const alice = await newUser("alice");
     await give(alice, B);
     for (let i = 0; i < 8; i++) {
@@ -459,8 +452,8 @@ describe.skipIf(!url)("trade direct offers (20261224010000)", () => {
       return items.map((item) => item.cards.map((card) => card.cardId));
     };
     const [fromA, fromC] = [await seen(A), await seen(C)];
-    // 4種持っている人は3種まで。欲しいカードが必ず先頭に入る
-    expect(fromA.map((cards) => cards.length)).toEqual(Array(8).fill(3));
+    // 欲しいカードが必ず先頭に入る
+    expect(fromA.map((cards) => cards.length)).toEqual(Array(8).fill(4));
     expect(fromA.every((cards) => cards[0] === A)).toBe(true);
     expect(fromC.every((cards) => cards[0] === C)).toBe(true);
   });

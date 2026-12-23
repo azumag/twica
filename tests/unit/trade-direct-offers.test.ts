@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/client", () => ({ getDb: vi.fn() }));
 
 import {
-  anonymousHeldLimit,
   maskOfferCard,
   parseOfferCardDisplay,
   rankOfferCandidates,
@@ -84,14 +83,6 @@ describe("rankOfferCandidates", () => {
       "card-7",
       "card-8",
       "card-9",
-    ]);
-  });
-});
-
-describe("匿名の相手の所持数を推測させない", () => {
-  it("見せる種類数は総数より少ない段階に切り下げる（総数と一致させない）", () => {
-    expect([1, 2, 3, 4, 6, 7, 12, 13, 500].map(anonymousHeldLimit)).toEqual([
-      1, 1, 1, 3, 3, 6, 6, 12, 12,
     ]);
   });
 });

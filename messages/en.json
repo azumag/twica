@@ -1188,9 +1188,8 @@
     "nextPage": "Next",
     "anonymous": "Anonymous",
     "heldTitle": "Cards they own",
-    "heldPartial": "This person is anonymous, so not all of their cards may be shown.",
     "candidatesTitle": "Choose the cards you can give",
-    "candidatesHelp": "Choose up to {max} different cards. The trade completes when they pick one of them. “Suggested” cards are ones they probably do not own.",
+    "candidatesHelp": "Choose up to {max} different cards. The trade completes when they pick one of them. “Suggested” cards are ones they do not own.",
     "candidatesEmpty": "You have no cards available to give.",
     "recommendedBadge": "Suggested",
     "freeCount": "Available: {count}",
@@ -1264,7 +1263,7 @@
     },
     "nameSetting": {
       "title": "Your name in direct offers",
-      "description": "The other person sees you as “Anonymous” by default.",
+      "description": "The other person sees you as “Anonymous” by default. Your cards are visible to them even while you are anonymous.",
       "label": "Show my name and icon",
       "help": "Also applies to offers you have already sent or received. In collections whose streamer does not allow names, you stay anonymous."
     }
@@ -2936,7 +2935,7 @@
         },
         "candidates": {
           "title": "Choose what you can give and send",
-          "description": "Choose up to {maxChoices} different cards you are happy to give, then press \"Send offer\". Cards they probably do not own are marked \"Suggested\"."
+          "description": "Choose up to {maxChoices} different cards you are happy to give, then press \"Send offer\". Cards they do not own are marked \"Suggested\"."
         }
       },
       "answer": {
@@ -2945,7 +2944,7 @@
       },
       "rules": {
         "summary": "Details",
-        "names": "Both sides start out as \"Anonymous\". Only people who turn on \"Show my name and icon\" in the \"Direct offers\" tab are shown by name. In collections whose streamer does not allow names, everyone stays anonymous.",
+        "names": "Both sides start out as \"Anonymous\". Only people who turn on \"Show my name and icon\" in the \"Direct offers\" tab are shown by name. In collections whose streamer does not allow names, everyone stays anonymous. Your cards are visible to others even while you are anonymous.",
         "display": "The streamer decides how cards you do not own appear: anything from the full image to only the number.",
         "limit": "You can have up to {maxOpen} open direct offers at a time, including the ones you posted in the \"Requests\" tab. You cannot send the same person a second offer for the same card.",
         "locked": "Cards you choose cannot be used in other trades while you wait for an answer. Cards that were not picked, and cards in an offer that was declined or cancelled, are free to use again.",
