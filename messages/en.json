@@ -123,6 +123,7 @@
     },
     "confirmations": {
       "deleteCard": "Delete this card?",
+      "discordImageUrl": "This image is a Discord link. It expires in about 24 hours, after which the image will stop showing. We recommend uploading the image file instead. Save anyway?",
       "fullDeleteCard": "Permanently delete this card?\n\n⚠️ This will also remove the card from all users who own it."
     },
     "messages": {
