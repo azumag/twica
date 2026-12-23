@@ -345,7 +345,7 @@ describe("/trade/offers/[streamerId]", () => {
       target: { ref: "ref-1", partner: null, heldCards: [card(5)], candidates: [candidate(6)] },
     });
     await page({ card: CARD_ID, to: "ref-1" });
-    expect(screen.getByText(t("heldPartial"))).toBeInTheDocument();
+    expect(screen.getByText("Card 5")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Card 6/ })).toBeInTheDocument();
   });
 

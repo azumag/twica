@@ -176,9 +176,6 @@ export default async function DirectOfferPage({
               <h2 id="direct-offer-held" className="mb-1 text-lg font-semibold text-white">
                 {t("heldTitle")}
               </h2>
-              {!target.partner && (
-                <p className="mb-3 text-sm text-gray-400">{t("heldPartial")}</p>
-              )}
               <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {target.heldCards.map((card) => (
                   <li key={card.cardId} className="rounded-xl bg-gray-800 p-3">
