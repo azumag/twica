@@ -92,6 +92,7 @@ async function selectRules(executor: DbExecutor, streamerId: string): Promise<Ca
       outputQuantity: rulesTable.output_quantity,
       enabled: rulesTable.enabled,
       mosaicOutput: rulesTable.mosaic_output,
+      mosaicInput: rulesTable.mosaic_input,
     })
     .from(rulesTable)
     .where(eq(rulesTable.streamer_id, streamerId))
@@ -107,6 +108,8 @@ async function selectRules(executor: DbExecutor, streamerId: string): Promise<Ca
       // NOT NULL の boolean 列。旧データ・デプロイ窓を考慮し、明示的な true だけを
       // true として読む(undefined は既定の false に倒す)。
       mosaicOutput: row.mosaicOutput === true,
+      // mosaicInput も同じ扱い。レアリティ別ルールは常に false(DB CHECK で保証)。
+      mosaicInput: row.ruleType === "card" && row.mosaicInput === true,
     };
     // 種類と入力列の対応は CHECK card_exchange_rules_input_shape が保証する。
     return row.ruleType === "card"
@@ -283,6 +286,7 @@ export async function saveCardExchangeRules(input: {
               output_quantity: update.outputQuantity,
               enabled: update.enabled,
               mosaic_output: update.mosaicOutput,
+              mosaic_input: update.mosaicInput,
               // 自動更新トリガーは無いので、書く側が設定する。
               updated_at: sql`now()`,
             })
@@ -301,6 +305,8 @@ export async function saveCardExchangeRules(input: {
               enabled: rule.enabled,
               // 新規行で body が省略していた場合は plan が false を入れている。
               mosaic_output: rule.mosaicOutput ?? false,
+              // 入力側も同様。レアリティ別ルールは plan が false にそろえている。
+              mosaic_input: rule.mosaicInput ?? false,
               // now() はトランザクション内で同じ値になり、再読み込みで並びが崩れる。
               created_at: sql`clock_timestamp()`,
             })),

@@ -2,9 +2,13 @@
 //
 // 公式交換所のモザイク表示用画像。設計: tasks/plans/card-exchange-shop.md D6(変更履歴)。
 //
-// 配信者が「受け取りカードをモザイク表示」をオンにしたルールの受け取りカードについて、
-// そのカードを1枚も持っていない視聴者へ配る極小画像(幅 16px の PNG)を返す。元画像 URL は
-// 認可された対象カードでもレスポンスに含めず、元画像へのフォールバックもしない(fail-closed)。
+// 配信者が「受け取りカードをモザイク表示」(mosaic_output)または「交換に出すカードを
+// モザイク表示」(mosaic_input、カード個別ルール限定)をオンにしたルールの対象カードに
+// ついて、そのカードを1枚も持っていない視聴者へ配る極小画像(幅 16px の PNG)を返す。
+// 対象カードの集合は有効ルールの受け取り側と入力側の和集合で、履歴・交換所応答・
+// 交換成功応答と同じ集合(認可は findMosaicSourceImage → listEnabledMosaicCardIds)。
+// 元画像 URL は認可された対象カードでもレスポンスに含めず、元画像へのフォールバックも
+// しない(fail-closed)。
 //
 // モザイク画像は配信者本人のブラウザが生成して R2 に保存する
 // (PUT /api/streamer/card-exchange-mosaic/[cardId])。このルートは保存済みの画像を
@@ -87,8 +91,10 @@ export async function GET(
   const cardId = normalizeCanonicalUuid(rawParams.cardId);
   if (!streamerId || !cardId) return cardExchangeErrorResponse("INVALID_REQUEST");
 
-  // 対象カードは、その配信者の「有効かつ mosaic_output=true」のルールの受け取りカード
-  // だけ。ルールの無効化・モザイク OFF・カード削除ですぐ 404 になる(fail-closed)。
+  // 対象カードは、その配信者の有効なルールのモザイク対象集合(受け取りカードの
+  // mosaic_output と、カード個別ルールの入力カードの mosaic_input の和集合)に含まれる
+  // カードだけ。ルールの無効化・両方のモザイク OFF・カード削除ですぐ 404 になる
+  // (fail-closed)。
   let source: { eligible: boolean; imageUrl: string | null };
   try {
     source = await withDbRetry(

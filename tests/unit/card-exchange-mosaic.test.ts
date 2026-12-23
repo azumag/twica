@@ -23,7 +23,8 @@ import { listCardExchangeHistory } from "@/lib/card-exchange/history";
 import {
   buildCardExchangeMosaicStorageKey,
   buildCardExchangeMosaicImageUrl,
-  listEnabledMosaicOutputCardIds,
+  collectEnabledMosaicCardIds,
+  listEnabledMosaicCardIds,
   maskMosaicSuccessOutputCard,
 } from "@/lib/card-exchange/mosaic";
 import { getCardExchangeShop } from "@/lib/card-exchange/viewer";
@@ -55,7 +56,7 @@ const CARD_Y = {
   imagePaddingColor: null, maxIssuanceCount: null,
 };
 
-function ruleRows(mosaicOutput: boolean) {
+function ruleRows(mosaicOutput: boolean, mosaicInput = false) {
   return [
     {
       id: RULE_MOSAIC,
@@ -67,6 +68,7 @@ function ruleRows(mosaicOutput: boolean) {
       outputQuantity: 1,
       enabled: true,
       mosaicOutput,
+      mosaicInput: false,
     },
     {
       id: RULE_OFF,
@@ -78,6 +80,7 @@ function ruleRows(mosaicOutput: boolean) {
       outputQuantity: 1,
       enabled: true,
       mosaicOutput: false,
+      mosaicInput,
     },
   ];
 }
@@ -143,6 +146,41 @@ describe("buildCardExchangeMosaicStorageKey", () => {
     await expect(buildCardExchangeMosaicStorageKey(STREAMER, SECRET_X)).resolves.not.toBe(
       await buildCardExchangeMosaicStorageKey(other, SECRET_X),
     );
+  });
+});
+
+describe("collectEnabledMosaicCardIds", () => {
+  it("有効ルールの受け取り(mosaic_output)と入力(mosaic_input)の和集合を作る", () => {
+    const ids = collectEnabledMosaicCardIds([
+      {
+        ruleType: "rarity", inputCardId: null, outputCardId: X,
+        enabled: true, mosaicOutput: true, mosaicInput: false,
+      },
+      {
+        ruleType: "card", inputCardId: A, outputCardId: Y,
+        enabled: true, mosaicOutput: false, mosaicInput: true,
+      },
+    ]);
+    expect([...ids].sort()).toEqual([A, X].sort());
+  });
+
+  it("無効ルールとレアリティ別ルールの mosaicInput=true は対象にしない", () => {
+    const ids = collectEnabledMosaicCardIds([
+      {
+        ruleType: "card", inputCardId: A, outputCardId: X,
+        enabled: false, mosaicOutput: true, mosaicInput: true,
+      },
+      // 保存検証と DB CHECK で拒否される壊れた行。入力カードが無いので対象にしない。
+      {
+        ruleType: "rarity", inputCardId: null, outputCardId: Y,
+        enabled: true, mosaicOutput: false, mosaicInput: true,
+      },
+      {
+        ruleType: "card", inputCardId: A, outputCardId: X,
+        enabled: true, mosaicOutput: true, mosaicInput: false,
+      },
+    ]);
+    expect([...ids]).toEqual([X]);
   });
 });
 
@@ -234,6 +272,31 @@ describe("getCardExchangeShop のモザイク表示", () => {
     expect(json).not.toContain('"mosaic":true');
     expect(select).toHaveBeenCalledTimes(4);
   });
+
+  it("入力側だけ ON: 入力カードが受け取りカードとして現れても未所持なら隠す", async () => {
+    primeDb([
+      ruleRows(false, true), // レアリティ別の受け取り X は mosaicOutput=false、カード別の入力 X が mosaicInput=true
+      [CARD_A, CARD_X, CARD_Y],
+      [], // mask: X は未所持
+      [], // rewards
+      [ownedRow(CARD_A)],
+    ]);
+
+    const shop = await getCardExchangeShop(STREAMER, "viewer-1");
+    const json = JSON.stringify(shop);
+    expect(json).not.toContain(SECRET_X);
+    expect(json).toContain(SECRET_Y);
+
+    const rarityRule = shop.rules.find((rule) => rule.id === RULE_MOSAIC);
+    expect(rarityRule?.outputCard).toMatchObject({ id: X, imageUrl: MOSAIC_X, mosaic: true });
+    const cardRule = shop.rules.find((rule) => rule.id === RULE_OFF);
+    expect(cardRule?.ruleType).toBe("card");
+    if (cardRule?.ruleType === "card") {
+      expect(cardRule.inputCard).toMatchObject({ id: X, imageUrl: MOSAIC_X, mosaic: true });
+      expect(cardRule.outputCard).toMatchObject({ id: Y, imageUrl: SECRET_Y });
+      expect(cardRule.outputCard.mosaic).toBeUndefined();
+    }
+  });
 });
 
 describe("listCardExchangeHistory のモザイク表示", () => {
@@ -257,7 +320,10 @@ describe("listCardExchangeHistory のモザイク表示", () => {
   it("未所持なら履歴のスナップショットの元 URL も返さない", async () => {
     primeDb([
       [transactionRow],
-      [{ outputCardId: X }],
+      [{
+        ruleType: "rarity", inputCardId: null, outputCardId: X,
+        enabled: true, mosaicOutput: true, mosaicInput: false,
+      }],
       [], // 未所持
     ]);
     const page = await listCardExchangeHistory({
@@ -276,7 +342,10 @@ describe("listCardExchangeHistory のモザイク表示", () => {
   it("所持していれば履歴の元 URL をそのまま返す", async () => {
     primeDb([
       [transactionRow],
-      [{ outputCardId: X }],
+      [{
+        ruleType: "rarity", inputCardId: null, outputCardId: X,
+        enabled: true, mosaicOutput: true, mosaicInput: false,
+      }],
       [{ cardId: X }],
     ]);
     const page = await listCardExchangeHistory({
@@ -287,13 +356,51 @@ describe("listCardExchangeHistory のモザイク表示", () => {
     expect(page.entries[0].outputCard).toMatchObject({ id: X, imageUrl: SECRET_X });
     expect(page.entries[0].outputCard.mosaic).toBeUndefined();
   });
+
+  it("入力側の mosaic_input で対象になったカードも、履歴の受け取りカードとして未所持なら隠す", async () => {
+    primeDb([
+      [transactionRow],
+      [{
+        ruleType: "card", inputCardId: X, outputCardId: A,
+        enabled: true, mosaicOutput: false, mosaicInput: true,
+      }],
+      [], // 未所持
+    ]);
+    const page = await listCardExchangeHistory({
+      twitchUserId: "viewer-1",
+      streamerId: STREAMER,
+      cursor: null,
+    });
+    expect(JSON.stringify(page)).not.toContain(SECRET_X);
+    expect(page.entries[0].outputCard).toMatchObject({
+      id: X,
+      imageUrl: MOSAIC_X,
+      mosaic: true,
+    });
+  });
 });
 
-describe("listEnabledMosaicOutputCardIds / maskMosaicSuccessOutputCard", () => {
-  it("有効かつ mosaic_output=true の受け取りカードだけを対象にする", async () => {
-    const db = primeMockDb([[{ outputCardId: X }]]);
-    const ids = await listEnabledMosaicOutputCardIds(db, STREAMER, X);
+describe("listEnabledMosaicCardIds / maskMosaicSuccessOutputCard", () => {
+  it("有効ルールの受け取り(mosaic_output)と入力(mosaic_input)を対象にし、無効ルールは含めない", async () => {
+    let db = primeMockDb([[{
+      ruleType: "rarity", inputCardId: null, outputCardId: X,
+      enabled: true, mosaicOutput: true, mosaicInput: false,
+    }]]);
+    const ids = await listEnabledMosaicCardIds(db, STREAMER, X);
     expect([...ids]).toEqual([X]);
+
+    db = primeMockDb([[{
+      ruleType: "card", inputCardId: A, outputCardId: Y,
+      enabled: true, mosaicOutput: false, mosaicInput: true,
+    }]]);
+    expect([...(await listEnabledMosaicCardIds(db, STREAMER, A))]).toEqual([A]);
+
+    // SQL の where を通さないモックでも、collectEnabledMosaicCardIds が無効ルールを除く。
+    db = primeMockDb([[{
+      ruleType: "card", inputCardId: A, outputCardId: X,
+      enabled: false, mosaicOutput: true, mosaicInput: true,
+    }]]);
+    expect((await listEnabledMosaicCardIds(db, STREAMER)).size).toBe(0);
   });
 
   it("交換成功応答の outputCard も未所持なら差し替え、所持していれば元 URL のまま", async () => {
@@ -310,7 +417,12 @@ describe("listEnabledMosaicOutputCardIds / maskMosaicSuccessOutputCard", () => {
     };
 
     // 未所持: rules の照会 → 所有判定(空)。
-    let db = primeMockDb([[{ outputCardId: X }], []]);
+    let db = primeMockDb([[
+      {
+        ruleType: "rarity", inputCardId: null, outputCardId: X,
+        enabled: true, mosaicOutput: true, mosaicInput: false,
+      },
+    ], []]);
     const unowned = await maskMosaicSuccessOutputCard({
       db,
       streamerId: STREAMER,
@@ -321,7 +433,12 @@ describe("listEnabledMosaicOutputCardIds / maskMosaicSuccessOutputCard", () => {
     expect(JSON.stringify(unowned)).not.toContain(SECRET_X);
 
     // 所持: rules の照会 → 所有判定(X あり)。
-    db = primeMockDb([[{ outputCardId: X }], [{ cardId: X }]]);
+    db = primeMockDb([[
+      {
+        ruleType: "rarity", inputCardId: null, outputCardId: X,
+        enabled: true, mosaicOutput: true, mosaicInput: false,
+      },
+    ], [{ cardId: X }]]);
     const owned = await maskMosaicSuccessOutputCard({
       db,
       streamerId: STREAMER,
@@ -332,7 +449,12 @@ describe("listEnabledMosaicOutputCardIds / maskMosaicSuccessOutputCard", () => {
     expect(owned.outputCard.mosaic).toBeUndefined();
 
     // 元画像が無いカードは imageUrl を null のまま mosaic: true にする(shop/history と同じ)。
-    db = primeMockDb([[{ outputCardId: X }], []]);
+    db = primeMockDb([[
+      {
+        ruleType: "rarity", inputCardId: null, outputCardId: X,
+        enabled: true, mosaicOutput: true, mosaicInput: false,
+      },
+    ], []]);
     const noImage = await maskMosaicSuccessOutputCard({
       db,
       streamerId: STREAMER,
@@ -343,6 +465,22 @@ describe("listEnabledMosaicOutputCardIds / maskMosaicSuccessOutputCard", () => {
       },
     });
     expect(noImage.outputCard).toMatchObject({ imageUrl: null, mosaic: true });
+
+    // 受け取りカード X が別ルールの入力カードとして mosaic_input の対象でも、同じ集合で隠す。
+    db = primeMockDb([[
+      {
+        ruleType: "card", inputCardId: X, outputCardId: A,
+        enabled: true, mosaicOutput: false, mosaicInput: true,
+      },
+    ], []]);
+    const inputTarget = await maskMosaicSuccessOutputCard({
+      db,
+      streamerId: STREAMER,
+      twitchUserId: "viewer-1",
+      result,
+    });
+    expect(inputTarget.outputCard).toMatchObject({ imageUrl: MOSAIC_X, mosaic: true });
+    expect(JSON.stringify(inputTarget)).not.toContain(SECRET_X);
   });
 });
 

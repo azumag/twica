@@ -1245,6 +1245,10 @@ export const cardExchangeRules = pgTable('card_exchange_rules', {
   // true のとき、受け取りカードを未所持の視聴者にだけモザイク表示する(既定 false)。
   // 有効/無効と同じく保存 API で変更できる可変項目(設計 D6)。
   mosaic_output: boolean('mosaic_output').notNull().default(false),
+  // true のとき、交換に出すカード(rule_type='card' の input_card_id)を未所持の
+  // 視聴者にだけモザイク表示する(既定 false)。mosaic_output とは独立した可変項目で、
+  // レアリティ別ルールでは true にできない(CHECK card_exchange_rules_mosaic_input_card_only)。
+  mosaic_input: boolean('mosaic_input').notNull().default(false),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
   // 自動更新トリガーは無い。UPDATE する側が設定する
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),

@@ -104,6 +104,43 @@ describe('parseCardExchangeRulesBody', () => {
     },
   )
 
+  it('mosaicInput は省略でき、指定されたら boolean だけを受ける(カード個別ルールのみ true 可)', () => {
+    const omitted = parseCardExchangeRulesBody({ deleteRuleIds: [], rules: [cardRule()] })
+    expect(omitted.ok).toBe(true)
+    if (omitted.ok) expect(omitted.rules[0]).not.toHaveProperty('mosaicInput')
+
+    const specified = parseCardExchangeRulesBody({
+      deleteRuleIds: [],
+      rules: [cardRule({ mosaicInput: true }), rarityRule({ mosaicInput: false })],
+    })
+    expect(specified).toMatchObject({
+      ok: true,
+      rules: [{ mosaicInput: true }, { mosaicInput: false }],
+    })
+  })
+
+  it('レアリティ別ルールの mosaicInput=true は INVALID_REQUEST(入力カードが無い)', () => {
+    expect(
+      parseCardExchangeRulesBody({
+        deleteRuleIds: [],
+        rules: [rarityRule({ mosaicInput: true })],
+      }),
+    ).toEqual({ ok: false, code: 'INVALID_REQUEST', ruleIndex: 0 })
+  })
+
+  it.each(['true', 1, null, {}, []])(
+    'mosaicInput が boolean でない値 %j は INVALID_REQUEST',
+    (mosaicInput) => {
+      expect(
+        parseCardExchangeRulesBody({ deleteRuleIds: [], rules: [cardRule({ mosaicInput })] }),
+      ).toEqual({
+        ok: false,
+        code: 'INVALID_REQUEST',
+        ruleIndex: 0,
+      })
+    },
+  )
+
   it('UUID は小文字へ、レアリティは trim + NFC へ正規化する', () => {
     const result = parseCardExchangeRulesBody({
       deleteRuleIds: [],
@@ -284,6 +321,7 @@ const storedRarity: CardExchangeStoredRule = {
   outputQuantity: 1,
   enabled: true,
   mosaicOutput: false,
+  mosaicInput: false,
 }
 
 const storedCard: CardExchangeStoredRule = {
@@ -296,6 +334,7 @@ const storedCard: CardExchangeStoredRule = {
   outputQuantity: 1,
   enabled: true,
   mosaicOutput: false,
+  mosaicInput: false,
 }
 
 const newCardRule = (inputCardId: string, outputCardId: string): CardExchangeRuleDraft => ({
@@ -308,6 +347,7 @@ const newCardRule = (inputCardId: string, outputCardId: string): CardExchangeRul
   outputQuantity: 1,
   enabled: true,
   mosaicOutput: false,
+  mosaicInput: false,
 })
 
 describe('planCardExchangeRulesSave: 差分', () => {
@@ -341,6 +381,7 @@ describe('planCardExchangeRulesSave: 差分', () => {
             outputQuantity: changed.outputQuantity,
             enabled: changed.enabled,
             mosaicOutput: false,
+            mosaicInput: false,
           },
         ],
         inserts: [],
@@ -401,6 +442,7 @@ describe('planCardExchangeRulesSave: 差分', () => {
             outputQuantity: 2,
             enabled: true,
             mosaicOutput: true,
+            mosaicInput: false,
           },
         ],
         inserts: [],
@@ -426,6 +468,7 @@ describe('planCardExchangeRulesSave: 差分', () => {
             outputQuantity: 1,
             enabled: true,
             mosaicOutput: true,
+            mosaicInput: false,
           },
         ],
         inserts: [],
@@ -438,9 +481,64 @@ describe('planCardExchangeRulesSave: 差分', () => {
       plan: {
         deleteIds: [],
         updates: [],
-        inserts: [{ ...newWithoutMosaic, mosaicOutput: false }],
+        inserts: [{ ...newWithoutMosaic, mosaicOutput: false, mosaicInput: false }],
       },
     })
+  })
+
+  it('既存行の mosaicInput は省略されても現在値を維持し、mosaicOutput とは独立に更新できる', () => {
+    const storedBoth = { ...storedCard, mosaicOutput: true, mosaicInput: true }
+    const omitted = { ...storedBoth, mosaicOutput: undefined, mosaicInput: undefined }
+    expect(
+      planCardExchangeRulesSave([omitted], snapshot({ existingRules: [storedBoth] }), []),
+    ).toEqual({
+      ok: true,
+      plan: { deleteIds: [], updates: [], inserts: [] },
+    })
+
+    // 受け取り側は ON のまま、入力側だけを省略(= OFF から ON へ)しても、それぞれ独立に扱う。
+    const storedOutputOn = { ...storedCard, mosaicOutput: true, mosaicInput: false }
+    const inputOn = { ...storedOutputOn, mosaicOutput: undefined, mosaicInput: true }
+    expect(
+      planCardExchangeRulesSave([inputOn], snapshot({ existingRules: [storedOutputOn] }), []),
+    ).toEqual({
+      ok: true,
+      plan: {
+        deleteIds: [],
+        updates: [
+          {
+            id: RULE_2,
+            inputQuantity: 10,
+            outputQuantity: 1,
+            enabled: true,
+            mosaicOutput: true,
+            mosaicInput: true,
+          },
+        ],
+        inserts: [],
+      },
+    })
+  })
+
+  it('新規行の mosaicInput は省略で false になり、レアリティ別ルールでは true を拒否する', () => {
+    const newWithoutInput = { ...newCardRule(A, X), mosaicInput: undefined }
+    expect(planCardExchangeRulesSave([newWithoutInput], snapshot(), [])).toEqual({
+      ok: true,
+      plan: {
+        deleteIds: [],
+        updates: [],
+        inserts: [{ ...newWithoutInput, mosaicOutput: false, mosaicInput: false }],
+      },
+    })
+
+    // parse を通さず plan を直接呼ぶ経路でも、レアリティ別ルールの true は拒否する。
+    expect(
+      planCardExchangeRulesSave(
+        [{ ...storedRarity, id: null, mosaicInput: true }],
+        snapshot(),
+        [],
+      ),
+    ).toEqual({ ok: false, code: 'INVALID_REQUEST', ruleIndex: 0 })
   })
 
   it('body に無い保存済みルールは deleteRuleIds に無い限り残る(古いタブの保存で他のタブの追加分を消さない)', () => {

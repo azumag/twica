@@ -16,7 +16,7 @@ import { viewerUserIdOf } from "@/lib/trade";
 import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
 import {
-  listEnabledMosaicOutputCardIds,
+  listEnabledMosaicCardIds,
   maskMosaicCardViews,
 } from "./mosaic";
 import { asJsonRecord, parseConsumedItems, parseSnapshotCard } from "./snapshot";
@@ -118,17 +118,20 @@ export async function listCardExchangeHistory(input: {
       }
 
       // 履歴は交換時点のスナップショットから組み立てるため、現在のカード定義の公開設定に
-      // 依存しない。ただしモザイク表示のルールが有効なカードについては、今そのカードを
-      // 1枚も持っていない視聴者へ元画像 URL を返さない(スナップショットにも元 URL が
-      // 保存されているため、ここで差し替える)。ルールが無効・OFF なら従来どおり。
-      const mosaicOutputCardIds = await listEnabledMosaicOutputCardIds(db, streamerId);
-      if (mosaicOutputCardIds.size > 0) {
+      // 依存しない。ただし有効なルールのモザイク対象集合(受け取りカードの mosaic_output と、
+      // カード個別ルールの入力カードの mosaic_input の和集合)に入っているカードについては、
+      // 今そのカードを1枚も持っていない視聴者へ元画像 URL を返さない(スナップショットにも
+      // 元 URL が保存されているため、ここで差し替える)。受け取りカードが別ルールの入力
+      // カードとして対象になっている場合も、同じ集合で隠す。ルールが無効・OFF なら従来どおり。
+      // 集合の作り方は交換所応答・交換成功応答・モザイクルートと共通(listEnabledMosaicCardIds)。
+      const mosaicCardIds = await listEnabledMosaicCardIds(db, streamerId);
+      if (mosaicCardIds.size > 0) {
         const masked = await maskMosaicCardViews({
           db,
           streamerId,
           twitchUserId,
           cards: pageEntries.map((entry) => entry.outputCard),
-          mosaicOutputCardIds,
+          mosaicCardIds,
         });
         if (masked.size > 0) {
           for (const entry of pageEntries) {

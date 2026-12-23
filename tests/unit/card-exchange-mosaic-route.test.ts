@@ -44,11 +44,31 @@ import { GET } from "@/app/api/card-exchange/[streamerId]/mosaic/[cardId]/route"
 
 const STREAMER = "11111111-1111-4111-8111-111111111111";
 const CARD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const RULE = "22222222-2222-4222-8222-222222222222";
+const OTHER_CARD = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const SOURCE_URL = "https://example.com/original-card.png";
 const SOURCE_HASH = createHash("sha256").update(SOURCE_URL).digest("hex");
 const STORAGE_KEY = `mosaic/w16/${STREAMER}/${SOURCE_HASH}.png`;
 const SOURCE_BODY = "ORIGINAL-IMAGE-BODY-MUST-NOT-LEAK";
+
+/** 受け取りカード CARD を mosaic_output=true で対象にする有効なルール行。 */
+const MOSAIC_OUTPUT_RULE = {
+  ruleType: "rarity",
+  inputCardId: null,
+  outputCardId: CARD,
+  enabled: true,
+  mosaicOutput: true,
+  mosaicInput: false,
+};
+
+/** 入力カード CARD を mosaic_input=true で対象にする有効なカード個別ルール行。 */
+const MOSAIC_INPUT_RULE = {
+  ruleType: "card",
+  inputCardId: CARD,
+  outputCardId: OTHER_CARD,
+  enabled: true,
+  mosaicOutput: false,
+  mosaicInput: true,
+};
 
 /** 署名 + IHDR チャンク(長さ13・型 IHDR・幅/高さ)を持つ検証可能な PNG バイト列。 */
 function pngBytes(width = 16, height = 16, totalLength = 33): Uint8Array {
@@ -119,7 +139,7 @@ beforeEach(() => {
   mocks.checkRateLimit.mockResolvedValue({ success: true, limit: 600, remaining: 599, reset: 0 });
   mocks.fetch.mockResolvedValue(new Response(SOURCE_BODY, { status: 200 }));
   vi.stubGlobal("fetch", mocks.fetch);
-  primeDb([{ id: RULE }], [{ imageUrl: SOURCE_URL }]);
+  primeDb([MOSAIC_OUTPUT_RULE], [{ imageUrl: SOURCE_URL }]);
 });
 
 afterEach(() => {
@@ -151,34 +171,67 @@ describe("GET /api/card-exchange/[streamerId]/mosaic/[cardId]: 認可", () => {
     expect(mocks.getDb).not.toHaveBeenCalled();
   });
 
-  it("有効かつ mosaic_output=true の受け取りカードでなければ 404(R2 も fetch も呼ばない)", async () => {
+  it("モザイク対象のルールが無ければ 404(R2 も fetch も呼ばない)", async () => {
     primeDb([], []);
     await expectFailureWithoutLeak(await call(), 404);
     expect(mocks.readDerivedImage).not.toHaveBeenCalled();
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
+  it("カード個別ルールの入力カードが mosaic_input=true なら対象(受け取り側が OFF でも配る)", async () => {
+    mocks.readDerivedImage.mockResolvedValue(stored(pngBytes()));
+    primeDb([MOSAIC_INPUT_RULE], [{ imageUrl: SOURCE_URL }]);
+    const response = await call();
+    expect(response.status).toBe(200);
+    expect(mocks.readDerivedImage).toHaveBeenCalledWith(STORAGE_KEY);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("レアリティ別ルールの mosaic_input=true は壊れた行として無視し 404(DB CHECK と同じ規則)", async () => {
+    primeDb(
+      [{
+        ruleType: "rarity",
+        inputCardId: null,
+        outputCardId: CARD,
+        enabled: true,
+        mosaicOutput: false,
+        mosaicInput: true,
+      }],
+      [{ imageUrl: SOURCE_URL }],
+    );
+    await expectFailureWithoutLeak(await call(), 404);
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("無効なルールの mosaic_input は対象にしない", async () => {
+    primeDb([{ ...MOSAIC_INPUT_RULE, enabled: false }], [{ imageUrl: SOURCE_URL }]);
+    await expectFailureWithoutLeak(await call(), 404);
+    expect(mocks.readDerivedImage).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
   it("カード定義が無い・別配信者のカードなら 404", async () => {
-    primeDb([{ id: RULE }], []);
+    primeDb([MOSAIC_OUTPUT_RULE], []);
     await expectFailureWithoutLeak(await call(), 404);
     expect(mocks.readDerivedImage).not.toHaveBeenCalled();
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
   it("元画像が無いカードなら 404", async () => {
-    primeDb([{ id: RULE }], [{ imageUrl: null }]);
+    primeDb([MOSAIC_OUTPUT_RULE], [{ imageUrl: null }]);
     await expectFailureWithoutLeak(await call(), 404);
     expect(mocks.readDerivedImage).not.toHaveBeenCalled();
   });
 
   it("https 以外の元画像 URL は保存キーを作らず 404", async () => {
-    primeDb([{ id: RULE }], [{ imageUrl: "http://example.com/card.png" }]);
+    primeDb([MOSAIC_OUTPUT_RULE], [{ imageUrl: "http://example.com/card.png" }]);
     await expectFailureWithoutLeak(await call(), 404);
     expect(mocks.readDerivedImage).not.toHaveBeenCalled();
   });
 
   it("認証情報入り URL も 404", async () => {
-    primeDb([{ id: RULE }], [{ imageUrl: "https://user:pass@example.com/card.png" }]);
+    primeDb([MOSAIC_OUTPUT_RULE], [{ imageUrl: "https://user:pass@example.com/card.png" }]);
     await expectFailureWithoutLeak(await call(), 404);
     expect(mocks.readDerivedImage).not.toHaveBeenCalled();
   });

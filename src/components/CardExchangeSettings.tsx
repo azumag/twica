@@ -52,6 +52,8 @@ type Row = {
   enabled: boolean;
   /** 受け取りカードを未所持の視聴者にだけモザイク表示するか(既定 OFF)。 */
   mosaicOutput: boolean;
+  /** 交換に出すカード(カード個別ルールのみ)を未所持の視聴者にだけモザイク表示するか(既定 OFF)。 */
+  mosaicInput: boolean;
 };
 
 function rowFromRule(rule: CardExchangeStoredRule): Row {
@@ -66,6 +68,9 @@ function rowFromRule(rule: CardExchangeStoredRule): Row {
     outputQuantity: String(rule.outputQuantity),
     enabled: rule.enabled,
     mosaicOutput: rule.mosaicOutput === true,
+    // レアリティ別ルールには入力カードが無い。DB の CHECK でも false だが、
+    // 壊れた保存値が来ても UI から true を送り返さないよう card ルールだけ写す。
+    mosaicInput: rule.ruleType === "card" && rule.mosaicInput === true,
   };
 }
 
@@ -108,6 +113,8 @@ function toPayload(row: Row) {
     outputQuantity: Number(row.outputQuantity),
     enabled: row.enabled,
     mosaicOutput: row.mosaicOutput,
+    // レアリティ別ルールは常に false。サーバーも rarity の true は拒否する。
+    mosaicInput: row.ruleType === "card" ? row.mosaicInput : false,
   };
 }
 
@@ -161,7 +168,8 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
   const [invalidRowKeys, setInvalidRowKeys] = useState<ReadonlySet<string>>(new Set());
   /**
    * 保存前のモザイク画像作成の進み具合。null = 作成中ではない。
-   * モザイク ON の行の受け取りカードを重複なく数え、作成を待つ間に n/m を出す。
+   * モザイク ON の行の対象カード(受け取りカード、およびカード個別ルールの入力カード)を
+   * 重複なく数え、作成を待つ間に n/m を出す。
    */
   const [mosaicProgress, setMosaicProgress] = useState<{ done: number; total: number } | null>(
     null,
@@ -180,19 +188,29 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
   const disabled = saving || isMaintenanceBlocked;
 
   const updateRow = (key: string, patch: Partial<Row>) => {
-    // モザイクを ON にした時点、および ON の行の受け取りカードを選び直した時点で、
-    // そのカードのモザイク画像作成をバックグラウンドで始める(結果は待たない)。
+    // モザイクを ON にした時点、および ON の行の対象カード(受け取りカード、カード個別
+    // ルールでは交換に出す入力カード)を選び直した時点で、そのカードのモザイク画像作成を
+    // バックグラウンドで始める(結果は待たない)。受け取り側と入力側は独立した設定なので、
+    // それぞれのチェックとカード選択の変化を別々に判定する。
     // 失敗しても保存時に再確認するので、ここでは表示も状態も変えない。
     // StrictMode の二重呼び出しを避けるため state updater の外で判定する。
     const currentRow = rows.find((row) => row.key === key);
     if (currentRow) {
       const nextRow = { ...currentRow, ...patch };
-      const shouldPrepareMosaic =
+      const shouldPrepareOutputMosaic =
         nextRow.mosaicOutput
         && nextRow.outputCardId !== ""
         && (patch.mosaicOutput === true || patch.outputCardId !== undefined);
-      if (shouldPrepareMosaic) {
+      if (shouldPrepareOutputMosaic) {
         void ensureCardExchangeMosaic(nextRow.outputCardId);
+      }
+      const shouldPrepareInputMosaic =
+        nextRow.ruleType === "card"
+        && nextRow.mosaicInput
+        && nextRow.inputCardId !== ""
+        && (patch.mosaicInput === true || patch.inputCardId !== undefined);
+      if (shouldPrepareInputMosaic) {
+        void ensureCardExchangeMosaic(nextRow.inputCardId);
       }
     }
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
@@ -226,6 +244,7 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
         outputQuantity: "1",
         enabled: true,
         mosaicOutput: false,
+        mosaicInput: false,
       },
     ]);
     setStatus(null);
@@ -266,14 +285,18 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
     // 応答の ruleIndex は送った順の位置なので、送信時点の行を覚えておく。
     const sentRows = rows;
     try {
-      // モザイク ON の全行の受け取りカードについて、保存済みか確認し、未保存なら
-      // ブラウザで作って保存する。作成済みのカードは GET が 204 で即終了する。
-      // 同じ受け取りカードを複数行が使うことはあるので、カード単位で重複を除く。
+      // モザイク ON の全行の対象カード(受け取りカード、およびカード個別ルールの入力カード)
+      // について、保存済みか確認し、未保存ならブラウザで作って保存する。作成済みのカードは
+      // GET が 204 で即終了する。同じカードが複数行の受け取り・入力に現れることがあるので、
+      // 保存時の対象はカード id 単位で重複を除く(受け取りと入力で同じカードでも1回)。
       const mosaicCardIds = [
         ...new Set(
-          sentRows
-            .filter((row) => row.mosaicOutput && row.outputCardId !== "")
-            .map((row) => row.outputCardId),
+          sentRows.flatMap((row) => [
+            ...(row.mosaicOutput && row.outputCardId !== "" ? [row.outputCardId] : []),
+            ...(row.ruleType === "card" && row.mosaicInput && row.inputCardId !== ""
+              ? [row.inputCardId]
+              : []),
+          ]),
         ),
       ];
       const failedMosaicCardIds: string[] = [];
@@ -509,21 +532,42 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
           </button>
         </div>
         {/* モザイク表示は「有効/無効」と同じくルールの可変項目。行の見た目を増やしすぎない
-            よう、主な入力欄の下に説明つきのチェックボックスを置く。 */}
-        <div className="mt-2 text-xs text-gray-300">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={row.mosaicOutput}
-              aria-describedby={`card-exchange-mosaic-help-${row.key}`}
-              onChange={(event) => updateRow(row.key, { mosaicOutput: event.target.checked })}
-              className="h-4 w-4 shrink-0 rounded accent-purple-500"
-            />
-            <span>{t("mosaicOutput")}</span>
-          </label>
-          <p id={`card-exchange-mosaic-help-${row.key}`} className="ml-6 text-gray-500">
-            {t("mosaicOutputHelp")}
-          </p>
+            よう、主な入力欄の下に説明つきのチェックボックスを置く。受け取りカードは
+            全ルールに、交換に出すカードは入力カードを持つカード個別ルールだけに出す
+            (レアリティ別ルールには入力カードが無く、サーバーも mosaicInput=true を拒否する)。 */}
+        <div className="mt-2 space-y-2 text-xs text-gray-300">
+          <div>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={row.mosaicOutput}
+                aria-describedby={`card-exchange-mosaic-help-${row.key}`}
+                onChange={(event) => updateRow(row.key, { mosaicOutput: event.target.checked })}
+                className="h-4 w-4 shrink-0 rounded accent-purple-500"
+              />
+              <span>{t("mosaicOutput")}</span>
+            </label>
+            <p id={`card-exchange-mosaic-help-${row.key}`} className="ml-6 text-gray-500">
+              {t("mosaicOutputHelp")}
+            </p>
+          </div>
+          {row.ruleType === "card" && (
+            <div>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={row.mosaicInput}
+                  aria-describedby={`card-exchange-mosaic-input-help-${row.key}`}
+                  onChange={(event) => updateRow(row.key, { mosaicInput: event.target.checked })}
+                  className="h-4 w-4 shrink-0 rounded accent-purple-500"
+                />
+                <span>{t("mosaicInput")}</span>
+              </label>
+              <p id={`card-exchange-mosaic-input-help-${row.key}`} className="ml-6 text-gray-500">
+                {t("mosaicInputHelp")}
+              </p>
+            </div>
+          )}
         </div>
         {notes.length > 0 && (
           <ul className="mt-2 space-y-1">
