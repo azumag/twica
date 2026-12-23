@@ -427,8 +427,13 @@ describe.skipIf(!url)("trade direct offers (20261224000000)", () => {
     await offers.saveDirectOfferShowName(bob.twitch, true);
     const named = (await flow(alice, { wantedCardId: A, holderRef }))!;
     expect(named.target!.heldCards.map((card) => card.cardId).sort()).toEqual([A, B]);
+    // 匿名の間は、見せていない B の所持をおすすめに反映しない（印から所持を断定させない）
+    expect(selected.target!.candidates.map((c) => [c.cardId, c.recommended])).toEqual([
+      [C, true],
+      [B, true],
+    ]);
     expect(
-      selected.target!.candidates.map((c) => [c.cardId, c.freeCount, c.recommended, c.preselected]),
+      named.target!.candidates.map((c) => [c.cardId, c.freeCount, c.recommended, c.preselected]),
     ).toEqual([
       [C, 2, true, true],
       [B, 2, false, false],

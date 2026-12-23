@@ -1190,7 +1190,7 @@
     "heldTitle": "Cards they own",
     "heldPartial": "This person is anonymous, so not all of their cards may be shown.",
     "candidatesTitle": "Choose the cards you can give",
-    "candidatesHelp": "Choose up to {max} different cards. The trade completes when they pick one of them. “Suggested” cards are ones they do not own yet.",
+    "candidatesHelp": "Choose up to {max} different cards. The trade completes when they pick one of them. “Suggested” cards are ones they probably do not own.",
     "candidatesEmpty": "You have no cards available to give.",
     "recommendedBadge": "Suggested",
     "freeCount": "Available: {count}",
@@ -2932,7 +2932,7 @@
         },
         "candidates": {
           "title": "Choose what you can give and send",
-          "description": "Choose up to {maxChoices} different cards you are happy to give, then press \"Send offer\". Cards they do not own yet are marked \"Suggested\"."
+          "description": "Choose up to {maxChoices} different cards you are happy to give, then press \"Send offer\". Cards they probably do not own are marked \"Suggested\"."
         }
       },
       "answer": {

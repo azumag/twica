@@ -35,20 +35,14 @@ const HOLDER_PREVIEW_CARDS = 4;
  * いない人は表示件数がそのまま総数になるため、必ず総数より少ない段階へ切り下げる。
  */
 const ANONYMOUS_HELD_STEPS = [1, 3, 6, 12] as const;
-const ANONYMOUS_RECOMMENDED_STEPS = [1, 3, 5] as const;
 
-/** 総数より少ない最大の段階。総数が1以下のときは区別できないので最小の段階にする。 */
-function stepBelow(steps: readonly number[], total: number): number {
-  return steps.findLast((step) => step < total) ?? steps[0]!;
-}
-
-/** 匿名の相手について見せる、持っているカードの種類数。 */
+/** 匿名の相手について見せる種類数。1種だけの人は区別できないよう最小の段階にする。 */
 export function anonymousHeldLimit(total: number): number {
-  return stepBelow(ANONYMOUS_HELD_STEPS, total);
+  return ANONYMOUS_HELD_STEPS.findLast((step) => step < total) ?? ANONYMOUS_HELD_STEPS[0];
 }
 
 const NAMED_HELD_CARDS_LIMIT = 500;
-/** 「おすすめ」を付ける候補の最大数。匿名の相手の未所持を全部は明かさない（不変条件3）。 */
+/** 「おすすめ」を付ける候補の最大数。 */
 export const RECOMMENDED_CANDIDATES_MAX = 5;
 const PRESELECTED_CANDIDATES_MAX = 3;
 const OFFER_LIST_LIMIT = 50;
@@ -140,10 +134,13 @@ export type OfferCandidate = {
 /**
  * 相手が欲しそうな候補を予想して並べる。
  *
- * 1. 相手が持っていないカードを「おすすめ」候補にする。
+ * 1. 相手が持っていると分かっているカードを除いたものを「おすすめ」の対象にする。
  * 2. その中で、自分が2枚以上空きを持つもの（渡しても手元に残る）→ レアリティの高いもの、の順。
- * 3. 先頭 RECOMMENDED_CANDIDATES_MAX 件（匿名の相手では、該当数より少ない段階）だけに印を付ける。残りはレアリティ順に並べ、相手が
- *    持っているかどうかは分からないようにする（不変条件3）。
+ * 3. 先頭 RECOMMENDED_CANDIDATES_MAX 件に印を付け、残りはレアリティ順に並べる。
+ *
+ * 第2引数は、必ず「画面に見せている」相手のカードだけにする。見せていない所持を使うと、
+ * 印の有無と並び（閲覧者が自分で再現できる順）から、匿名の相手の所持を1枚ずつ断定できて
+ * しまうため（不変条件3）。匿名の相手では予想の精度が下がるが、それを受け入れる。
  *
  * 初期選択は、おすすめのうち手元に残るものだけ。最後の1枚を既定で差し出さない。
  *
@@ -152,8 +149,7 @@ export type OfferCandidate = {
  */
 export function rankOfferCandidates(
   candidates: ReadonlyArray<{ cardId: string; card: DirectOfferCard; freeCount: number }>,
-  holderCardIds: ReadonlySet<string>,
-  anonymous: boolean,
+  visibleHolderCardIds: ReadonlySet<string>,
 ): OfferCandidate[] {
   const byRarity = (
     a: { cardId: string; card: DirectOfferCard },
@@ -163,16 +159,10 @@ export function rankOfferCandidates(
     compare(getRarityRank(a.card.rarity), getRarityRank(b.card.rarity))
     || compare(a.card.collectionNumber ?? 0, b.card.collectionNumber ?? 0)
     || a.cardId.localeCompare(b.cardId);
-  const missing = candidates.filter(
-    (item) => item.freeCount > 0 && !holderCardIds.has(item.cardId),
-  );
-  // 該当する全部に印を付けると「印が無い = 持っている」と分かるので、匿名の相手では減らす。
-  const recommendedMax = anonymous
-    ? stepBelow(ANONYMOUS_RECOMMENDED_STEPS, missing.length)
-    : RECOMMENDED_CANDIDATES_MAX;
-  const recommended = missing
+  const recommended = candidates
+    .filter((item) => item.freeCount > 0 && !visibleHolderCardIds.has(item.cardId))
     .sort((a, b) => compare(b.freeCount >= 2 ? 1 : 0, a.freeCount >= 2 ? 1 : 0) || byRarity(a, b))
-    .slice(0, recommendedMax);
+    .slice(0, RECOMMENDED_CANDIDATES_MAX);
   const recommendedIds = new Set(recommended.map((item) => item.cardId));
   const preselectedIds = new Set(
     recommended
@@ -464,18 +454,18 @@ export async function loadDirectOfferFlow(input: {
       `),
     ]);
     const held = heldAll.get(target.userId) ?? { cardIds: [], total: 0 };
+    const visible = visibleHeld(held, target.partner);
     flow.target = {
       ref: input.holderRef!,
       partner: target.partner,
-      heldCards: visibleHeld(held, target.partner).flatMap((cardId) => show(cardId) ?? []),
+      heldCards: visible.flatMap((cardId) => show(cardId) ?? []),
       candidates: rankOfferCandidates(
         freeRows.map(({ cardId, freeCount }) => ({
           cardId,
           freeCount,
           card: catalog.get(cardId)!.card,
         })),
-        new Set(held.cardIds),
-        target.partner === null,
+        new Set(visible),
       ),
     };
     return flow;
