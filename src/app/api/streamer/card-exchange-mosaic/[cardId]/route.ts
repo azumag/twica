@@ -181,7 +181,10 @@ export async function GET(
   } catch (error) {
     return dbErrorResponse(error, "GET /api/streamer/card-exchange-mosaic failed");
   }
-  if (!card || !card.imageUrl) return errorResponse(404, "Not found");
+  if (!card) return errorResponse(404, "Not found");
+  // 画像が未登録(null・空文字)のカードは、作るものが無いので完了(204)にする。失敗に
+  // すると、何度保存しても直らない「作れなかった」の案内が出続ける。
+  if (!card.imageUrl) return new Response(null, { status: 204, headers: noStoreHeaders() });
   // 元画像 URL として不正(http・認証情報入り)なら取得もキー生成もしない。
   if (!parseCardExchangeMosaicSourceUrl(card.imageUrl)) {
     return errorResponse(404, "Not found");

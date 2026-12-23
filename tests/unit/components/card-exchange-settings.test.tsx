@@ -343,7 +343,8 @@ describe("CardExchangeSettings", () => {
 
     fireEvent.click(saveButton());
     await waitFor(() =>
-      expect(screen.getByText(ja.messages.savedWithMosaicFailure)).toBeInTheDocument(),
+      // 失敗したカードの名前が並ぶ。
+      expect(screen.getByText(/モザイク画像を作れなかったカードがあります（.+）/)).toBeInTheDocument(),
     );
     const mosaicIndex = fetchMock.mock.calls.findIndex(([input]) => isMosaicRequest(input));
     const rulesCallIndex = fetchMock.mock.calls.findIndex(([input, init]) => isRulesPut(input, init));
