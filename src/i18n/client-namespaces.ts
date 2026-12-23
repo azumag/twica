@@ -72,6 +72,7 @@ export const DASHBOARD_CLIENT_NAMESPACES = [
   "collectionProgress",
   "common",
   "dashboard",
+  "directOffers",
   "duplicateTierSettings",
   "gachaHistoryPage",
   "gachaSoundSettings",
@@ -120,6 +121,7 @@ export const COLLECTION_CLIENT_NAMESPACES = [
  */
 export const TRADE_CLIENT_NAMESPACES = [
   "common",
+  "directOffers",
   "maintenance",
   "navigation",
   "pagination",

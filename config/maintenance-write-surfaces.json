@@ -499,6 +499,72 @@
     "reviewedAt": "2026-12-22"
   },
   {
+    "path": "/api/trades/direct-offers",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "オファーの作成（20261224010000）。create_trade_direct_offer DB関数がtrade_requestsと候補コピーの拘束を書き込むためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-24"
+  },
+  {
+    "path": "/api/trades/direct-offers/[id]/accept",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "オファーの成立。accept_trade_direct_offer DB関数がuser_cards所有権とtrade_requests状態を書き換えるためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-24"
+  },
+  {
+    "path": "/api/trades/direct-offers/[id]/decline",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "オファーの辞退。decline_trade_direct_offer DB関数がtrade_requests状態を書き換えるためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-24"
+  },
+  {
+    "path": "/api/trades/direct-offers/[id]/cancel",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "オファーの取消。cancel_trade_request DB関数がtrade_requests状態を書き換えるためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-24"
+  },
+  {
+    "path": "/api/trades/direct-offers/settings",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "利用者のオファー名前表示設定（trade_offer_user_settings）を書き込むためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-24"
+  },
+  {
+    "path": "/api/trades/direct-offers/streamer-settings",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "配信者のオファー設定（trade_offer_streamer_settings）を書き込むためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-24"
+  },
+  {
     "path": "/api/tos/accept",
     "methods": [
       "POST"

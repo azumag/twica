@@ -70,6 +70,7 @@ import {
   TRADE_MAX_ACTIVE_BIDS,
   TRADE_MAX_BID_QUANTITY,
 } from "@/lib/trade-auction";
+import { TRADE_REQUEST_MAX_CHOICES, TRADE_REQUEST_MAX_OPEN } from "@/lib/trade-request-limits";
 
 function readMessages(locale: "ja" | "en") {
   return JSON.parse(readFileSync(join(process.cwd(), `messages/${locale}.json`), "utf8"));
@@ -110,12 +111,12 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
     const { container } = render(await TradeGuidePage());
 
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(page.title);
-    const ids = ["choose", "start", "accept", "offer", "auction", "faq", "streamer"] as const;
+    const ids = ["choose", "start", "accept", "offer", "auction", "directOffer", "faq", "streamer"] as const;
     for (const id of ids) {
       const heading = screen.getByRole("heading", { level: 2, name: page[id].title });
       expect(heading.closest("section")).toHaveAttribute("id", id);
     }
-    // Page order: what to do first (A, B, C), then trouble-shooting, then the streamer part last.
+    // Page order: what to do first (A to D), then trouble-shooting, then the streamer part last.
     expect([...container.querySelectorAll("main > section")].map((section) => section.id)).toEqual([...ids]);
     expect(screen.getByTestId("public-footer")).toBeInTheDocument();
     // 未ログインでも閲覧でき、ホームへ戻れる（/guide と同じヘッダー）
@@ -181,6 +182,10 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
       fill(page.faq.limitReached.reason, { maxListings: TRADE_MAX_OPEN_OFFERS, maxBids: TRADE_MAX_ACTIVE_BIDS }),
     );
     expect(text).toContain(fill(page.faq.selectionExpired.reason, { hours }));
+    expect(text).toContain(
+      fill(page.directOffer.steps.candidates.description, { maxChoices: TRADE_REQUEST_MAX_CHOICES }),
+    );
+    expect(text).toContain(fill(page.directOffer.rules.limit, { maxOpen: TRADE_REQUEST_MAX_OPEN }));
   });
 
   it("keeps the worked examples inside what the server accepts", () => {
@@ -238,6 +243,7 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
       messages.trade.tabInChannel,
       messages.trade.tabCrossChannel,
       messages.trade.tabAuction,
+      messages.trade.tabDirectOffer,
       messages.trade.myTradesLink,
       // #2081 hub mock: the sidebar entry, the hub heading/button and the
       // per-collection list controls are drawn from the real labels
@@ -320,6 +326,8 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
     expect(numberOf(container.querySelector("section#accept ol")!)).toEqual(["1", "2", "3"]);
     // #2081: kind → two collections → cards → confirm
     expect(numberOf(container.querySelector("section#offer ol")!)).toEqual(["1", "2", "3", "4"]);
+    // direct offer: collection → wanted card → partner → candidates
+    expect(numberOf(container.querySelector("section#directOffer ol")!)).toEqual(["1", "2", "3", "4"]);
     // auction: [0] is the timeline (no number badges), then the seller and bidder flows
     const auctionLists = [...container.querySelectorAll("section#auction ol")];
     expect(auctionLists).toHaveLength(3);
@@ -343,8 +351,8 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
         page.faq.actionLabel,
       ]);
     }
-    // "Details" boxes: one at the end of the listing section and one for auctions, closed.
-    for (const id of ["offer", "auction"]) {
+    // "Details" boxes: one at the end of the listing, auction and direct-offer sections, closed.
+    for (const id of ["offer", "auction", "directOffer"]) {
       const box = container.querySelector(`section#${id} details`)!;
       expect(box.hasAttribute("open")).toBe(false);
       expect(box.querySelector("summary")!.textContent).toBe(page[id].rules.summary);
@@ -355,22 +363,22 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
     expect(container.querySelectorAll("button, input, select, textarea")).toHaveLength(0);
   });
 
-  it("links the three choice cards to their sections (and the streamer link to the last one)", async () => {
+  it("links the four choice cards to their sections (and the streamer link to the last one)", async () => {
     const { container } = render(await TradeGuidePage());
     const cards = [...container.querySelectorAll("section#choose a")].map((a) => a.getAttribute("href"));
-    expect(cards).toEqual(["#accept", "#offer", "#auction"]);
+    expect(cards).toEqual(["#accept", "#offer", "#auction", "#directOffer"]);
     const all = [...container.querySelectorAll("main a[href^='#']")].map((a) => a.getAttribute("href"));
-    expect(all).toEqual(["#streamer", "#accept", "#offer", "#auction"]);
+    expect(all).toEqual(["#streamer", "#accept", "#offer", "#auction", "#directOffer"]);
     for (const href of all) {
       expect(container.querySelector(href!)).not.toBeNull();
     }
-    // The cards are the headings' short forms: each leads to a section whose heading is A / B / C.
+    // The cards are the headings' short forms: each leads to a section whose heading is A to D.
     const letters = [...container.querySelectorAll("section#choose a span[aria-hidden='true']")].map((el) => el.textContent);
-    expect(letters).toEqual(["A", "B", "C"]);
-    const headingLetters = ["accept", "offer", "auction"].map(
+    expect(letters).toEqual(["A", "B", "C", "D"]);
+    const headingLetters = ["accept", "offer", "auction", "directOffer"].map(
       (id) => container.querySelector(`section#${id} > h2 > span[aria-hidden='true']`)!.textContent,
     );
-    expect(headingLetters).toEqual(["A", "B", "C"]);
+    expect(headingLetters).toEqual(["A", "B", "C", "D"]);
   });
 });
 

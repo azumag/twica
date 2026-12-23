@@ -57,6 +57,15 @@ export type TradeErrorMessageKey =
   | "errorProposalInvalid"
   | "errorProposalLimit"
   | "errorUnauthorized"
+  | "errorDirectOfferDisabled"
+  | "errorDirectOfferNotReady"
+  | "errorDirectOfferNotFound"
+  | "errorDirectOfferNotOpen"
+  | "errorDirectOfferUnavailable"
+  | "errorDirectOfferLimit"
+  | "errorDirectOfferAlreadySent"
+  | "errorDirectOfferRecipientUnavailable"
+  | "errorDirectOfferConflict"
   | "errorRateLimited"
   | "errorGeneric"
   | "errorNetwork";
@@ -123,6 +132,16 @@ export const TRADE_ERROR_MESSAGE_KEYS: Record<TradeApiErrorCode, TradeErrorMessa
   PROPOSAL_ALREADY_EXISTS: "errorProposalAlreadyExists",
   PROPOSAL_INVALID: "errorProposalInvalid",
   PROPOSAL_LIMIT: "errorProposalLimit",
+  // Direct offers (20261224010000).
+  DIRECT_OFFER_DISABLED: "errorDirectOfferDisabled",
+  DIRECT_OFFER_NOT_READY: "errorDirectOfferNotReady",
+  DIRECT_OFFER_NOT_FOUND: "errorDirectOfferNotFound",
+  DIRECT_OFFER_NOT_OPEN: "errorDirectOfferNotOpen",
+  DIRECT_OFFER_UNAVAILABLE: "errorDirectOfferUnavailable",
+  DIRECT_OFFER_LIMIT: "errorDirectOfferLimit",
+  DIRECT_OFFER_ALREADY_SENT: "errorDirectOfferAlreadySent",
+  DIRECT_OFFER_RECIPIENT_UNAVAILABLE: "errorDirectOfferRecipientUnavailable",
+  DIRECT_OFFER_CONFLICT: "errorDirectOfferConflict",
 };
 
 function isKnownTradeErrorCode(code: unknown): code is TradeApiErrorCode {
@@ -341,6 +360,27 @@ export function tradeCreateFlowPath(input: {
 /** URL of the trade-request detail page. */
 export function tradeRequestDetailPath(requestId: string): string {
   return `/trade/requests/${requestId}`;
+}
+
+/** オファー（20261224010000）の一覧とコレクション選択。 */
+export const DIRECT_OFFERS_HUB_PATH = "/trade?tab=offers";
+
+/**
+ * オファーを送る画面。欲しいカード → 相手 の順にクエリへ足して進む。
+ * `to` は暗号化した参照で、card が無ければ意味を持たないので付けない。
+ */
+export function directOfferPath(
+  streamerId: string,
+  step: { card?: string | null; to?: string | null; page?: number } = {},
+): string {
+  const params = new URLSearchParams();
+  if (step.card) {
+    params.set("card", step.card);
+    if (step.to) params.set("to", step.to);
+    else if (step.page && step.page > 1) params.set("page", String(step.page));
+  }
+  const query = params.toString();
+  return `/trade/offers/${streamerId}${query ? `?${query}` : ""}`;
 }
 
 /**

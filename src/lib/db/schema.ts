@@ -1052,6 +1052,37 @@ export const tradeRequests = pgTable('trade_requests', {
   updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
 })
 
+/**
+ * 20261224010000: オファー（mode='offer' の trade_requests 行）だけが使う列。
+ *
+ * tradeRequests 本体へ足さず狭い定義に分けるのは streamerChatLocale と同じ理由:
+ * 本体の全列を選ぶ既存の募集クエリが、migration 未適用の窓で存在しない列を読んで
+ * 失敗しないようにするため。
+ */
+export const tradeRequestOffers = pgTable('trade_requests', {
+  id: uuid('id').primaryKey(),
+  recipient_user_id: uuid('recipient_user_id'),
+  declined_at: timestamp('declined_at', { withTimezone: true, mode: 'string' }),
+})
+
+// オファーの設定（20261224010000）。行が無い = 既定値。
+export const tradeOfferStreamerSettings = pgTable('trade_offer_streamer_settings', {
+  streamer_id: uuid('streamer_id').primaryKey(),
+  enabled: boolean('enabled').notNull().default(false),
+  // 'image' | 'text' | 'number'（CHECK 制約は DB 側で担保）
+  card_display: text('card_display').notNull().default('number'),
+  names_allowed: boolean('names_allowed').notNull().default(true),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
+export const tradeOfferUserSettings = pgTable('trade_offer_user_settings', {
+  user_id: uuid('user_id').primaryKey(),
+  show_name: boolean('show_name').notNull().default(false),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+  updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
 export const tradeRequestChoices = pgTable('trade_request_choices', {
   request_id: uuid('request_id').notNull(),
   position: smallint('position').notNull(),

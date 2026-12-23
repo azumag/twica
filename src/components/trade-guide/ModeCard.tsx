@@ -4,11 +4,11 @@ type ModeCardProps = {
   /** In-page anchor of the section this card jumps to. */
   href: string;
   icon: GuideIconName;
-  /** Letter that ties the card to its section ("A" / "B" / "C"). */
+  /** Letter that ties the card to its section ("A" / "B" / "C" / "D"). */
   badge: string;
   title: string;
   description: string;
-  tone: "accept" | "offer" | "auction";
+  tone: "accept" | "offer" | "auction" | "directOffer";
 };
 
 const TONE = {
@@ -26,6 +26,11 @@ const TONE = {
     card: "border-amber-500/40 bg-gradient-to-br from-amber-900/30 to-gray-800 hover:border-amber-400",
     icon: "bg-amber-600 text-white",
     badge: "bg-amber-500/20 text-amber-100 ring-1 ring-amber-400/50",
+  },
+  directOffer: {
+    card: "border-emerald-500/40 bg-gradient-to-br from-emerald-900/30 to-gray-800 hover:border-emerald-400",
+    icon: "bg-emerald-600 text-white",
+    badge: "bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/50",
   },
 } as const;
 

@@ -348,6 +348,15 @@ export const ERROR_MESSAGES = {
   PROPOSAL_ALREADY_EXISTS: 'You already have an active proposal on this request',
   PROPOSAL_INVALID: 'This proposal can no longer be completed',
   PROPOSAL_LIMIT: 'You have reached the maximum number of proposals',
+  DIRECT_OFFER_DISABLED: 'This streamer does not allow direct offers',
+  DIRECT_OFFER_NOT_READY: 'Direct offers are not available yet. Please try again later',
+  DIRECT_OFFER_NOT_FOUND: 'The direct offer could not be found',
+  DIRECT_OFFER_NOT_OPEN: 'This direct offer has already ended',
+  DIRECT_OFFER_UNAVAILABLE: 'This direct offer cannot be completed right now. Choose another card or try again later',
+  DIRECT_OFFER_LIMIT: 'You have reached the limit of open direct offers and trade requests (max 10 combined)',
+  DIRECT_OFFER_ALREADY_SENT: 'You already have an open direct offer to this person for the same card',
+  DIRECT_OFFER_RECIPIENT_UNAVAILABLE: 'You cannot send an offer to this person right now. Please choose someone else',
+  DIRECT_OFFER_CONFLICT: 'This conflicts with an earlier action. Please reload the page',
   UNEXPECTED_ERROR: 'Unexpected error',
 
   // File upload errors

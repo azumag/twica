@@ -14,6 +14,7 @@ import {
   TRADE_MAX_ACTIVE_BIDS,
   TRADE_MAX_BID_QUANTITY,
 } from "@/lib/trade-auction";
+import { TRADE_REQUEST_MAX_CHOICES, TRADE_REQUEST_MAX_OPEN } from "@/lib/trade-request-limits";
 import PublicFooter from "@/components/PublicFooter";
 import AuctionTimeline from "@/components/trade-guide/AuctionTimeline";
 import BoardTabsMock from "@/components/trade-guide/BoardTabsMock";
@@ -50,7 +51,7 @@ export const metadata: Metadata = {
 };
 
 // このページは「やりたいこと」の順（応じる → 欲しいカードを指定して出品 → オークション →
-// うまくいかないとき → 配信者向け）に並べる。文言はすべて messages の
+// オファー → うまくいかないとき → 配信者向け）に並べる。文言はすべて messages の
 // tradeGuidePage.<セクション>.<キー> から取得する（tsx に文言を持たない）。下の配列は
 // 「どの文言キーをどの順に、どのアイコンで描くか」だけを持ち、
 // tests/unit/public-help-pages.test.ts の同期テストが、配列とメッセージ（ja/en 両方）の
@@ -73,17 +74,18 @@ export const metadata: Metadata = {
 // /guide・フッター・トップページからは直接リンクしない（案内は /guide/features に集約し、
 // 手順とルールの詳細は重複して書かず、このページへ誘導する）。
 
-// 冒頭の「どれを使う？」3択（messages: choose.<key>.{title,description}）。
+// 冒頭の「どれを使う？」4択（messages: choose.<key>.{title,description}）。
 // badge は対応するセクション見出しの文字と同じ。
 const chooseCards = [
   { key: "accept", href: "#accept", icon: "search", tone: "accept", badge: "A" },
   { key: "offer", href: "#offer", icon: "swap", tone: "offer", badge: "B" },
   { key: "auction", href: "#auction", icon: "gavel", tone: "auction", badge: "C" },
+  { key: "directOffer", href: "#directOffer", icon: "user", tone: "directOffer", badge: "D" },
 ] as const satisfies readonly {
   key: string;
   href: string;
   icon: GuideIconName;
-  tone: "accept" | "offer" | "auction";
+  tone: "accept" | "offer" | "auction" | "directOffer";
   badge: string;
 }[];
 
@@ -133,6 +135,22 @@ const auctionRules = [
   { key: "crossBid", icon: "globe" },
 ] as const satisfies readonly { key: string; icon: GuideIconName }[];
 
+// D. オファーの4ステップとくわしいルール（messages: directOffer.steps.<key> / directOffer.rules.<key>）。
+// /trade/offers/[streamerId] の画面どおり: コレクション → 欲しいカード → 相手 → 候補。
+const directOfferSteps = [
+  { key: "collection", icon: "cards" },
+  { key: "wanted", icon: "search" },
+  { key: "partner", icon: "user" },
+  { key: "candidates", icon: "swap" },
+] as const satisfies readonly { key: string; icon: GuideIconName }[];
+const directOfferRules = [
+  { key: "names", icon: "user" },
+  { key: "display", icon: "eye" },
+  { key: "limit", icon: "list" },
+  { key: "locked", icon: "lock" },
+  { key: "scope", icon: "cards" },
+] as const satisfies readonly { key: string; icon: GuideIconName }[];
+
 // ステータスチップ（messages: auction.rules.status.<key>）。ラベルは実画面と同じ
 // trade.auctionPhase* / trade.auctionBidUnsettleableBadge を使う。
 const phaseChips = [
@@ -169,6 +187,7 @@ const faqItems = [
   // 「コレクションが選べない（理由が表示される）」に置き換わった。
   { key: "wantNotSelectable", icon: "globe" },
   { key: "noCollections", icon: "cards" },
+  { key: "directOfferCollections", icon: "toggle" },
   { key: "notWantable", icon: "xCircle" },
   // #2117: 出品カードの配信者の「交換対象の制限」で候補が絞られる／無くなる。
   // 画面の案内文（createStep2RestrictedNotice / auctionBidRestrictedNotice）を
@@ -196,6 +215,7 @@ export default async function TradeGuidePage() {
   // 実画面の文言（ステータスチップ・タブ名・設定パネルなど）は、画面と同じ messages から取る。
   // ガイド用に言い換えを持つと、画面の文言を変えたときにガイドだけ古くなる。
   const tTrade = await getTranslations("trade");
+  const tDirectOffers = await getTranslations("directOffers");
   const tSettings = await getTranslations("tradeSettings");
   const tRestriction = await getTranslations("tradeWantedRestriction");
   const tCardManager = await getTranslations("cardManager");
@@ -279,7 +299,7 @@ export default async function TradeGuidePage() {
 
       <main className="container mx-auto max-w-4xl px-4 py-10 sm:py-12">
         {/* Intro */}
-        {/* 冒頭 - タイトル・導入・「どれを使う？」の3択・使う前に */}
+        {/* 冒頭 - タイトル・導入・「どれを使う？」の4択・使う前に */}
         <h1 className="mb-3 text-3xl font-bold text-white">
           {t("title")}
         </h1>
@@ -297,7 +317,7 @@ export default async function TradeGuidePage() {
 
         <section id="choose" className="mb-10 scroll-mt-8">
           <h2 className="mb-4 text-2xl font-semibold text-purple-400">{t("choose.title")}</h2>
-          {/* 3枚のカード全体が該当セクションへのリンク。縦に並べて、説明文を読み切れる幅を確保する */}
+          {/* 4枚のカード全体が該当セクションへのリンク。縦に並べて、説明文を読み切れる幅を確保する */}
           <div className="grid gap-3">
             {chooseCards.map(({ key, href, icon, tone, badge }) => (
               <ModeCard
@@ -379,7 +399,7 @@ export default async function TradeGuidePage() {
             <BoardTabsMock
               label={t("accept.boardLabel")}
               tradeButton={tTrade("collectionTradeButton")}
-              tabs={[tTrade("tabInChannel"), tTrade("tabCrossChannel"), tTrade("tabAuction")]}
+              tabs={[tTrade("tabInChannel"), tTrade("tabCrossChannel"), tTrade("tabAuction"), tTrade("tabDirectOffer")]}
               myTradesLink={tTrade("myTradesLink")}
             />
           </div>
@@ -523,6 +543,40 @@ export default async function TradeGuidePage() {
           </DetailsBox>
         </section>
 
+        {/* D. Direct offer */}
+        {/* D. 相手を選んで申し込む（オファー） */}
+        <section id="directOffer" className="mb-14 scroll-mt-8">
+          <SectionHeading icon="user" badge="D">
+            {t("directOffer.title")}
+          </SectionHeading>
+          <p className="mb-6 text-gray-300">{t("directOffer.lead")}</p>
+
+          <h3 className="mb-3 text-lg font-semibold text-white">{t("directOffer.steps.title")}</h3>
+          <FlowSteps
+            steps={directOfferSteps.map(({ key, icon }) => ({
+              icon,
+              title: t(`directOffer.steps.${key}.title`),
+              description: t(`directOffer.steps.${key}.description`, {
+                maxChoices: TRADE_REQUEST_MAX_CHOICES,
+              }),
+            }))}
+          />
+
+          <h3 className="mb-3 mt-8 text-lg font-semibold text-white">{t("directOffer.answer.title")}</h3>
+          <p className="text-gray-300">{t("directOffer.answer.description")}</p>
+
+          <DetailsBox summary={t("directOffer.rules.summary")}>
+            <RuleList
+              columns={1}
+              items={directOfferRules.map(({ key, icon }) => ({
+                key,
+                icon,
+                text: t(`directOffer.rules.${key}`, { maxOpen: TRADE_REQUEST_MAX_OPEN }),
+              }))}
+            />
+          </DetailsBox>
+        </section>
+
         {/* Troubleshooting */}
         {/* うまくいかないとき（表示された文言 → 理由 → 対処）。<details> のアコーディオンで JS 不要 */}
         <section id="faq" className="mb-14 scroll-mt-8">
@@ -571,6 +625,29 @@ export default async function TradeGuidePage() {
           </div>
           <div className="mb-10">
             <RuleList columns={1} items={iconLines("streamer.enable", [["off", "eyeOff"]])} />
+          </div>
+
+          <h3 className="mb-3 text-lg font-semibold text-white">{t("streamer.directOffer.title")}</h3>
+          <div className="mb-4">
+            <Breadcrumb
+              label={t("streamer.whereLabel")}
+              items={[
+                tHeader("userSettings"),
+                tAccount("collectionSharing.title"),
+                tDirectOffers("settings.title"),
+              ]}
+            />
+          </div>
+          <p className="mb-3 text-gray-300">{t("streamer.directOffer.description")}</p>
+          <div className="mb-10">
+            <RuleList
+              columns={1}
+              items={iconLines("streamer.directOffer", [
+                ["display", "eye"],
+                ["names", "user"],
+                ["off", "eyeOff"],
+              ])}
+            />
           </div>
 
           <h3 className="mb-3 text-lg font-semibold text-white">{t("streamer.wantable.title")}</h3>
@@ -661,7 +738,7 @@ export default async function TradeGuidePage() {
 }
 
 /**
- * Section title (h2) with a leading square. Sections A/B/C carry the same letter as the
+ * Section title (h2) with a leading square. Sections A to D carry the same letter as the
  * card that links to them (so "A" on the card and "A" on the heading match); the others
  * carry an icon. The page's h1 → h2 → h3 outline stays unbroken.
  */

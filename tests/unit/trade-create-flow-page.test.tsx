@@ -389,6 +389,11 @@ describe("/trade/new auction availability", () => {
       "href",
       "/trade/new?kind=auction",
     );
+    // オファーは相手を選ぶ専用画面へ進む（この作成フローの kind ではない）。
+    expect(screen.getByRole("link", { name: /createKindDirectOffer/ })).toHaveAttribute(
+      "href",
+      "/trade?tab=offers",
+    );
   });
 
   it("shows the same 'not available yet' notice as the auction board when auctions are unavailable", async () => {
