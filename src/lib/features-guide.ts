@@ -25,6 +25,7 @@ import {
   UPLOAD_CONFIG,
 } from "@/lib/constants";
 import { MAX_GACHA_SOUND_RULES } from "@/lib/gacha-sound-rules";
+import { MAX_GIF_EXTENDED_DISPLAY_MS } from "@/lib/overlay-display-duration";
 import {
   PLAN_MAX_IMAGE_WIDTH,
   PLAN_MAX_UPLOAD_SIZE,
@@ -81,7 +82,7 @@ const allFeatureSections = [
   },
   {
     key: "trade",
-    items: ["overview", "directOffer", "settings", "wanted"],
+    items: ["overview", "directOffer", "request", "settings", "wanted"],
     href: "/guide/trade",
   },
   {
@@ -199,6 +200,8 @@ export const placeholderValues = {
   maxDrawCount: MAX_GUARANTEED_COUNT,
   maxGuaranteed: MAX_GUARANTEED_COUNT,
   maxSoundRules: MAX_GACHA_SOUND_RULES,
+  // GIFカードの表示時間を延ばす上限。オーバーレイが実際に使う定数から秒に直す。
+  gifMaxSeconds: MAX_GIF_EXTENDED_DISPLAY_MS / 1000,
   soundMaxMb: SOUND_UPLOAD_CONFIG.MAX_FILE_SIZE / BYTES_PER_MB,
   soundFormats: SOUND_UPLOAD_CONFIG.ALLOWED_EXTENSIONS.map((extension) => extension.toUpperCase()).join(", "),
   albumMin: ALBUM_GRID_SIZE_MIN,

@@ -14,7 +14,13 @@ import {
   TRADE_MAX_ACTIVE_BIDS,
   TRADE_MAX_BID_QUANTITY,
 } from "@/lib/trade-auction";
-import { TRADE_REQUEST_MAX_CHOICES, TRADE_REQUEST_MAX_OPEN } from "@/lib/trade-request-limits";
+import {
+  TRADE_REQUEST_MAX_ACTIVE_PROPOSALS,
+  TRADE_REQUEST_MAX_CHOICE_QUANTITY,
+  TRADE_REQUEST_MAX_CHOICES,
+  TRADE_REQUEST_MAX_OPEN,
+  TRADE_REQUEST_MAX_PROPOSALS_PER_REQUEST,
+} from "@/lib/trade-request-limits";
 import PublicFooter from "@/components/PublicFooter";
 import AuctionTimeline from "@/components/trade-guide/AuctionTimeline";
 import BoardTabsMock from "@/components/trade-guide/BoardTabsMock";
@@ -47,11 +53,11 @@ import {
 
 export const metadata: Metadata = {
   title: "Card Trading Guide - TwiCa",
-  description: "How to use TwiCa card trading: regular listings, auctions and streamer settings.",
+  description: "How to use TwiCa card trading: regular listings, auctions, direct offers, requests and streamer settings.",
 };
 
 // このページは「やりたいこと」の順（応じる → 欲しいカードを指定して出品 → オークション →
-// オファー → うまくいかないとき → 配信者向け）に並べる。文言はすべて messages の
+// オファー → 募集 → うまくいかないとき → 配信者向け）に並べる。文言はすべて messages の
 // tradeGuidePage.<セクション>.<キー> から取得する（tsx に文言を持たない）。下の配列は
 // 「どの文言キーをどの順に、どのアイコンで描くか」だけを持ち、
 // tests/unit/public-help-pages.test.ts の同期テストが、配列とメッセージ（ja/en 両方）の
@@ -74,18 +80,19 @@ export const metadata: Metadata = {
 // /guide・フッター・トップページからは直接リンクしない（案内は /guide/features に集約し、
 // 手順とルールの詳細は重複して書かず、このページへ誘導する）。
 
-// 冒頭の「どれを使う？」4択（messages: choose.<key>.{title,description}）。
+// 冒頭の「どれを使う？」5択（messages: choose.<key>.{title,description}）。
 // badge は対応するセクション見出しの文字と同じ。
 const chooseCards = [
   { key: "accept", href: "#accept", icon: "search", tone: "accept", badge: "A" },
   { key: "offer", href: "#offer", icon: "swap", tone: "offer", badge: "B" },
   { key: "auction", href: "#auction", icon: "gavel", tone: "auction", badge: "C" },
   { key: "directOffer", href: "#directOffer", icon: "user", tone: "directOffer", badge: "D" },
+  { key: "request", href: "#request", icon: "plusCircle", tone: "request", badge: "E" },
 ] as const satisfies readonly {
   key: string;
   href: string;
   icon: GuideIconName;
-  tone: "accept" | "offer" | "auction" | "directOffer";
+  tone: "accept" | "offer" | "auction" | "directOffer" | "request";
   badge: string;
 }[];
 
@@ -149,6 +156,22 @@ const directOfferRules = [
   { key: "limit", icon: "list" },
   { key: "locked", icon: "lock" },
   { key: "scope", icon: "cards" },
+] as const satisfies readonly { key: string; icon: GuideIconName }[];
+
+// E. 募集の3ステップとくわしいルール（messages: request.steps.<key> / request.rules.<key>）。
+// 「候補カードを指定する」と「相手に提案してもらう」は途中まで同じ手順なので1本にまとめ、
+// 応じる側だけ方法が違うので request.answer.{choice,propose} に分けて説明する。
+const requestSteps = [
+  { key: "open", icon: "plusCircle" },
+  { key: "mode", icon: "list" },
+  { key: "cards", icon: "cards" },
+] as const satisfies readonly { key: string; icon: GuideIconName }[];
+const requestRules = [
+  { key: "limit", icon: "list" },
+  { key: "proposals", icon: "user" },
+  { key: "locked", icon: "lock" },
+  { key: "scope", icon: "globe" },
+  { key: "names", icon: "eye" },
 ] as const satisfies readonly { key: string; icon: GuideIconName }[];
 
 // ステータスチップ（messages: auction.rules.status.<key>）。ラベルは実画面と同じ
@@ -299,7 +322,7 @@ export default async function TradeGuidePage() {
 
       <main className="container mx-auto max-w-4xl px-4 py-10 sm:py-12">
         {/* Intro */}
-        {/* 冒頭 - タイトル・導入・「どれを使う？」の4択・使う前に */}
+        {/* 冒頭 - タイトル・導入・「どれを使う？」の5択・使う前に */}
         <h1 className="mb-3 text-3xl font-bold text-white">
           {t("title")}
         </h1>
@@ -317,7 +340,7 @@ export default async function TradeGuidePage() {
 
         <section id="choose" className="mb-10 scroll-mt-8">
           <h2 className="mb-4 text-2xl font-semibold text-purple-400">{t("choose.title")}</h2>
-          {/* 4枚のカード全体が該当セクションへのリンク。縦に並べて、説明文を読み切れる幅を確保する */}
+          {/* 5枚のカードは、それぞれ全体が該当セクションへのリンク。縦に並べて、説明文を読み切れる幅を確保する */}
           <div className="grid gap-3">
             {chooseCards.map(({ key, href, icon, tone, badge }) => (
               <ModeCard
@@ -577,6 +600,54 @@ export default async function TradeGuidePage() {
           </DetailsBox>
         </section>
 
+        {/* E. Request */}
+        {/* E. 欲しいカードを募集する（募集） */}
+        <section id="request" className="mb-14 scroll-mt-8">
+          <SectionHeading icon="plusCircle" badge="E">
+            {t("request.title")}
+          </SectionHeading>
+          <p className="mb-6 text-gray-300">{t("request.lead")}</p>
+
+          <h3 className="mb-3 text-lg font-semibold text-white">{t("request.steps.title")}</h3>
+          <FlowSteps
+            steps={requestSteps.map(({ key, icon }) => ({
+              icon,
+              title: t(`request.steps.${key}.title`),
+              description: t(`request.steps.${key}.description`, {
+                maxChoices: TRADE_REQUEST_MAX_CHOICES,
+                maxChoiceQuantity: TRADE_REQUEST_MAX_CHOICE_QUANTITY,
+              }),
+            }))}
+          />
+
+          <h3 className="mb-3 mt-8 text-lg font-semibold text-white">{t("request.answer.title")}</h3>
+          <RuleList
+            columns={1}
+            items={iconLines("request.answer", [
+              ["choice", "cards"],
+              ["propose", "swap"],
+            ])}
+          />
+
+          <h3 className="mb-3 mt-8 text-lg font-semibold text-white">{t("request.pick.title")}</h3>
+          <p className="text-gray-300">{t("request.pick.description")}</p>
+
+          <DetailsBox summary={t("request.rules.summary")}>
+            <RuleList
+              columns={1}
+              items={requestRules.map(({ key, icon }) => ({
+                key,
+                icon,
+                text: t(`request.rules.${key}`, {
+                  maxOpen: TRADE_REQUEST_MAX_OPEN,
+                  maxProposals: TRADE_REQUEST_MAX_ACTIVE_PROPOSALS,
+                  maxProposalsPerRequest: TRADE_REQUEST_MAX_PROPOSALS_PER_REQUEST,
+                }),
+              }))}
+            />
+          </DetailsBox>
+        </section>
+
         {/* Troubleshooting */}
         {/* うまくいかないとき（表示された文言 → 理由 → 対処）。<details> のアコーディオンで JS 不要 */}
         <section id="faq" className="mb-14 scroll-mt-8">
@@ -738,7 +809,7 @@ export default async function TradeGuidePage() {
 }
 
 /**
- * Section title (h2) with a leading square. Sections A to D carry the same letter as the
+ * Section title (h2) with a leading square. Sections A to E carry the same letter as the
  * card that links to them (so "A" on the card and "A" on the heading match); the others
  * carry an icon. The page's h1 → h2 → h3 outline stays unbroken.
  */
