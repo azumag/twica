@@ -9,6 +9,7 @@ import { countCharacters } from "@/lib/text-utils";
 import { MAX_COLLECTION_NAME_LENGTH } from "@/lib/validation/collection-name";
 import { parseMaintenanceError } from "@/lib/maintenance/client";
 import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
+import BotLinkPanel from "./BotLinkPanel";
 import { useChatReauthorization } from "@/lib/twitch/use-chat-reauthorization";
 import { parseTwitchAuthorizationResponse } from "@/lib/twitch/authorization-response";
 import {
@@ -362,6 +363,13 @@ export default function ChatAnnouncementSettings({
     }
   }, [t]);
 
+  const handleBotLinked = useCallback((name: string) => {
+    setBotConnected(true);
+    setBotDisplayName(name);
+    // 解除時と同じく、dashboard 側の送信可否表示も更新する
+    router.refresh();
+  }, [router]);
+
   const handleDisconnectBot = useCallback(async () => {
     setBotDisconnecting(true);
     setMessage("");
@@ -587,6 +595,9 @@ export default function ChatAnnouncementSettings({
             </button>
           )}
         </div>
+        {!botConnected && (
+          <BotLinkPanel disabled={isMaintenanceBlocked} onConnected={handleBotLinked} />
+        )}
       </div>
 
       <div className={`space-y-4 ${!canSendChat ? "opacity-50 pointer-events-none" : ""}`}>

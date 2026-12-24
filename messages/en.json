@@ -620,6 +620,21 @@
       "title": "Sender Account",
       "description": "Without another account connected, messages are sent from your streamer account. When you start linking, Twitch opens authorization with the account currently signed in on Twitch. To send from a different account, switch accounts on Twitch before linking.",
       "connectedAs": "Sending as {name}"
+    },
+    "botLink": {
+      "description": "Link an account without signing out of Twitch in this browser. Copy the link, open it in another browser or a private window, and authorize with the account you want to send from. The link works once and expires in 10 minutes.",
+      "copy": "Copy linking URL",
+      "copied": "Link copied. Open it in another browser.",
+      "copyManually": "Copy the link below and open it in another browser.",
+      "urlLabel": "Linking URL",
+      "waiting": "Waiting for authorization in the other browser...",
+      "confirmQuestion": "Use {name} as the chat sender account?",
+      "confirm": "Use this account",
+      "cancel": "Cancel",
+      "expired": "The linking URL has expired. Please copy a new one.",
+      "issueFailed": "Could not create a linking URL. Please try again later.",
+      "confirmFailed": "Could not finish linking. Please copy a new linking URL and start over.",
+      "cancelFailed": "Failed to cancel"
     }
   },
   "chatDeliveryWarning": {
@@ -3282,6 +3297,21 @@
       "saveFailed": "Failed to save",
       "unavailable": "This setting cannot be saved right now (pending rollout). Please try again later.",
       "invalid": "Enter whole numbers of 2 or more, in ascending order."
+    }
+  },
+  "botLinkPage": {
+    "title": "Link a chat sender account",
+    "description": "This lets {name} use your Twitch account to send chat announcements from TwiCa.",
+    "switchHint": "Before continuing, sign in to Twitch in this browser with the account you want to send from.",
+    "warning": "If you authorize, the streamer can send chat messages under your account name. If you were not expecting this link, close this page.",
+    "start": "Authorize with Twitch",
+    "startFailed": "Could not start. If the link has expired, copy a new one from the streamer's settings page.",
+    "done": "Authorization complete. Return to the TwiCa settings page in your original browser, check the account name, and confirm.",
+    "expired": "This link has already been used or has expired. Copy a new one from the TwiCa settings page.",
+    "results": {
+      "cancelled": "Authorization was cancelled.",
+      "same_account": "You authorized with the streamer's own account. Switch Twitch in this browser to the account you want to send from.",
+      "failed": "Linking failed. Please try again."
     }
   }
 }

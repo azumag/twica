@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger.server'
 import { getBaseUrl } from '@/lib/url-utils'
 import { signSession } from '@/lib/session'
 import { handleLinkedAccountCallback } from '@/lib/twitch/linked-account-auth'
+import { handleBotLinkCallback } from '@/lib/twitch/bot-link'
 import { guardWriteRedirect } from '@/lib/maintenance/guard'
 // DB アクセスは PlanetScale の単一接続へ統一する。
 import { and, eq, isNull } from 'drizzle-orm'
@@ -291,6 +292,20 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get('code')
   const state = searchParams.get('state')
   const error = searchParams.get('error')
+  const cookieStore = await cookies()
+
+  // 別ブラウザ用の連携リンク。許可画面でのキャンセル（error 付き）もリンクの画面へ戻すため、
+  // 共通のエラー処理より先に判定する。通常ログインには進まず、セッションも変更しない。
+  const [botLinkState, botLinkToken] =
+    cookieStore.get(COOKIE_NAMES.BOT_LINK_STATE)?.value?.split('.') ?? []
+  if (state && botLinkToken && state === botLinkState) {
+    return handleBotLinkCallback({
+      baseUrl,
+      token: botLinkToken,
+      code: error ? null : code,
+      redirectUri: `${baseUrl}/api/auth/twitch/callback`,
+    })
+  }
 
   if (error) {
     return NextResponse.redirect(
@@ -308,7 +323,6 @@ export async function GET(request: NextRequest) {
   }
 
   // Verify state
-  const cookieStore = await cookies()
   const storedBotState = cookieStore.get(COOKIE_NAMES.BOT_AUTH_STATE)?.value
   if (storedBotState && state === storedBotState) {
     const redirectUri = `${baseUrl}/api/auth/twitch/callback`
