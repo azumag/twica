@@ -78,7 +78,11 @@ function step(name: string) {
 }
 
 function tile(region: HTMLElement, cardName: string) {
-  return within(region).getByRole("button", { name: new RegExp(cardName) });
+  // 選択中のカードには枚数の増減ボタンが付き、その aria-label にもカード名が入る。
+  // カード本体のタイルは aria-pressed を持つので、それで絞り込む。
+  return within(region)
+    .getAllByRole("button", { name: new RegExp(cardName) })
+    .find((element) => element.hasAttribute("aria-pressed"))!;
 }
 
 describe("TradeCreateForm (#727 §6.5)", () => {

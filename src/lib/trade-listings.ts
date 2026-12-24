@@ -86,9 +86,20 @@ async function loadListings(
   return requests.map((request) => toListingDto(request, context));
 }
 
-/** SQL の ORDER BY created_at DESC, id DESC と同じ順。 */
-function newestFirst(a: TradeOfferDto, b: TradeOfferDto): number {
-  const byTime = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+/** 秒の小数部を6桁にそろえた文字列（"…:03.12+00:00" → "120000"）。 */
+function microseconds(value: string): string {
+  return (/\.(\d+)/.exec(value)?.[1] ?? "").padEnd(6, "0");
+}
+
+/**
+ * SQL の ORDER BY created_at DESC, id DESC と同じ順。DB の時刻はマイクロ秒まであり、
+ * Date.parse はミリ秒に丸めるので、同じミリ秒の行は小数部で比べる。順が SQL とずれると、
+ * ページの境目で別の行を落とし、同じ行を次のページにもう一度出してしまう。
+ */
+export function newestFirst(a: TradeOfferDto, b: TradeOfferDto): number {
+  const byTime =
+    Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    || Number(microseconds(b.createdAt)) - Number(microseconds(a.createdAt));
   if (byTime !== 0) return byTime;
   return a.id === b.id ? 0 : a.id < b.id ? 1 : -1;
 }

@@ -295,7 +295,8 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
       WHERE user_id = ${seller.id}::uuid AND card_id = ${B}::uuid
         AND NOT public.trade_copy_locked(id)
       ORDER BY obtained_at, id LIMIT 25`;
-    const snapshot = sql!.json({ name: "Card", rarity: "common", imageUrl: null });
+    // drizzle() が同じクライアントの json 変換を素通しに差し替えるので、sql.json は使えない。
+    const snapshot = JSON.stringify({ name: "Card", rarity: "common", imageUrl: null });
     for (const [index, copy] of copies.entries()) {
       await sql!`
         INSERT INTO trade_offers (
@@ -303,7 +304,8 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
           wanted_card_id, wanted_streamer_id, offered_card_snapshot, wanted_card_snapshot,
           status, created_at
         ) VALUES (
-          ${seller.id}, ${copy.id as string}, ${B}, ${S1}, ${A}, ${S1}, ${snapshot}, ${snapshot},
+          ${seller.id}, ${copy.id as string}, ${B}, ${S1}, ${A}, ${S1},
+          ${snapshot}::text::jsonb, ${snapshot}::text::jsonb,
           'open', now() + interval '1 hour' - make_interval(mins => ${index}::int)
         )`;
     }
@@ -345,6 +347,26 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     // 別チャネルのボードとクロスチャネルのタブには出ない。
     const cross = await listTradeBoardListings({ streamerId: S1, scope: "cross_channel", page: 1 });
     expect(cross.offers.some((offer) => offer.id === listingId)).toBe(false);
+
+    // 配信者が未所持カードを非公開にしても、出品者本人の候補つき出品はボードから消えない
+    // （通常出品と同じ例外）。所持していない第三者には見えないまま。
+    const stranger = await newUser("merge-stranger");
+    await sql!`UPDATE streamers SET show_unowned_cards = FALSE WHERE id = ${S1}::uuid`;
+    const ownBoard = await listTradeBoardListings({
+      streamerId: S1,
+      scope: "in_channel",
+      page: 2,
+      twitchUserId: seller.twitch,
+    });
+    expect(ownBoard.offers.map((offer) => offer.id)).toContain(listingId);
+    const strangerBoard = await listTradeBoardListings({
+      streamerId: S1,
+      scope: "in_channel",
+      page: 2,
+      twitchUserId: stranger.twitch,
+    });
+    expect(strangerBoard.offers.some((offer) => offer.id === listingId)).toBe(false);
+    await sql!`UPDATE streamers SET show_unowned_cards = TRUE WHERE id = ${S1}::uuid`;
 
     const mine = await listMyTradeListings(seller.twitch, { status: "open", page: 2 });
     expect(mine.offers).toHaveLength(6);

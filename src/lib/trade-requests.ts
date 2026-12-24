@@ -370,7 +370,12 @@ function toUserSummary(row: JoinedUser): TradeUserSummary | null {
  * 既存 cardVisibleTo() と同じ規則を行・画像のマスク前判定として SQL に埋め込む。
  * 相関先の別名は固定で、他の副問合せと衝突しないよう固有の名前を使う。
  */
-function cardVisibleSql(cardIdExpr: SQL, viewerUserId: SQL | null): SQL {
+function cardVisibleSql(
+  cardIdExpr: SQL,
+  viewerUserId: SQL | null,
+  /** 所持していなくても見えるとみなす追加の条件（ログイン閲覧者だけに効く）。 */
+  alsoVisible: SQL = sql`FALSE`,
+): SQL {
   if (!viewerUserId) {
     return sql<boolean>`EXISTS (
       SELECT 1
@@ -391,6 +396,7 @@ function cardVisibleSql(cardIdExpr: SQL, viewerUserId: SQL | null): SQL {
       AND req_visible_card.is_active = TRUE
       AND (
         req_visible_streamer.show_unowned_cards = TRUE
+        OR ${alsoVisible}
         OR EXISTS (
           SELECT 1
           FROM ${userCardsTable} AS req_visible_owned
@@ -406,18 +412,23 @@ function cardVisibleSql(cardIdExpr: SQL, viewerUserId: SQL | null): SQL {
  * status = 'open' はここに含めない（詳細は当事者に終了済みも見せるため、呼び出し側で扱う）。
  */
 function requestPublicConditions(viewerUserId: SQL | null, withoutWantable: boolean): SQL[] {
+  // 自分の募集・出品は、配信者があとから未所持カードを非公開にしても一覧から消さない
+  // （通常出品の openOfferConditions と同じ例外。無効になったカードは対象外のまま）。
+  const isOwn = viewerUserId
+    ? sql`${qualifiedColumn(tradeRequestsTable.requester_user_id)} = ${viewerUserId}`
+    : undefined;
   const choiceVisible = sql<boolean>`NOT EXISTS (
     SELECT 1
     FROM ${tradeRequestChoicesTable} AS req_choice_visible
     WHERE req_choice_visible.request_id = ${qualifiedColumn(tradeRequestsTable.id)}
       AND (
         req_choice_visible.card_id IS NULL
-        OR NOT ${cardVisibleSql(sql`req_choice_visible.card_id`, viewerUserId)}
+        OR NOT ${cardVisibleSql(sql`req_choice_visible.card_id`, viewerUserId, isOwn)}
       )
   )`;
   return [
     ...wantedCardGates(withoutWantable),
-    cardVisibleSql(qualifiedColumn(tradeRequestsTable.wanted_card_id), viewerUserId),
+    cardVisibleSql(qualifiedColumn(tradeRequestsTable.wanted_card_id), viewerUserId, isOwn),
     or(
       eq(tradeRequestsTable.mode, "open"),
       and(eq(tradeRequestsTable.mode, "choice"), choiceGate(), choiceVisible)!,

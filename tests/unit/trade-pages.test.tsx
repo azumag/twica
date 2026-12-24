@@ -939,6 +939,7 @@ describe("/trade hub requests tab (20261222120000)", () => {
     expect(mocks.listTradeRequests).toHaveBeenCalledWith({
       twitchUserId: "viewer-1",
       page: expected,
+      mode: "open",
     });
   });
 
