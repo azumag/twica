@@ -81,7 +81,7 @@ const allFeatureSections = [
   },
   {
     key: "trade",
-    items: ["overview", "settings", "wanted"],
+    items: ["overview", "directOffer", "settings", "wanted"],
     href: "/guide/trade",
   },
   {

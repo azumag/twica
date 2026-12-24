@@ -123,6 +123,7 @@
     },
     "confirmations": {
       "deleteCard": "このカードを削除しますか？",
+      "discordImageUrl": "この画像はDiscordのリンクです。約24時間で期限が切れ、画像が表示されなくなります。画像ファイルを直接アップロードすることをおすすめします。このまま保存しますか？",
       "fullDeleteCard": "このカードを完全に削除しますか？\n\n⚠️ 既にこのカードを持っているユーザーの手持ちからも削除されます。"
     },
     "messages": {
@@ -511,6 +512,7 @@
     },
     "form": {
       "selectFile": "効果音ファイルを選択",
+      "replaceHint": "アップロードすると既存の効果音が置き換わります（追加は支援プラン以上の機能です）",
       "fileRequirements": "対応形式: {formats} | 最大サイズ: {maxSize}",
       "currentSound": "現在の効果音",
       "enableSound": "効果音を有効にする",
@@ -562,7 +564,7 @@
       "deployWindow": "効果音ルール機能が準備中のため、変更は保存できませんでした。しばらくしてから再度お試しください。"
     },
     "confirmDelete": "この効果音を削除しますか？",
-    "premiumRequired": "複数効果音・ターゲット指定は助力プラン以上の機能です。"
+    "premiumRequired": "複数効果音・ターゲット指定は助力プラン以上の機能です。制限を超える追加・変更は保存されませんでしたが、既存ルールの編集と削除は反映されています。"
   },
   "chatAnnouncementSettings": {
     "title": "チャット通知設定",
@@ -580,7 +582,7 @@
       "templatePlaceholder": "@'{'user'}' が【'{'rarity'}'】'{'card'}' を獲得しました！",
       "multiTemplate": "N連ガチャ用テンプレート（任意）",
       "multiTemplatePlaceholder": "@'{'user'}' が'{'draws'}'連ガチャで '{'rarityCounts'}' を獲得しました！'{'cards'}'",
-      "placeholderHelp": "使用可能なプレースホルダー: '{'user'}'=ユーザー名, '{'card'}'=先頭カード名, '{'rarity'}'=レアリティ, '{'num'}'=所持枚数, '{'unique'}'=所持種類数（全パック合計）, '{'all'}'=全種類数（全パック合計）, '{'packUnique'}'=獲得カードが属するパック内の所持種類数, '{'packAll'}'=そのパックの全種類数, '{'detail'}'=カード説明, '{'url'}'=コレクションURL, '{'packName'}'=先頭カードが属するパック名（未分類カードはデフォルトパックの表示名。デフォルトパック名を設定していない場合は「デフォルトパック」固定表示）",
+      "placeholderHelp": "使用可能なプレースホルダー: '{'user'}'=ユーザー名, '{'card'}'=先頭カード名, '{'rarity'}'=レアリティ, '{'num'}'=所持枚数, '{'unique'}'=所持種類数（全パック合計）, '{'all'}'=全種類数（全パック合計）, '{'packUnique'}'=獲得カードが属するパック内の所持種類数, '{'packAll'}'=そのパックの全種類数, '{'detail'}'=カード説明, '{'url'}'=コレクションURL, '{'packName'}'=先頭カードが属するパック名（未分類カードはデフォルトパックの表示名。デフォルトパック名を設定していない場合は「デフォルトパック」固定表示。生成される文言は言語設定（日本語／英語）に従います）",
       "multiPlaceholderHelp": "N連用: '{'draws'}'=抽選回数, '{'rarityCounts'}'=レアリティ別枚数（例: レアx3、コモンx3）, '{'cards'}'=カード名一覧, '{'newCards'}'=今回初めて獲得したカード名一覧, '{'newCardsOrNone'}'=今回初めて獲得したカード名一覧（初入手がないと正常に判定できた場合は「なし」）, '{'newCardCount'}'=今回初めて獲得したカード種類数（カード名系のプレースホルダーはテンプレートに書いたものだけが表示されます。カード名一覧を出したい場合は '{'cards'}' などを書き、書かなければ表示されません。初入手情報を取得できない場合は空文字に置き換わります）",
       "previewLength": "プレビュー文字数: {current} / {max}文字"
     },
@@ -662,8 +664,7 @@
       "saving": "保存中..."
     },
     "errors": {
-      "saveFailed": "設定の保存に失敗しました",
-      "deployWindow": "この設定はまだ反映待ちです。少し待ってから再度お試しください。"
+      "saveFailed": "設定の保存に失敗しました"
     }
   },
   "albumDisplaySettings": {
@@ -747,7 +748,7 @@
   },
   "trade": {
     "hubTitle": "トレード",
-    "hubTabsLabel": "トレードと交換所の切り替え",
+    "hubTabsLabel": "トレード画面の切り替え",
     "hubTabTrade": "トレード",
     "hubTabExchange": "交換所",
     "hubExchangeTitle": "交換所がある配信者",
@@ -792,6 +793,7 @@
     "acceptButtonAllListed": "交換可能な手持ちが足りません（出品中・入札中）",
     "acceptButtonNotEnough": "枚数が足りません",
     "acceptButtonLoginRequired": "ログインして応じる",
+    "ownedCountBadge": "所持: {count}枚",
     "autoSelectNotice": "{count, plural, =1 {※複数所持時は最も古い1枚が自動選択されます} other {※所持カードのうち最も古い#枚が自動選択されます}}",
     "ownOfferBadge": "自分の出品",
     "ownOfferManageLink": "キャンセルはマイトレードから",
@@ -1052,13 +1054,228 @@
     "collectionSortLabel": "並び替え",
     "collectionSortNewest": "新着順",
     "collectionSortEndingSoon": "締切が近い順",
-    "collectionSortHelp": "締切が近い順はオークションにだけ適用されます"
+    "collectionSortHelp": "締切が近い順はオークションにだけ適用されます",
+    "hubTabRequests": "募集",
+    "hubRequestsTitle": "トレード募集",
+    "requestsLoadError": "募集一覧を取得できませんでした",
+    "requestsTitle": "募集一覧",
+    "requestsEmpty": "応じられる募集はまだありません",
+    "requestsPager": "募集一覧のページ送り",
+    "requestsPreviousPage": "前へ",
+    "requestsNextPage": "次へ",
+    "requestsHelp": "欲しいカードを募集したり、相手の募集に候補や提案で応じたりできます",
+    "requestCreateButton": "募集する",
+    "myRequestsTitle": "自分の募集・提案",
+    "myRequestsEmpty": "自分の募集・提案はまだありません",
+    "myProposalsTitle": "自分の提案",
+    "requestListedNotice": "募集しました",
+    "createKindRequest": "募集",
+    "createKindRequestHelp": "欲しいカードと、渡せる候補カード（または相手からの提案）を指定します",
+    "createRequestModeTitle": "募集のしかた",
+    "createRequestModeLabel": "未選択",
+    "createRequestModeChoice": "候補カードを指定する",
+    "createRequestModeChoiceHelp": "欲しいカードAと、渡せる候補カード（最大5種類・各1〜200枚）を指定。相手が候補から1種類選んで成立します",
+    "createRequestModeOpen": "相手に提案してもらう",
+    "createRequestModeOpenHelp": "欲しいカードAだけを募集。Aを持っている人から「Aの代わりにBが欲しい」という提案を受け取ります",
+    "createFlowStepGiveCandidates": "候補カードのコレクション",
+    "createFlowStepWantedCard": "欲しいカードのコレクション",
+    "createRequestWantedCollectionTitle": "欲しいカードのコレクション",
+    "createRequestWantedCardLabel": "{streamer} で欲しいカード",
+    "createRequestWantedCardHelp": "この募集で受け取りたいカードを1枚選びます",
+    "createRequestNoWantedCards": "このコレクションで選べる欲しいカードがありません",
+    "createRequestSelectWantedCard": "欲しいカードを選択",
+    "createRequestCandidateLabel": "渡せる候補カード（{streamer}）",
+    "createRequestCandidateHelp": "候補は最大{max}種類まで。各候補は1〜200枚で指定でき、相手はこの中から1種類選んで応じます",
+    "createRequestCandidateQuantityLabel": "{name} の枚数",
+    "createRequestCandidateQuantityDecrease": "{name} の枚数を1枚減らす",
+    "createRequestCandidateQuantityIncrease": "{name} の枚数を1枚増やす",
+    "createRequestCandidateQuantityHint": "最大{max}枚",
+    "createRequestNoCandidates": "候補に出せるカードがありません（空きコピーがありません）",
+    "createRequestSameCard": "欲しいカードと同じです",
+    "createRequestCandidateSelected": "候補に選択中",
+    "createRequestChooseCandidate": "候補に選ぶ",
+    "createRequestSubmit": "募集する",
+    "createRequestSubmitting": "募集中...",
+    "requestModeChoiceBadge": "候補から選択",
+    "requestModeOpenBadge": "提案受付中",
+    "requestStatusOpen": "募集中",
+    "requestStatusCompleted": "成立済み",
+    "requestStatusCancelled": "キャンセル済み",
+    "requestOwnBadge": "自分の募集",
+    "requestWantedLabel": "欲しいカード",
+    "requestChoicesLabel": "渡せる候補",
+    "requestDetailLink": "詳細を見る",
+    "requestDetailTitle": "募集詳細",
+    "requestBackToHub": "募集一覧に戻る",
+    "requestCancelButton": "募集をキャンセル",
+    "requestCancelling": "キャンセル中...",
+    "requestCancelConfirm": "この募集をキャンセルしますか？",
+    "requestChoicesTitle": "候補から1種類選んで応じる",
+    "requestChoicesHelp": "欲しいカード1枚を渡して、選んだ候補を表示の枚数ぶん受け取ります",
+    "requestAcceptChoiceButton": "選んだ候補で応じる",
+    "requestWantedUnavailable": "この募集には現在応じられません",
+    "requestOpenProposalsTitle": "提案で応じる",
+    "requestOpenProposalsHelp": "欲しいカードを出して、代わりに受け取りたいカードを提案できます",
+    "requestProposalNeedCard": "この募集に提案するには、欲しいカードを1枚所持している必要があります",
+    "requestProposalAllListed": "欲しいカードの空きコピーがありません（出品中・入札中）",
+    "requestProposalNoCards": "提案できるカードがありません",
+    "requestProposalHelp": "「{wanted}」を出して、代わりに欲しいカードを選んで提案します",
+    "requestProposalCollectionLabel": "求めるカードのコレクション",
+    "requestProposalWantedCardLabel": "{streamer} で求めるカード",
+    "requestProposalSelectCard": "カードを選択",
+    "requestProposalSubmit": "提案する",
+    "requestProposalSubmitting": "提案中...",
+    "requestProposalCreated": "提案しました",
+    "requestProposalInvalid": "この提案からは成立できません",
+    "requestMyProposalTitle": "あなたの提案",
+    "requestProposalsTitle": "届いた提案",
+    "requestProposalsHelp": "採用する提案を1つ選ぶと、提案のカードと交換します",
+    "requestProposalsEmpty": "まだ提案はありません",
+    "requestProposalAcceptButton": "この提案を採用する",
+    "requestProposalOfferedLabel": "募集の欲しいカード",
+    "requestProposalWantedLabel": "提案の求めるカード",
+    "requestProposalStatusActive": "提案中",
+    "requestProposalStatusWon": "採用されました",
+    "requestProposalStatusLost": "他の提案が採用されました",
+    "requestProposalStatusWithdrawn": "取り下げ済み",
+    "requestProposalStatusCancelled": "キャンセル済み",
+    "requestProposalWithdrawButton": "提案を取り下げる",
+    "requestProposalWithdrawing": "取り下げ中...",
+    "requestProposalWithdrawConfirm": "この提案を取り下げますか？",
+    "errorTradeRequestNotFound": "募集が見つかりません",
+    "errorTradeRequestNotOpen": "この募集は終了しています",
+    "errorTradeRequestUnavailable": "この募集は現在応じられません",
+    "errorTradeRequestLimit": "進行中の募集とオファーの上限に達しています（合計で最大10件）",
+    "errorTradeRequestIdConflict": "操作が競合しました。再読み込みして再試行してください",
+    "errorTradeRequestSelfAction": "自分の募集には応じられません",
+    "errorTradeRequestBusy": "混雑しています。しばらくしてから再試行してください",
+    "errorProposalNotFound": "提案が見つかりません",
+    "errorProposalNotActive": "この提案は現在有効ではありません",
+    "errorProposalAlreadyExists": "この募集には既に提案しています",
+    "errorProposalInvalid": "この提案からは成立できません",
+    "errorProposalLimit": "提案数の上限に達しています",
+    "directOfferListedNotice": "オファーを送りました",
+    "hubTabOffers": "オファー",
+    "tabDirectOffer": "オファー",
+    "createKindDirectOffer": "オファー",
+    "createKindDirectOfferHelp": "欲しいカードを持っている人を探して、交換を申し込みます",
+    "errorDirectOfferDisabled": "この配信者はオファーを許可していません",
+    "errorDirectOfferNotReady": "オファー機能は準備中です。しばらくしてから再試行してください",
+    "errorDirectOfferNotFound": "オファーが見つかりません",
+    "errorDirectOfferNotOpen": "このオファーはすでに終了しています",
+    "errorDirectOfferUnavailable": "このオファーは今は成立できません。別の候補を選ぶか、時間をおいてください",
+    "errorDirectOfferLimit": "進行中のオファーと募集の上限に達しています（合計で最大10件）",
+    "errorDirectOfferAlreadySent": "この相手には、同じカードのオファーをすでに送っています",
+    "errorDirectOfferRecipientUnavailable": "この相手には今はオファーできません。相手を選び直してください",
+    "errorDirectOfferConflict": "前の操作と内容が食い違っています。ページを読み込み直してください"
+  },
+  "directOffers": {
+    "backToHub": "オファーの一覧に戻る",
+    "createTitle": "オファーを送る",
+    "loadError": "オファーの情報を取得できませんでした。時間をおいて読み込み直してください",
+    "collectionUnavailable": "このコレクションではオファーを使えません",
+    "stepCollection": "コレクション",
+    "stepWanted": "欲しいカード",
+    "stepPartner": "相手",
+    "wantedTitle": "欲しいカードを選ぶ",
+    "wantedHelp": "ほかの人が持っているカードだけを表示しています。",
+    "wantedEmpty": "いまオファーできるカードがありません",
+    "ownedBadge": "所持済み",
+    "holdersTitle": "相手を選ぶ",
+    "holderGone": "選んだ相手には今はオファーできません。もう一度選んでください",
+    "holdersHelp": "このカードを渡せる人です。名前を公開していない人は「匿名」と表示されます。",
+    "holdersEmpty": "このカードを渡せる人が見つかりませんでした",
+    "holderCardsLabel": "持っているカード（一部）",
+    "holdersPager": "相手の一覧のページ送り",
+    "previousPage": "前へ",
+    "nextPage": "次へ",
+    "anonymous": "匿名",
+    "heldTitle": "相手が持っているカード",
+    "candidatesTitle": "渡せる候補を選ぶ",
+    "candidatesHelp": "候補を{max}種類まで選べます。相手がこの中から1枚を選ぶと交換が成立します。「おすすめ」は、相手が持っていないカードです。",
+    "candidatesEmpty": "渡せるカードがありません",
+    "recommendedBadge": "おすすめ",
+    "freeCount": "渡せる枚数: {count}枚",
+    "lockNotice": "候補に選んだカードは、オファーが終わるまでほかの取引に使えません。取り消せばすぐに使えるようになります。",
+    "selectedCount": "{count} / {max} 種類",
+    "sending": "送信中...",
+    "sendButton": "オファーを送る",
+    "giveLabel": "渡すカード",
+    "getLabel": "もらうカード",
+    "chooseLabel": "もらうカードを1枚選ぶ",
+    "candidatesLabel": "渡す候補",
+    "unavailableNotice": "このオファーは今は成立できません",
+    "noFreeCopyNotice": "渡すカードがほかの取引で使用中か、手元にありません",
+    "declineButton": "断る",
+    "cancelButton": "取り消す",
+    "acceptButton": "交換する",
+    "backButton": "戻る",
+    "done": {
+      "accept": "交換しました",
+      "decline": "オファーを断りました",
+      "cancel": "オファーを取り消しました"
+    },
+    "status": {
+      "open": "返事待ち",
+      "completed": "交換済み",
+      "declined": "お断り",
+      "cancelled": "終了"
+    },
+    "confirm": {
+      "accept": {
+        "title": "この内容で交換しますか？",
+        "description": "その場で交換が完了します。取り消せません。"
+      },
+      "decline": {
+        "title": "このオファーを断りますか？",
+        "description": "断ったオファーは元に戻せません。"
+      },
+      "cancel": {
+        "title": "このオファーを取り消しますか？",
+        "description": "候補にしたカードは、ほかの取引に使えるようになります。"
+      }
+    },
+    "hub": {
+      "receivedTitle": "受け取ったオファー",
+      "receivedEmpty": "受け取ったオファーはありません",
+      "sentTitle": "送ったオファー",
+      "sentEmpty": "送ったオファーはありません",
+      "collectionsTitle": "オファーを送る",
+      "collectionsHelp": "コレクションを選ぶと、欲しいカードを持っている人を探せます。",
+      "collectionsEmpty": "オファーを送れるコレクションがありません",
+      "disabledNote": "カードを持っていても、配信者がオファーをオンにしていないコレクションは表示されません。配信者はユーザー設定でオンにできます。",
+      "ownSettingsLink": "自分のチャネルの設定を開く",
+      "pendingBadge": "返事待ち {count}件"
+    },
+    "settings": {
+      "title": "オファー設定",
+      "description": "視聴者が、欲しいカードを持っている相手を探して交換を申し込める機能です。",
+      "enabled": "オファーを許可する",
+      "enabledHelp": "カードトレードを許可しているときだけ使えます。オンにすると、だれかが持っているカードがほかの視聴者にも表示されます。",
+      "cardDisplay": "持っていないカードの見せ方",
+      "cardDisplayHelp": "オファー画面だけに適用されます。自分が持っているカードは、いつもすべて表示されます。",
+      "displays": {
+        "image": "画像も見せる（画像・名前・レアリティ・番号）",
+        "text": "テキストだけ見せる（名前・レアリティ・番号）",
+        "number": "番号だけ見せる"
+      },
+      "namesAllowed": "視聴者の名前とアイコンの表示を許可する",
+      "namesAllowedHelp": "オンでも、名前を見せると自分で選んだ人だけが表示されます。オフにすると全員が匿名になります。",
+      "saved": "保存しました",
+      "saveError": "保存できませんでした。時間をおいてもう一度お試しください"
+    },
+    "nameSetting": {
+      "title": "オファーでの名前の表示",
+      "description": "オファーの相手には、はじめは「匿名」と表示されます。匿名でも、持っているカードは相手に表示されます。",
+      "label": "名前とアイコンを見せる",
+      "help": "すでに送った・受け取ったオファーにも反映されます。配信者が名前の表示を許可していないコレクションでは、オンでも匿名のままです。"
+    }
   },
   "cardExchange": {
     "settings": {
       "title": "交換所",
       "description": "視聴者が手持ちのカードを、あなたが決めたレートで別のカードに交換できるようにします。",
-      "notice": "ルールに設定したカードは、未所持カードを隠す設定にしていても交換所に表示されます。",
+      "notice": "ルールに設定したカードは、未所持カードを隠す設定にしていても交換所に名前が表示されます。「受け取りカードをモザイク表示」または「交換に出すカードをモザイク表示」（カードで交換のルールのみ）をオンにすると、そのカードを持っていない人にだけ絵をモザイクで表示します（交換所以外の表示には影響しません）。同じカードが交換所の受け取り・入力のどこに現れてもモザイクで表示します。発行上限のあるカードが交換で手放されると発行枠が空き、ガチャで再び排出されることがあります。",
       "unavailable": "交換所の設定は準備中です。少し待ってから再読み込みしてください。",
       "rarityHeading": "レアリティで交換",
       "rarityHelp": "そのレアリティのカードなら、どれを混ぜても交換に出せます。交換所で受け取れるカードは含まれません。",
@@ -1067,6 +1284,10 @@
       "empty": "ルールはまだありません。",
       "noCards": "先にカードを作成してください。",
       "enabled": "有効",
+      "mosaicOutput": "受け取りカードをモザイク表示",
+      "mosaicOutputHelp": "このルールの受け取りカードを、そのカードを持っていない人にだけモザイク表示します。同じカードが交換所のほかの場所に現れてもモザイクで表示します。カード名は表示されます。コレクションページの未所持カード公開設定など、交換所以外の表示には影響しません。カード画像を差し替えた後は、交換ルールを保存し直すまで非表示になります。",
+      "mosaicInput": "交換に出すカードをモザイク表示",
+      "mosaicInputHelp": "このルールで交換に出すカードを、そのカードを持っていない人にだけモザイク表示します。同じカードが交換所のほかの場所に現れてもモザイクで表示します。カード名は表示されます。コレクションページの未所持カード公開設定など、交換所以外の表示には影響しません。カード画像を差し替えた後は、交換ルールを保存し直すまで非表示になります。",
       "inputRarity": "交換に出すレアリティ",
       "inputCard": "交換に出すカード",
       "inputQuantity": "交換に出す枚数",
@@ -1086,6 +1307,7 @@
       "incomplete": "未入力の項目があると保存できません。枚数は 1〜{max} の整数で指定してください。",
       "save": "交換ルールを保存",
       "saving": "保存中...",
+      "mosaicProgress": "モザイク画像を作成中 {done}/{total}",
       "warnings": {
         "unknownRarity": "一覧に無いレアリティです",
         "inactiveOutput": "受け取るカードは無効です。ガチャには出ません。トレードには使えません",
@@ -1095,7 +1317,8 @@
         "rewardOutput": "受け取るカードはパックコンプ報酬に設定されています。このルールは使えません"
       },
       "messages": {
-        "saved": "交換ルールを保存しました"
+        "saved": "交換ルールを保存しました",
+        "savedWithMosaicFailure": "モザイク画像を作れなかったカードがあります（{names}）。そのカードは「非表示」になります。もう一度保存すると作り直します。"
       },
       "errors": {
         "saveFailed": "交換ルールの保存に失敗しました",
@@ -1129,6 +1352,9 @@
       "cardOwned": "所持: {owned} 枚（交換に出せる {available} 枚）",
       "cardCounts": "所持 {owned} 枚・交換に出せる {available} 枚",
       "quantity": "×{count}",
+      "mosaicAlt": "{name}（モザイク表示）",
+      "imageUnavailable": "画像を表示できません",
+      "mosaicUnavailable": "非表示",
       "stockRemaining": "残り {count} 枚",
       "soldOut": "在庫切れ",
       "notAccepting": "この交換は現在受け付けていません",
@@ -1625,7 +1851,7 @@
       "point4": "手持ちの最後の1枚も交換に出せます。出品・入札中のカードは出せません。確認画面で、手元から無くなるカードを確かめてください。",
       "point6": "受け取るカードに発行上限がある場合、在庫が無くなると交換できません。",
       "point7": "交換所で受け取れるカードは、レアリティでの交換には出せません。そのカードを指定した交換ルールがあれば、そのルールには出せます。",
-      "point8": "配信者は、ユーザー設定の「配信者向け設定」→「交換所」で交換ルールを設定します。",
+      "point8": "配信者は、ユーザー設定の「配信者向け設定」→「交換所」で交換ルールを設定します。ルールごとに、受け取りカードと（カードで交換のルールでは）交換に出すカードのモザイク表示も選べます。",
       "exampleTitle": "例：通貨カードを使った2段階の交換",
       "example1": "被ったコモンのカード1枚を、「コイン」カード1枚に交換します。",
       "example2": "集めた「コイン」カード10枚を、限定カード1枚に交換します。",
@@ -1692,7 +1918,7 @@
             "title": "発行上限（先着限定カード）",
             "description": "カードごとに「発行可能枚数」を設定して、先着限定にできます。空欄なら無制限、1なら完全ユニークです。",
             "where": "カード管理 → カードの作成・編集の「発行可能枚数」",
-            "notes": "発行可能枚数は<b>最大{maxIssuance, number}枚</b>まで設定できます。発行済みの数は現在の所持者数で数えるため、カードが削除やトレードで手放されると枠が空きます。一覧には、発行済みの数と上限、「残りわずか」「売り切れ」が表示されます。売り切れのカードは抽選のプールから外れ、他のカードに確率が再配分されます。抽選できるカードが一枚も残らない場合は、<b>抽選が成立しません</b>。"
+            "notes": "発行可能枚数は<b>最大{maxIssuance, number}枚</b>まで設定できます。発行済みの数は現在の所持者数で数えるため、カードが削除やトレード・交換所で手放されると枠が空きます。一覧には、発行済みの数と上限、「残りわずか」「売り切れ」が表示されます。売り切れのカードは抽選のプールから外れ、他のカードに確率が再配分されます。抽選できるカードが一枚も残らない場合は、<b>抽選が成立しません</b>。"
           }
         }
       },
@@ -1854,7 +2080,7 @@
             "title": "交換ルールの設定",
             "description": "配信者は、何を何枚出すと、どのカードが何枚もらえるかを交換ルールとして設定します。ルールには、同じレアリティのカードを混ぜて出せる「レアリティで交換」と、指定した一種類のカードを出す「カードで交換（通貨カード）」があります。二つを組み合わせると、カードをいったん通貨カードに換えてから限定カードと交換する、二段階の交換が作れます。",
             "where": "ユーザー設定 →「配信者向け設定」の「交換所」",
-            "notes": "ルールは<b>合わせて{maxExchangeRules}本まで</b>で、出す枚数と受け取る枚数はそれぞれ{maxExchangeQuantity}枚まで指定できます。一回の交換では、出すカードは{maxExchangeItems}枚、受け取るカードは{maxExchangeOutputs}枚までです。交換が一周するルールは保存できません。受け取るカードには無効のカードも指定できます（ガチャには出ず、トレードにも使えません）。<b>ルールに設定したカードは、未所持カードを隠す設定にしていても交換所に表示されます</b>。"
+            "notes": "ルールは<b>合わせて{maxExchangeRules}本まで</b>で、出す枚数と受け取る枚数はそれぞれ{maxExchangeQuantity}枚まで指定できます。一回の交換では、出すカードは{maxExchangeItems}枚、受け取るカードは{maxExchangeOutputs}枚までです。交換が一周するルールは保存できません。受け取るカードには無効のカードも指定できます（ガチャには出ず、トレードにも使えません）。<b>ルールに設定したカードは、未所持カードを隠す設定にしていても交換所に表示されます</b>。ルールごとに「受け取りカードをモザイク表示」または「交換に出すカードをモザイク表示」（カードで交換のルールのみ）をオンにすると、そのカードを1枚も持っていない視聴者にだけ交換所で絵をモザイク表示します（同じカードが交換所のどこに現れてもモザイクになり、カード名は表示、コレクションページの未所持カード公開設定など交換所以外の表示には影響しません）。"
           },
           "restrictions": {
             "title": "交換の制限と在庫",
@@ -1871,9 +2097,15 @@
         "items": {
           "overview": {
             "title": "トレードの概要",
-            "description": "視聴者どうしでカードを交換できます。出品して応じてもらう通常のトレードと、入札の中から出品者が選ぶオークションがあり、同じチャネルの中のほか、別のチャネルのカードとの交換（クロスチャネル）もできます。",
+            "description": "視聴者どうしでカードを交換できます。出品して応じてもらう通常のトレード、入札の中から出品者が選ぶオークション、相手を選んで申し込むオファーがあります。通常のトレードとオークションでは、同じチャネルの中のほか、別のチャネルのカードとの交換（クロスチャネル）もできます。",
             "where": "ダッシュボード →「トレード」、各チャネルのコレクションページの「トレード」",
             "notes": "操作の手順、出品数などの上限、うまくいかないときの対処は、図解ガイドで説明しています。"
+          },
+          "directOffer": {
+            "title": "オファー",
+            "description": "欲しいカードを持っている人を探して、直接交換を申し込めます。相手は、送られた候補から1枚を選んで交換します。相手の名前は、本人が見せると選んだときだけ表示されます。",
+            "where": "ダッシュボード →「トレード」→「オファー」 / 配信者の設定: ユーザー設定 →「配信者向け設定」の「オファー設定」",
+            "notes": "<b>配信者が「オファーを許可する」をオンにしたコレクションだけで使えます</b>（はじめはオフ）。配信者は、持っていないカードを画像・テキスト・番号だけのどの範囲で見せるかと、視聴者の名前の表示を許可するかを選べます。"
           },
           "settings": {
             "title": "配信者のトレード設定",
@@ -2504,7 +2736,7 @@
   },
   "tradeGuidePage": {
     "title": "カードトレードの使い方",
-    "metaDescription": "TwiCaのカードトレードの使い方ガイドです。出ている出品に応じる方法、欲しいカードを指定して出品する方法、オークションの流れ、配信者向けの設定を説明します。",
+    "metaDescription": "TwiCaのカードトレードの使い方ガイドです。出ている出品に応じる方法、欲しいカードを指定して出品する方法、オークションの流れ、相手を選んで申し込むオファー、配信者向けの設定を説明します。",
     "entryLink": "トレードの使い方",
     "lead": "持っているカードを、ほかの視聴者のカードと交換できます。",
     "streamerLink": "配信者の方は、先にトレードの設定が必要です",
@@ -2521,6 +2753,10 @@
       "auction": {
         "title": "オークションに出品する",
         "description": "カードを出して、交換相手を募集します。締切後、集まった入札から1つ選んで交換します。"
+      },
+      "directOffer": {
+        "title": "相手を選んでオファーを送る",
+        "description": "欲しいカードを持っている人を探して、直接交換を申し込みます。相手は、あなたが出した候補から1枚を選びます。"
       }
     },
     "start": {
@@ -2688,6 +2924,41 @@
         }
       }
     },
+    "directOffer": {
+      "title": "相手を選んで申し込む（オファー）",
+      "lead": "出品を待たずに、欲しいカードを持っている人へ直接申し込めます。配信者がオファーを許可しているコレクションで使えます。",
+      "steps": {
+        "title": "送るときの手順",
+        "collection": {
+          "title": "コレクションを選ぶ",
+          "description": "トレード画面の「オファー」タブを開き、「オファーを送る」からコレクションを選びます。自分がカードを持っていて、配信者がオファーを許可しているコレクションだけが並びます。"
+        },
+        "wanted": {
+          "title": "欲しいカードを選ぶ",
+          "description": "ほかの人が持っているカードの中から、欲しいカードを1枚選びます。"
+        },
+        "partner": {
+          "title": "相手を選ぶ",
+          "description": "そのカードを渡せる人が並びます。選ぶと、その人が持っているカードを見られます。"
+        },
+        "candidates": {
+          "title": "渡せる候補を選んで送る",
+          "description": "渡してもよいカードを最大{maxChoices}種類選び、「オファーを送る」を押します。相手が持っていないカードには「おすすめ」が付きます。"
+        }
+      },
+      "answer": {
+        "title": "オファーが届いたら",
+        "description": "「オファー」タブに件数が付きます。候補からもらうカードを1枚選んで「交換する」を押すと、その場で交換が完了します。取り消せません。欲しい候補がなければ「断る」を押します。"
+      },
+      "rules": {
+        "summary": "くわしいルール",
+        "names": "名前とアイコンは、はじめはおたがいに「匿名」です。「オファー」タブの「名前とアイコンを見せる」をオンにした人だけが、相手に名前で表示されます。配信者が名前の表示を許可していないコレクションでは、いつも匿名です。匿名でも、持っているカードは相手に表示されます。",
+        "display": "持っていないカードの見え方は配信者が決めます。画像まで見えることも、番号だけのこともあります。",
+        "limit": "返事を待っているオファーは、募集と合わせて同時に最大{maxOpen}件までです。同じ相手に、同じカードのオファーを重ねて送ることはできません。",
+        "locked": "候補に選んだカードは、返事を待つ間はほかの取引に使えません。成立して選ばれなかった候補や、断られたり取り消したりしたオファーの候補は、また使えます。",
+        "scope": "交換できるのは、同じコレクションのカードどうしだけです。"
+      }
+    },
     "faq": {
       "title": "うまくいかないとき",
       "reasonLabel": "理由",
@@ -2737,6 +3008,11 @@
         "reason": "まだカードを1枚も持っていません。",
         "action": "カードを集めると、コレクションがここに表示されます。"
       },
+      "directOfferCollections": {
+        "question": "「オファーを送る」にコレクションが出てこない",
+        "reason": "オファーは、配信者が許可したコレクションだけで使えます。はじめはオフになっています。",
+        "action": "配信者がオンにするまで待つか、通常出品やオークションを使います。"
+      },
       "notWantable": {
         "question": "「このカードは配信者の設定により「求めるカード」に指定できません」と表示された",
         "reason": "配信者が、そのカードを欲しいカードに指定できない設定にしています（オークションの入札にも使えません。入札のときは「このカードは配信者の設定によりトレードの対価に使えません」と表示されます）。",
@@ -2775,6 +3051,13 @@
         "stateOn": "ON",
         "stateOff": "OFF",
         "off": "OFFにすると、進行中の出品は一覧から見えなくなり、応じられなくなります。通常出品は削除されず、ONに戻すと復活します。オークションもOFFの間は成立できませんが、締切と選択期限はOFFの間も進みます。選択期限が過ぎたものは、ONに戻しても流札のままで復活しません。"
+      },
+      "directOffer": {
+        "title": "オファーを使えるようにする",
+        "description": "視聴者が、欲しいカードを持っている人を探して直接交換を申し込める機能です。はじめはオフです。使うには、カードトレードを許可したうえで「オファーを許可する」をオンにします。",
+        "display": "「持っていないカードの見せ方」で、オファー画面で見せる範囲を画像・テキスト・番号のみから選べます。はじめは番号だけです。コレクション公開設定とは別の設定です。",
+        "names": "「視聴者の名前とアイコンの表示を許可する」をオンにしていても、名前が出るのは自分で選んだ視聴者だけです。オフにすると全員が匿名になります。",
+        "off": "オファーを許可しない設定に変えると、返事を待っているオファーは成立できなくなります（削除はされず、オンにすると再開します）。"
       },
       "restriction": {
         "title": "あなたのカードと交換できるカードを限定したいとき",

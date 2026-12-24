@@ -15,6 +15,13 @@ import {
 } from "@/lib/overlay/demo-event-store";
 
 vi.mock("@/lib/rate-limit");
+// #1025: animation_duration_ms は狭い別クエリ（card-animation-duration.ts）で
+// 合成される。このテストの DB mock はメインの history JOIN だけを検証する
+// 設計なので、狭いクエリはモジュール境界でモックする。既定は空 Map
+// （= 延長情報なし）で、個別テストが値を返す場合だけ上書きする。
+vi.mock("@/lib/card-animation-duration", () => ({
+  readCardAnimationDurations: vi.fn().mockResolvedValue(new Map()),
+}));
 vi.mock("@/lib/overlay-realtime/polling-presence", () => ({ reportOverlayPollingPresence: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/lib/sentry/error-handler", () => ({
   reportError: vi.fn(),

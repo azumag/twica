@@ -15,6 +15,10 @@ import { cardExchangeTransactions as transactionsTable } from "@/lib/db/schema";
 import { viewerUserIdOf } from "@/lib/trade";
 import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
+import {
+  listEnabledMosaicCardIds,
+  maskMosaicCardViews,
+} from "./mosaic";
 import { asJsonRecord, parseConsumedItems, parseSnapshotCard } from "./snapshot";
 import type { CardExchangeHistoryEntry, CardExchangeHistoryPage } from "./viewer-types";
 
@@ -80,10 +84,10 @@ export async function listCardExchangeHistory(input: {
   cursor: CardExchangeHistoryCursor | null;
 }): Promise<CardExchangeHistoryPage> {
   const { twitchUserId, streamerId, cursor } = input;
-  const rows = await withDbRetry(
+  const { entries, hasMore } = await withDbRetry(
     async () => {
       const { db } = await getDb();
-      return db
+      const rows = await db
         .select({
           id: transactionsTable.id,
           createdAt: sql<string>`to_char(
@@ -108,16 +112,51 @@ export async function listCardExchangeHistory(input: {
         .orderBy(desc(transactionsTable.created_at), desc(transactionsTable.id))
         // 1件多く読んで、次のページがあるかを判定する。
         .limit(CARD_EXCHANGE_HISTORY_PAGE_SIZE + 1);
+      const pageEntries = rows.slice(0, CARD_EXCHANGE_HISTORY_PAGE_SIZE).map(toEntry);
+      if (pageEntries.length === 0) {
+        return { entries: pageEntries, hasMore: rows.length > CARD_EXCHANGE_HISTORY_PAGE_SIZE };
+      }
+
+      // 履歴は交換時点のスナップショットから組み立てるため、現在のカード定義の公開設定に
+      // 依存しない。ただし有効なルールのモザイク対象集合(受け取りカードの mosaic_output と、
+      // カード個別ルールの入力カードの mosaic_input の和集合)に入っているカードについては、
+      // 今そのカードを1枚も持っていない視聴者へ元画像 URL を返さない(スナップショットにも
+      // 元 URL が保存されているため、ここで差し替える)。受け取りカードが別ルールの入力
+      // カードとして対象になっている場合も、同じ集合で隠す。ルールが無効・OFF なら従来どおり。
+      // 集合の作り方は交換所応答・交換成功応答・モザイクルートと共通(listEnabledMosaicCardIds)。
+      const mosaicCardIds = await listEnabledMosaicCardIds(db, streamerId);
+      if (mosaicCardIds.size > 0) {
+        const masked = await maskMosaicCardViews({
+          db,
+          streamerId,
+          twitchUserId,
+          cards: pageEntries.map((entry) => entry.outputCard),
+          mosaicCardIds,
+        });
+        if (masked.size > 0) {
+          for (const entry of pageEntries) {
+            const replacement = masked.get(entry.outputCard.id);
+            // 差し替えるのは画像だけ。名前・レアリティは各行の交換時点のものを残す。
+            if (replacement) {
+              entry.outputCard = {
+                ...entry.outputCard,
+                imageUrl: replacement.imageUrl,
+                mosaic: true,
+              };
+            }
+          }
+        }
+      }
+      return { entries: pageEntries, hasMore: rows.length > CARD_EXCHANGE_HISTORY_PAGE_SIZE };
     },
     "card-exchange:history",
     { idempotent: true },
   );
 
-  const entries = rows.slice(0, CARD_EXCHANGE_HISTORY_PAGE_SIZE).map(toEntry);
   const last = entries.at(-1);
   return {
     entries,
-    nextCursor: rows.length > CARD_EXCHANGE_HISTORY_PAGE_SIZE && last
+    nextCursor: hasMore && last
       ? formatCardExchangeHistoryCursor({ createdAt: last.createdAt, id: last.id })
       : null,
   };

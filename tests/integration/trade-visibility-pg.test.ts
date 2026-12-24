@@ -1097,11 +1097,12 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
         revealsUnownedCardNames: false,
         revealsUnownedCardImages: true,
       });
-      // ガード c: details=false かつ新3列すべて true → 全非公開。
+      // #2113: 旧 details 列は公開判定に影響しない。GUARD_C は新3列すべて
+      // true のため、details=false でも名前・画像とも公開される。
       await expect(getTradeBoardStreamer(S.GUARD_C)).resolves.toMatchObject({
         revealsUnownedCards: true,
-        revealsUnownedCardNames: false,
-        revealsUnownedCardImages: false,
+        revealsUnownedCardNames: true,
+        revealsUnownedCardImages: true,
       });
       // マスタースイッチ OFF は項目別フラグより優先。
       await expect(getTradeBoardStreamer(S.MASTER_OFF)).resolves.toMatchObject({
@@ -1289,32 +1290,35 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       const stateFor = async (twitchUserId?: string) => {
         const page = await listTradeOffers({ streamerId: S.QTY, scope: "in_channel", page: 1, twitchUserId });
         return Object.fromEntries(
-          page.offers.map((offer) => [offer.id, { quantity: offer.wantedQuantity, canAccept: offer.canAccept }]),
+          page.offers.map((offer) => [
+            offer.id,
+            { quantity: offer.wantedQuantity, canAccept: offer.canAccept, owned: offer.wantedOwnedCount },
+          ]),
         );
       };
       // QV owns 4 unlisted copies of B.
       expect(await stateFor(TW.QV)).toEqual({
-        [offerIds.x3]: { quantity: 3, canAccept: "yes" },
-        [offerIds.x5]: { quantity: 5, canAccept: "not_enough" },
+        [offerIds.x3]: { quantity: 3, canAccept: "yes", owned: 4 },
+        [offerIds.x5]: { quantity: 5, canAccept: "not_enough", owned: 4 },
       });
-      // Anonymous viewers get the quantity but no canAccept.
+      // Anonymous viewers get the quantity but no canAccept / owned count.
       expect(await stateFor()).toEqual({
-        [offerIds.x3]: { quantity: 3, canAccept: undefined },
-        [offerIds.x5]: { quantity: 5, canAccept: undefined },
+        [offerIds.x3]: { quantity: 3, canAccept: undefined, owned: undefined },
+        [offerIds.x5]: { quantity: 5, canAccept: undefined, owned: undefined },
       });
 
       // QV lists its oldest and newest B copies: 4 owned but only 2 unlisted < 3.
       offerIds.vListB1 = await create(TW.QV, QUC.V_B1, QC.A, 1, req(3));
       offerIds.vListB4 = await create(TW.QV, QUC.V_B4, QC.A, 1, req(4));
       const listed = await stateFor(TW.QV);
-      expect(listed[offerIds.x3]).toEqual({ quantity: 3, canAccept: "all_listed" });
-      expect(listed[offerIds.x5]).toEqual({ quantity: 5, canAccept: "not_enough" });
+      expect(listed[offerIds.x3]).toEqual({ quantity: 3, canAccept: "all_listed", owned: 4 });
+      expect(listed[offerIds.x5]).toEqual({ quantity: 5, canAccept: "not_enough", owned: 4 });
 
       // Withdraw the B4 listing → 3 unlisted copies (B2, B3, B4); the OLDEST
       // copy B1 stays listed, so payment must skip it.
       await expect(cancelTradeOffer({ twitchUserId: TW.QV, tradeOfferId: offerIds.vListB4 }))
         .resolves.toEqual({ kind: "ok", id: offerIds.vListB4 });
-      expect((await stateFor(TW.QV))[offerIds.x3]).toEqual({ quantity: 3, canAccept: "yes" });
+      expect((await stateFor(TW.QV))[offerIds.x3]).toEqual({ quantity: 3, canAccept: "yes", owned: 4 });
     });
 
     it("never transfers N copies without the viewer agreeing to N (stale clients, old app)", async () => {
@@ -1824,7 +1828,8 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       );
     });
 
-    it("(g) guard c: details=false with all three item flags true masks every item", async () => {
+    it("(g) legacy details=false no longer masks items when all three item flags are true (#2113)", async () => {
+      // 旧ガード c は撤去済み。新3列が true なら旧 details=false でも公開する。
       const { listTradeOffers } = await import("@/lib/trade");
       const board = await listTradeOffers({
         streamerId: S.GUARD_C,
@@ -1833,13 +1838,13 @@ describe.skipIf(!sql)("trade visibility on actual PostgreSQL", () => {
       });
       const offer = board.offers.find((item) => item.id === OF.GUARD_C);
       expect(offer).toBeDefined();
-      expect(offer?.offeredCard).toMatchObject({ name: "", imageUrl: null });
-      expect(offer?.wantedCard).toMatchObject({ name: "", imageUrl: null });
+      expect(offer?.offeredCard).toMatchObject({ name: "Guard C A" });
+      expect(offer?.offeredCard.imageUrl).not.toBeNull();
+      expect(offer?.wantedCard.imageUrl).not.toBeNull();
       expect(offer?.offeredCard.collectionNumber).not.toBeNull();
       const serialized = JSON.stringify(board);
-      expect(serialized).not.toContain(NAMEONLY_IMAGES.GUARD_A);
-      expect(serialized).not.toContain(NAMEONLY_IMAGES.GUARD_B);
-      expect(serialized).not.toContain("Guard C A");
+      expect(serialized).toContain(NAMEONLY_IMAGES.GUARD_A);
+      expect(serialized).toContain("Guard C A");
     });
 
     it("(b) show_unowned_cards=false keeps unowned rows out even when every item flag is on", async () => {

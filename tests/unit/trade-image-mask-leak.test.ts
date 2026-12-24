@@ -92,7 +92,7 @@ function listRow(overrides: Record<string, unknown> = {}) {
     wantedStreamer: STREAMER,
     offerer: USER,
     acceptedBy: NO_USER,
-    acceptState: null,
+    acceptCounts: null,
     tradeableState: false,
     ...overrides,
   };

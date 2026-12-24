@@ -16,6 +16,12 @@ const mocks = vi.hoisted(() => ({
   listTradeableOwnedCopies: vi.fn(),
   listCrossTradePartnerStreamers: vi.fn(),
   listMyTradeOffers: vi.fn(),
+  listTradeRequests: vi.fn(),
+  listMyTradeRequests: vi.fn(),
+  countPendingDirectOffers: vi.fn(),
+  listMyDirectOffers: vi.fn(),
+  listDirectOfferCollections: vi.fn(),
+  getDirectOfferShowName: vi.fn(),
   loadAllowedBidCardsForAuction: vi.fn(),
   loggerWarn: vi.fn(),
   redirect: vi.fn((url: string) => {
@@ -135,6 +141,27 @@ vi.mock("@/components/TradeCollections", () => ({
     <div data-testid="trade-collections" data-props={JSON.stringify(props)} />
   ),
 }));
+vi.mock("@/components/TradeRequestsView", () => ({
+  default: (props: Record<string, unknown>) => (
+    <div data-testid="trade-requests-view" data-props={JSON.stringify(props)} />
+  ),
+}));
+vi.mock("@/lib/trade-requests", () => ({
+  listTradeRequests: mocks.listTradeRequests,
+  listMyTradeRequests: mocks.listMyTradeRequests,
+}));
+vi.mock("@/lib/trade-direct-offers", () => ({
+  countPendingDirectOffers: mocks.countPendingDirectOffers,
+  listMyDirectOffers: mocks.listMyDirectOffers,
+  listDirectOfferCollections: mocks.listDirectOfferCollections,
+  getDirectOfferShowName: mocks.getDirectOfferShowName,
+}));
+// オファータブの中身は tests/unit/components/direct-offers-ui.test.tsx が実文言で検証する。
+vi.mock("@/components/DirectOfferHub", () => ({
+  default: (props: Record<string, unknown>) => (
+    <div data-testid="direct-offer-hub" data-props={JSON.stringify(props)} />
+  ),
+}));
 // The notice's own rendering/URL cleanup is covered by
 // tests/unit/components/trade-listed-notice.test.tsx; here the hub only needs
 // to prove it accepts the allowlisted ?listed value and positions the notice.
@@ -220,6 +247,21 @@ beforeEach(() => {
   mocks.listTradeableOwnedCopies.mockResolvedValue([]);
   mocks.listCrossTradePartnerStreamers.mockResolvedValue([]);
   mocks.listMyTradeOffers.mockResolvedValue({ offers: [], page: 1, pageSize: 20, hasMore: false });
+  mocks.listTradeRequests.mockResolvedValue({
+    requests: [],
+    page: 1,
+    pageSize: 20,
+    hasMore: false,
+  });
+  mocks.listMyTradeRequests.mockResolvedValue({ requests: [], proposals: [] });
+  mocks.countPendingDirectOffers.mockResolvedValue(0);
+  mocks.listMyDirectOffers.mockResolvedValue({ received: [], sent: [] });
+  mocks.listDirectOfferCollections.mockResolvedValue({
+    collections: [],
+    hasDisabled: false,
+    ownChannelDisabled: false,
+  });
+  mocks.getDirectOfferShowName.mockResolvedValue(false);
 });
 
 describe("/trade layout", () => {
@@ -820,15 +862,92 @@ describe("/trade hub exchange shop tab", () => {
     expect(mocks.listViewerExchangeShopStreamers).not.toHaveBeenCalled();
   });
 
-  it("has no tabs and ignores ?tab=exchange while the exchange UI is hidden", async () => {
+  it("hides the exchange tab but keeps the trade/request tabs and ignores ?tab=exchange while the exchange UI is hidden", async () => {
     mocks.getSession.mockResolvedValue(SESSION);
     mocks.exchangeUiVisible = false;
     render(await TradeHubPage(exchangeQuery()));
 
     expect(screen.queryByRole("link", { name: "hubTabExchange" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "hubTabTrade" })).toBeNull();
+    expect(screen.getByRole("link", { name: "hubTabTrade" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "hubTabRequests" })).toHaveAttribute(
+      "href",
+      "/trade?tab=requests",
+    );
     expect(screen.getByTestId("my-trades")).toBeInTheDocument();
     expect(mocks.listViewerExchangeShopStreamers).not.toHaveBeenCalled();
+  });
+});
+
+describe("/trade hub requests tab (20261222120000)", () => {
+  it("loads open requests and own requests/proposals without loading trade/exchange tabs", async () => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    mocks.listTradeRequests.mockResolvedValue({
+      requests: [{ id: "req-open" }],
+      page: 1,
+      pageSize: 20,
+      hasMore: false,
+    });
+    mocks.listMyTradeRequests.mockResolvedValue({
+      requests: [{ id: "req-mine" }],
+      proposals: [{ id: "prop-mine" }],
+    });
+    render(await TradeHubPage({ searchParams: Promise.resolve({ tab: "requests" }) }));
+
+    expect(mocks.listTradeRequests).toHaveBeenCalledWith({ twitchUserId: "viewer-1", page: 1 });
+    expect(mocks.listMyTradeRequests).toHaveBeenCalledWith("viewer-1");
+    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listViewerExchangeShopStreamers).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "hubTabRequests" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(props("trade-requests-view")).toEqual({
+      openRequests: [{ id: "req-open" }],
+      page: 1,
+      hasMore: false,
+      myRequests: [{ id: "req-mine" }],
+      myProposals: [{ id: "prop-mine" }],
+    });
+    expect(screen.queryByTestId("my-trades")).toBeNull();
+    expect(screen.queryByTestId("trade-collections")).toBeNull();
+  });
+
+  it("shows the request listed notice on the requests tab", async () => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    render(
+      await TradeHubPage({
+        searchParams: Promise.resolve({ tab: "requests", listed: "request" }),
+      }),
+    );
+    expect(props("trade-listed-notice")).toEqual({ kind: "request" });
+  });
+
+  it.each([
+    ["3", 3],
+    ["0", 1],
+    ["abc", 1],
+    [["2", "3"], 1],
+  ])("募集一覧のページ指定 %j を %i ページ目として読む", async (page, expected) => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    render(
+      await TradeHubPage({ searchParams: Promise.resolve({ tab: "requests", page }) }),
+    );
+    expect(mocks.listTradeRequests).toHaveBeenCalledWith({
+      twitchUserId: "viewer-1",
+      page: expected,
+    });
+  });
+
+  it("falls back to an error with a retry link when the request prefetch fails", async () => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    mocks.listTradeRequests.mockRejectedValue(new Error("db down"));
+    render(await TradeHubPage({ searchParams: Promise.resolve({ tab: "requests" }) }));
+    expect(screen.getByRole("alert")).toHaveTextContent("requestsLoadError");
+    expect(screen.getByRole("link", { name: "retryButton" })).toHaveAttribute(
+      "href",
+      "/trade?tab=requests",
+    );
+    expect(screen.queryByTestId("trade-requests-view")).toBeNull();
   });
 });
 
@@ -849,5 +968,62 @@ describe("/trade/mine page", () => {
     mocks.getSession.mockResolvedValue(null);
     await expect(MyTradesPage()).rejects.toThrow("REDIRECT:/trade");
     expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+  });
+});
+
+describe("direct offers (20261224010000)", () => {
+  beforeEach(() => mocks.getSession.mockResolvedValue(SESSION));
+
+  it("lists the board tabs as in-channel, cross-channel, auction, direct offer", async () => {
+    render(await TradeBoardPage({ params, searchParams: Promise.resolve({}) }));
+    const tabs = within(screen.getByRole("navigation", { name: "tabsLabel" })).getAllByRole("link");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "tabInChannel",
+      "tabCrossChannel",
+      "tabAuction",
+      "tabDirectOffer",
+    ]);
+    expect(tabs[3]).toHaveAttribute("href", `/trade/offers/${STREAMER_ID}`);
+  });
+
+  it("?tab=offers loads only the offer data and accepts its listed notice", async () => {
+    render(
+      await TradeHubPage({ searchParams: Promise.resolve({ tab: "offers", listed: "direct-offer" }) }),
+    );
+    expect(props("direct-offer-hub")).toEqual({
+      data: {
+        received: [],
+        sent: [],
+        collections: [],
+        hasDisabled: false,
+        ownChannelDisabled: false,
+        showName: false,
+      },
+      canUseStreamerFeatures: false,
+    });
+    expect(props("trade-listed-notice").kind).toBe("direct-offer");
+    expect(screen.getByRole("link", { name: "hubTabOffers" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "hubTabTrade" })).not.toHaveAttribute("aria-current");
+    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listTradeRequests).not.toHaveBeenCalled();
+  });
+
+  it("shows how many offers wait for an answer on every tab", async () => {
+    mocks.countPendingDirectOffers.mockResolvedValue(3);
+    render(await TradeHubPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByRole("link", { name: /hubTabOffers/ })).toHaveTextContent("3");
+    expect(screen.queryByTestId("direct-offer-hub")).toBeNull();
+    expect(mocks.listMyDirectOffers).not.toHaveBeenCalled();
+  });
+
+  it("keeps the hub usable before the migration is applied", async () => {
+    const missing = Object.assign(new Error("relation does not exist"), { code: "42P01" });
+    mocks.countPendingDirectOffers.mockRejectedValue(missing);
+    mocks.listDirectOfferCollections.mockRejectedValue(missing);
+    render(await TradeHubPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByTestId("my-trades")).toBeInTheDocument();
+    cleanup();
+    render(await TradeHubPage({ searchParams: Promise.resolve({ tab: "offers" }) }));
+    expect(props("direct-offer-hub").data).toBeNull();
   });
 });

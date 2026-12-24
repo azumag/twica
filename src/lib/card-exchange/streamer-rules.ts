@@ -91,6 +91,8 @@ async function selectRules(executor: DbExecutor, streamerId: string): Promise<Ca
       outputCardId: rulesTable.output_card_id,
       outputQuantity: rulesTable.output_quantity,
       enabled: rulesTable.enabled,
+      mosaicOutput: rulesTable.mosaic_output,
+      mosaicInput: rulesTable.mosaic_input,
     })
     .from(rulesTable)
     .where(eq(rulesTable.streamer_id, streamerId))
@@ -103,6 +105,11 @@ async function selectRules(executor: DbExecutor, streamerId: string): Promise<Ca
       outputCardId: row.outputCardId,
       outputQuantity: row.outputQuantity,
       enabled: row.enabled,
+      // NOT NULL の boolean 列。旧データ・デプロイ窓を考慮し、明示的な true だけを
+      // true として読む(undefined は既定の false に倒す)。
+      mosaicOutput: row.mosaicOutput === true,
+      // mosaicInput も同じ扱い。レアリティ別ルールは常に false(DB CHECK で保証)。
+      mosaicInput: row.ruleType === "card" && row.mosaicInput === true,
     };
     // 種類と入力列の対応は CHECK card_exchange_rules_input_shape が保証する。
     return row.ruleType === "card"
@@ -201,7 +208,9 @@ export type SaveCardExchangeRulesResult =
   | { kind: "db-error"; error: CardExchangeSaveDbError };
 
 /**
- * 配信者のルールを、`rules`(保存後の全体。parseCardExchangeRulesBody の結果)へ差分更新する。
+ * 配信者のルールを、parseCardExchangeRulesBody の結果(編集後の行 + 削除する id)へ
+ * 差分更新する。削除は deleteRuleIds にある行だけで、body に無い保存済みルールは
+ * 残る(古いタブの保存で他のタブの追加分が黙って消えないようにするため)。
  *
  * 1トランザクションで次の順に行う(設計書 §5.1):
  *   1. 配信者のルール advisory ロックを排他で取る。キーは DB トリガー
@@ -223,8 +232,10 @@ export type SaveCardExchangeRulesResult =
 export async function saveCardExchangeRules(input: {
   streamerId: string;
   rules: CardExchangeRuleDraft[];
+  /** 利用者が削除操作をした保存済みルールの id。body に無い行は削除しない。 */
+  deleteRuleIds: string[];
 }): Promise<SaveCardExchangeRulesResult> {
-  const { streamerId, rules } = input;
+  const { streamerId, rules, deleteRuleIds } = input;
   try {
     return await withDbRetry(async () => {
       const { db } = await getDb();
@@ -248,13 +259,17 @@ export async function saveCardExchangeRules(input: {
           .where(eq(cardsTable.streamer_id, streamerId));
         const rewardCardIds = await selectCompletionRewardCardIds(tx, streamerId);
 
-        const planned = planCardExchangeRulesSave(rules, {
-          existingRules,
-          rarities: new Set(rarityList(streamer?.customRarities)),
-          cards: new Map(
-            cards.map((card) => [card.id, { isCompletionReward: rewardCardIds.has(card.id) }]),
-          ),
-        });
+        const planned = planCardExchangeRulesSave(
+          rules,
+          {
+            existingRules,
+            rarities: new Set(rarityList(streamer?.customRarities)),
+            cards: new Map(
+              cards.map((card) => [card.id, { isCompletionReward: rewardCardIds.has(card.id) }]),
+            ),
+          },
+          deleteRuleIds,
+        );
         if (!planned.ok) return { kind: "invalid", failure: planned };
         const { deleteIds, updates, inserts } = planned.plan;
 
@@ -270,6 +285,8 @@ export async function saveCardExchangeRules(input: {
               input_quantity: update.inputQuantity,
               output_quantity: update.outputQuantity,
               enabled: update.enabled,
+              mosaic_output: update.mosaicOutput,
+              mosaic_input: update.mosaicInput,
               // 自動更新トリガーは無いので、書く側が設定する。
               updated_at: sql`now()`,
             })
@@ -286,6 +303,10 @@ export async function saveCardExchangeRules(input: {
               output_card_id: rule.outputCardId,
               output_quantity: rule.outputQuantity,
               enabled: rule.enabled,
+              // 新規行で body が省略していた場合は plan が false を入れている。
+              mosaic_output: rule.mosaicOutput ?? false,
+              // 入力側も同様。レアリティ別ルールは plan が false にそろえている。
+              mosaic_input: rule.mosaicInput ?? false,
               // now() はトランザクション内で同じ値になり、再読み込みで並びが崩れる。
               created_at: sql`clock_timestamp()`,
             })),

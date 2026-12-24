@@ -123,6 +123,7 @@
     },
     "confirmations": {
       "deleteCard": "Delete this card?",
+      "discordImageUrl": "This image is a Discord link. It expires in about 24 hours, after which the image will stop showing. We recommend uploading the image file instead. Save anyway?",
       "fullDeleteCard": "Permanently delete this card?\n\n⚠️ This will also remove the card from all users who own it."
     },
     "messages": {
@@ -511,6 +512,7 @@
     },
     "form": {
       "selectFile": "Select sound file",
+      "replaceHint": "Uploading replaces your existing sound (adding more requires the support plan)",
       "fileRequirements": "Supported: {formats} | Max size: {maxSize}",
       "currentSound": "Current sound",
       "enableSound": "Enable sound effect",
@@ -562,7 +564,7 @@
       "deployWindow": "The sound rules feature is not ready yet, so your changes could not be saved. Please try again shortly."
     },
     "confirmDelete": "Delete this sound effect?",
-    "premiumRequired": "Multiple sounds and targeting are available for support plan subscribers and above."
+    "premiumRequired": "Multiple sounds and targeting are available for support plan subscribers and above. Additions or changes beyond the limit were not saved, but edits and removals of existing rules were applied."
   },
   "chatAnnouncementSettings": {
     "title": "Chat Announcement Settings",
@@ -580,8 +582,8 @@
       "templatePlaceholder": "@'{'user'}' got a ['{'rarity'}'] '{'card'}'!",
       "multiTemplate": "Multi-draw Template (optional)",
       "multiTemplatePlaceholder": "@'{'user'}' got '{'rarityCounts'}' from a '{'draws'}'-draw gacha! '{'cards'}'",
-      "placeholderHelp": "Available placeholders: '{'user'}'=username, '{'card'}'=first card name, '{'rarity'}'=rarity, '{'num'}'=owned count, '{'unique'}'=unique types owned (all packs combined), '{'all'}'=total types (all packs combined), '{'packUnique'}'=unique types owned in the obtained card's pack, '{'packAll'}'=total types in that pack, '{'detail'}'=card description, '{'url'}'=collection URL, '{'packName'}'=pack of the first card (like '{'card'}'; unclassified cards show the default pack's display name, or the fixed label \"デフォルトパック\" if not configured — chat messages are Japanese-only regardless of your site language)",
-      "multiPlaceholderHelp": "Multi-draw only: '{'draws'}'=draw count, '{'rarityCounts'}'=rarity counts (e.g. Rare x3, Common x3), '{'cards'}'=card-name list, '{'newCards'}'=newly obtained card names this draw, '{'newCardsOrNone'}'=newly obtained card names this draw (or \"なし\" when zero new cards were resolved), '{'newCardCount'}'=count of newly obtained card types this draw (card-name placeholders produce output only where you write them — write '{'cards'}' etc. to show that content, or omit it to hide it. If new-card information cannot be resolved they are replaced with an empty string)",
+      "placeholderHelp": "Available placeholders: '{'user'}'=username, '{'card'}'=first card name, '{'rarity'}'=rarity, '{'num'}'=owned count, '{'unique'}'=unique types owned (all packs combined), '{'all'}'=total types (all packs combined), '{'packUnique'}'=unique types owned in the obtained card's pack, '{'packAll'}'=total types in that pack, '{'detail'}'=card description, '{'url'}'=collection URL, '{'packName'}'=pack of the first card (like '{'card'}'; unclassified cards show the default pack's display name, or the fixed label \"Default Pack\" if not configured). Generated messages follow your language setting (Japanese or English).",
+      "multiPlaceholderHelp": "Multi-draw only: '{'draws'}'=draw count, '{'rarityCounts'}'=rarity counts (e.g. Rare x3, Common x3), '{'cards'}'=card-name list, '{'newCards'}'=newly obtained card names this draw, '{'newCardsOrNone'}'=newly obtained card names this draw (or \"None\" when zero new cards were resolved), '{'newCardCount'}'=count of newly obtained card types this draw (card-name placeholders produce output only where you write them — write '{'cards'}' etc. to show that content, or omit it to hide it. If new-card information cannot be resolved they are replaced with an empty string)",
       "previewLength": "Preview length: {current} / {max} characters"
     },
     "buttons": {
@@ -662,8 +664,7 @@
       "saving": "Saving..."
     },
     "errors": {
-      "saveFailed": "Failed to save settings",
-      "deployWindow": "This setting is still being deployed. Please try again shortly."
+      "saveFailed": "Failed to save settings"
     }
   },
   "albumDisplaySettings": {
@@ -747,7 +748,7 @@
   },
   "trade": {
     "hubTitle": "Trade",
-    "hubTabsLabel": "Switch between trade and exchange shop",
+    "hubTabsLabel": "Switch trade views",
     "hubTabTrade": "Trade",
     "hubTabExchange": "Exchange shop",
     "hubExchangeTitle": "Streamers with an exchange shop",
@@ -792,6 +793,7 @@
     "acceptButtonAllListed": "Not enough tradeable copies (listed or bid)",
     "acceptButtonNotEnough": "Not enough copies",
     "acceptButtonLoginRequired": "Log in to accept",
+    "ownedCountBadge": "{count, plural, =0 {Owned: 0 copies} one {Owned: # copy} other {Owned: # copies}}",
     "autoSelectNotice": "{count, plural, one {* If you own several copies, your oldest copy is used automatically.} other {* Your # oldest copies are used automatically.}}",
     "ownOfferBadge": "Your offer",
     "ownOfferManageLink": "Cancel it from My trades",
@@ -1052,13 +1054,228 @@
     "collectionSortLabel": "Sort",
     "collectionSortNewest": "Newest",
     "collectionSortEndingSoon": "Closing soon",
-    "collectionSortHelp": "Closing soon applies to auctions only."
+    "collectionSortHelp": "Closing soon applies to auctions only.",
+    "hubTabRequests": "Requests",
+    "hubRequestsTitle": "Trade requests",
+    "requestsLoadError": "Could not load trade requests",
+    "requestsTitle": "Open requests",
+    "requestsEmpty": "There are no requests you can respond to yet",
+    "requestsPager": "Open request pages",
+    "requestsPreviousPage": "Previous",
+    "requestsNextPage": "Next",
+    "requestsHelp": "Request a card you want, or respond to someone else's request with a candidate or a proposal",
+    "requestCreateButton": "Create request",
+    "myRequestsTitle": "Your requests and proposals",
+    "myRequestsEmpty": "You have no requests or proposals yet",
+    "myProposalsTitle": "Your proposals",
+    "requestListedNotice": "Request created",
+    "createKindRequest": "Request",
+    "createKindRequestHelp": "Name the card you want and either the candidates you can give or let others propose a trade",
+    "createRequestModeTitle": "How to request",
+    "createRequestModeLabel": "Not chosen",
+    "createRequestModeChoice": "Offer candidate cards",
+    "createRequestModeChoiceHelp": "Pick the card you want and up to 5 candidate cards (1–200 copies each); the other person chooses one candidate",
+    "createRequestModeOpen": "Let others propose",
+    "createRequestModeOpenHelp": "Ask for just the card you want; people who own it propose what they want in return",
+    "createFlowStepGiveCandidates": "Candidate-card collection",
+    "createFlowStepWantedCard": "Wanted-card collection",
+    "createRequestWantedCollectionTitle": "Wanted-card collection",
+    "createRequestWantedCardLabel": "Wanted card from {streamer}",
+    "createRequestWantedCardHelp": "Choose the one card you want to receive with this request",
+    "createRequestNoWantedCards": "No cards can be requested from this collection",
+    "createRequestSelectWantedCard": "Choose a wanted card",
+    "createRequestCandidateLabel": "Candidate cards you can give ({streamer})",
+    "createRequestCandidateHelp": "Up to {max} candidates; set 1–200 copies for each. The other person picks one candidate and accepts",
+    "createRequestCandidateQuantityLabel": "{name} copies",
+    "createRequestCandidateQuantityDecrease": "Decrease {name} copies by 1",
+    "createRequestCandidateQuantityIncrease": "Increase {name} copies by 1",
+    "createRequestCandidateQuantityHint": "Up to {max} copies",
+    "createRequestNoCandidates": "No cards can be offered as candidates (no free copies)",
+    "createRequestSameCard": "Same as the wanted card",
+    "createRequestCandidateSelected": "Selected",
+    "createRequestChooseCandidate": "Add candidate",
+    "createRequestSubmit": "Create request",
+    "createRequestSubmitting": "Creating...",
+    "requestModeChoiceBadge": "Choose a candidate",
+    "requestModeOpenBadge": "Accepting proposals",
+    "requestStatusOpen": "Open",
+    "requestStatusCompleted": "Completed",
+    "requestStatusCancelled": "Cancelled",
+    "requestOwnBadge": "Your request",
+    "requestWantedLabel": "Wanted card",
+    "requestChoicesLabel": "Candidate cards",
+    "requestDetailLink": "View details",
+    "requestDetailTitle": "Request details",
+    "requestBackToHub": "Back to requests",
+    "requestCancelButton": "Cancel request",
+    "requestCancelling": "Cancelling...",
+    "requestCancelConfirm": "Cancel this request?",
+    "requestChoicesTitle": "Choose one candidate and accept",
+    "requestChoicesHelp": "You give 1 wanted card and receive the chosen candidate in the quantity shown",
+    "requestAcceptChoiceButton": "Accept with selected candidate",
+    "requestWantedUnavailable": "This request cannot be accepted right now",
+    "requestOpenProposalsTitle": "Respond with a proposal",
+    "requestOpenProposalsHelp": "Offer the wanted card and propose which card you want in return",
+    "requestProposalNeedCard": "To propose on this request, you need to own a copy of the wanted card",
+    "requestProposalAllListed": "You have no free copy of the wanted card (listed or bid)",
+    "requestProposalNoCards": "No cards can be proposed",
+    "requestProposalHelp": "Offer \"{wanted}\" and choose the card you want in return",
+    "requestProposalCollectionLabel": "Collection of the card you want",
+    "requestProposalWantedCardLabel": "Card you want from {streamer}",
+    "requestProposalSelectCard": "Choose a card",
+    "requestProposalSubmit": "Submit proposal",
+    "requestProposalSubmitting": "Submitting...",
+    "requestProposalCreated": "Proposal submitted",
+    "requestProposalInvalid": "This proposal cannot be completed",
+    "requestMyProposalTitle": "Your proposal",
+    "requestProposalsTitle": "Proposals received",
+    "requestProposalsHelp": "Choose one proposal to trade the candidate card for",
+    "requestProposalsEmpty": "No proposals yet",
+    "requestProposalAcceptButton": "Accept this proposal",
+    "requestProposalOfferedLabel": "Requested card",
+    "requestProposalWantedLabel": "Wanted by proposer",
+    "requestProposalStatusActive": "Proposed",
+    "requestProposalStatusWon": "Accepted",
+    "requestProposalStatusLost": "Another proposal was accepted",
+    "requestProposalStatusWithdrawn": "Withdrawn",
+    "requestProposalStatusCancelled": "Cancelled",
+    "requestProposalWithdrawButton": "Withdraw proposal",
+    "requestProposalWithdrawing": "Withdrawing...",
+    "requestProposalWithdrawConfirm": "Withdraw this proposal?",
+    "errorTradeRequestNotFound": "Trade request not found",
+    "errorTradeRequestNotOpen": "This trade request is no longer open",
+    "errorTradeRequestUnavailable": "This trade request is not currently available",
+    "errorTradeRequestLimit": "You have reached the limit of open trade requests and direct offers (max 10 combined).",
+    "errorTradeRequestIdConflict": "This operation conflicted with another. Reload and try again",
+    "errorTradeRequestSelfAction": "You cannot respond to your own trade request",
+    "errorTradeRequestBusy": "Trade request processing is busy. Please try again",
+    "errorProposalNotFound": "Proposal not found",
+    "errorProposalNotActive": "This proposal is no longer active",
+    "errorProposalAlreadyExists": "You already have an active proposal on this request",
+    "errorProposalInvalid": "This proposal can no longer be completed",
+    "errorProposalLimit": "You have reached the maximum number of proposals",
+    "directOfferListedNotice": "Your offer was sent",
+    "hubTabOffers": "Direct offers",
+    "tabDirectOffer": "Direct offers",
+    "createKindDirectOffer": "Direct offer",
+    "createKindDirectOfferHelp": "Find someone who owns the card you want and propose a trade",
+    "errorDirectOfferDisabled": "This streamer does not allow direct offers.",
+    "errorDirectOfferNotReady": "Direct offers are not available yet. Please try again later.",
+    "errorDirectOfferNotFound": "The direct offer could not be found.",
+    "errorDirectOfferNotOpen": "This direct offer has already ended.",
+    "errorDirectOfferUnavailable": "This direct offer cannot be completed right now. Choose another card or try again later.",
+    "errorDirectOfferLimit": "You have reached the limit of open direct offers and trade requests (max 10 combined).",
+    "errorDirectOfferAlreadySent": "You already have an open direct offer to this person for the same card.",
+    "errorDirectOfferRecipientUnavailable": "You cannot send an offer to this person right now. Please choose someone else.",
+    "errorDirectOfferConflict": "This conflicts with an earlier action. Please reload the page."
+  },
+  "directOffers": {
+    "backToHub": "Back to direct offers",
+    "createTitle": "Send a direct offer",
+    "loadError": "Could not load direct offers. Please reload in a little while.",
+    "collectionUnavailable": "Direct offers are not available for this collection.",
+    "stepCollection": "Collection",
+    "stepWanted": "Card you want",
+    "stepPartner": "Trade partner",
+    "wantedTitle": "Choose the card you want",
+    "wantedHelp": "Only cards that someone else owns are shown.",
+    "wantedEmpty": "There are no cards you can ask for right now.",
+    "ownedBadge": "Already owned",
+    "holdersTitle": "Choose who to ask",
+    "holderGone": "You cannot send an offer to that person right now. Please choose again.",
+    "holdersHelp": "These people can trade this card. Anyone who has not made their name public appears as “Anonymous”.",
+    "holdersEmpty": "No one can trade this card right now.",
+    "holderCardsLabel": "Some of their cards",
+    "holdersPager": "Pages of trade partners",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "anonymous": "Anonymous",
+    "heldTitle": "Cards they own",
+    "candidatesTitle": "Choose the cards you can give",
+    "candidatesHelp": "Choose up to {max} different cards. The trade completes when they pick one of them. “Suggested” cards are ones they do not own.",
+    "candidatesEmpty": "You have no cards available to give.",
+    "recommendedBadge": "Suggested",
+    "freeCount": "Available: {count}",
+    "lockNotice": "The cards you choose cannot be used in other trades until this offer ends. Cancel the offer to free them right away.",
+    "selectedCount": "{count} / {max} selected",
+    "sending": "Sending...",
+    "sendButton": "Send offer",
+    "giveLabel": "You give",
+    "getLabel": "You get",
+    "chooseLabel": "Choose one card to get",
+    "candidatesLabel": "Cards you offered",
+    "unavailableNotice": "This offer cannot be completed right now.",
+    "noFreeCopyNotice": "The card you would give is in another trade or no longer in your collection.",
+    "declineButton": "Decline",
+    "cancelButton": "Cancel offer",
+    "acceptButton": "Trade",
+    "backButton": "Back",
+    "done": {
+      "accept": "Trade completed",
+      "decline": "Offer declined",
+      "cancel": "Offer cancelled"
+    },
+    "status": {
+      "open": "Waiting for a reply",
+      "completed": "Completed",
+      "declined": "Declined",
+      "cancelled": "Ended"
+    },
+    "confirm": {
+      "accept": {
+        "title": "Make this trade?",
+        "description": "The trade completes immediately and cannot be undone."
+      },
+      "decline": {
+        "title": "Decline this offer?",
+        "description": "A declined offer cannot be restored."
+      },
+      "cancel": {
+        "title": "Cancel this offer?",
+        "description": "The cards you offered become available for other trades."
+      }
+    },
+    "hub": {
+      "receivedTitle": "Offers you received",
+      "receivedEmpty": "You have not received any offers.",
+      "sentTitle": "Offers you sent",
+      "sentEmpty": "You have not sent any offers.",
+      "collectionsTitle": "Send an offer",
+      "collectionsHelp": "Choose a collection to find people who own the card you want.",
+      "collectionsEmpty": "There are no collections you can send offers in.",
+      "disabledNote": "Collections whose streamer has not turned on direct offers are not listed, even if you own their cards. Streamers can turn them on in User Settings.",
+      "ownSettingsLink": "Open your channel's settings",
+      "pendingBadge": "{count} waiting for your reply"
+    },
+    "settings": {
+      "title": "Direct offer settings",
+      "description": "Lets viewers find someone who owns a card they want and propose a trade.",
+      "enabled": "Allow direct offers",
+      "enabledHelp": "Works only while card trading is allowed. When on, other viewers can see cards that someone owns.",
+      "cardDisplay": "How cards a viewer does not own are shown",
+      "cardDisplayHelp": "Applies only to the direct offer screens. Viewers always see the cards they own in full.",
+      "displays": {
+        "image": "Image (image, name, rarity and number)",
+        "text": "Text (name, rarity and number)",
+        "number": "Number only"
+      },
+      "namesAllowed": "Allow viewer names and icons",
+      "namesAllowedHelp": "Even when on, only viewers who chose to show their name are named. When off, everyone is anonymous.",
+      "saved": "Saved",
+      "saveError": "Could not save. Please try again in a little while."
+    },
+    "nameSetting": {
+      "title": "Your name in direct offers",
+      "description": "The other person sees you as “Anonymous” by default. Your cards are visible to them even while you are anonymous.",
+      "label": "Show my name and icon",
+      "help": "Also applies to offers you have already sent or received. In collections whose streamer does not allow names, you stay anonymous."
+    }
   },
   "cardExchange": {
     "settings": {
       "title": "Exchange shop",
       "description": "Let viewers trade cards they own for other cards at rates you decide.",
-      "notice": "Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards.",
+      "notice": "Cards set in exchange rules appear by name in the exchange shop even if you've chosen to hide unowned cards. If you turn on \"Mosaic the received card\" or \"Mosaic the card to give\" (card rules only), only people who do not own that card see its image as a mosaic (this does not affect displays outside the exchange shop). If the same card appears anywhere in the exchange shop, including as a card to receive or give, it is shown as a mosaic. If a card with an issuance cap is exchanged away, its issuance slot frees up and the card can be issued again in gacha pulls.",
       "unavailable": "Exchange shop settings are not ready yet. Please reload in a moment.",
       "rarityHeading": "Exchange by rarity",
       "rarityHelp": "Viewers can offer any mix of cards of that rarity. Cards that can be received from the exchange shop are not included.",
@@ -1067,6 +1284,10 @@
       "empty": "No rules yet.",
       "noCards": "Create a card first.",
       "enabled": "Enabled",
+      "mosaicOutput": "Mosaic the received card",
+      "mosaicOutputHelp": "Shows an image of the received card as a mosaic only to people who do not own that card. If the same card appears elsewhere in the exchange shop, it is also shown as a mosaic. The card name is still shown. This does not affect displays outside the exchange shop, such as the unowned-card visibility settings on collection pages. After you replace a card image, the card is hidden until you save the exchange rules again.",
+      "mosaicInput": "Mosaic the card to give",
+      "mosaicInputHelp": "Shows an image of the card given in this rule as a mosaic only to people who do not own that card. If the same card appears elsewhere in the exchange shop, it is also shown as a mosaic. The card name is still shown. This does not affect displays outside the exchange shop, such as the unowned-card visibility settings on collection pages. After you replace a card image, the card is hidden until you save the exchange rules again.",
       "inputRarity": "Rarity to give",
       "inputCard": "Card to give",
       "inputQuantity": "Number of cards to give",
@@ -1086,6 +1307,7 @@
       "incomplete": "Fill in every field before saving. Quantities must be whole numbers from 1 to {max}.",
       "save": "Save exchange rules",
       "saving": "Saving...",
+      "mosaicProgress": "Creating mosaic images {done}/{total}",
       "warnings": {
         "unknownRarity": "This rarity is not in your list",
         "inactiveOutput": "The received card is inactive. It does not appear in gacha and cannot be traded",
@@ -1095,7 +1317,8 @@
         "rewardOutput": "The received card is a pack completion reward. This rule does not work"
       },
       "messages": {
-        "saved": "Exchange rules saved"
+        "saved": "Exchange rules saved",
+        "savedWithMosaicFailure": "Some cards' mosaic images could not be created ({names}). Those cards are shown as \"Hidden\". Save again to retry creating them."
       },
       "errors": {
         "saveFailed": "Failed to save exchange rules",
@@ -1129,6 +1352,9 @@
       "cardOwned": "Owned: {owned} ({available} available to exchange)",
       "cardCounts": "Owned {owned}, {available} available",
       "quantity": "×{count}",
+      "mosaicAlt": "{name} (mosaic)",
+      "imageUnavailable": "Image unavailable",
+      "mosaicUnavailable": "Hidden",
       "stockRemaining": "{count} left",
       "soldOut": "Out of stock",
       "notAccepting": "This exchange is not being accepted right now",
@@ -1625,7 +1851,7 @@
       "point4": "You can even give your last copy of a card. Copies used in listings or bids cannot be exchanged. Check the confirmation screen for cards you will no longer have.",
       "point6": "If the card you receive has an issuance limit, you can no longer exchange for it once it runs out.",
       "point7": "Cards that can be received from the exchange shop cannot be given in rarity exchanges. If a rule asks for that specific card, you can give it there.",
-      "point8": "Streamers set up exchange rules in User Settings → \"Streamer settings\" → \"Exchange shop\".",
+      "point8": "Streamers set up exchange rules in User Settings → \"Streamer settings\" → \"Exchange shop\". For each rule, they can also choose to show the received card and (for card rules) the card to give as mosaics.",
       "exampleTitle": "Example: a two-step exchange with a currency card",
       "example1": "Exchange one duplicate common card for one \"Coin\" card.",
       "example2": "Exchange 10 \"Coin\" cards for one limited card.",
@@ -1692,7 +1918,7 @@
             "title": "Issue limits (first-come cards)",
             "description": "Set an “Issue Limit” on a card to make it available first-come, first-served. Leave it blank for unlimited, or set 1 to make the card completely unique.",
             "where": "Card Management → “Issue Limit” when creating or editing a card",
-            "notes": "The limit can be <b>up to {maxIssuance, number}</b> and is judged against the current number of holders (a slot opens up when a card is deleted or traded away). The list shows issued / limit together with “Low stock” and “Sold out”. A sold-out card leaves the draw pool and its share is redistributed to the other cards. If no card is left to draw, <b>the draw does not go through</b>."
+            "notes": "The limit can be <b>up to {maxIssuance, number}</b> and is judged against the current number of holders (a slot opens up when a card is deleted, traded away, or handed over in the exchange shop). The list shows issued / limit together with “Low stock” and “Sold out”. A sold-out card leaves the draw pool and its share is redistributed to the other cards. If no card is left to draw, <b>the draw does not go through</b>."
           }
         }
       },
@@ -1854,7 +2080,7 @@
             "title": "Setting exchange rules",
             "description": "A streamer sets exchange rules: how many of which cards to give, and which card comes back in what quantity. “Exchange by rarity” accepts any mix of cards of one rarity, and “Exchange by card (currency cards)” asks for one specific card. Combined, they make a two-step exchange: cards become a currency card first, and the currency card is then exchanged for a limited card.",
             "where": "User Settings → “Streamer settings” → “Exchange shop”",
-            "notes": "You can have <b>up to {maxExchangeRules} rules in total</b>, and each side of a rule can be up to {maxExchangeQuantity} cards. One exchange can give up to {maxExchangeItems} cards and receive up to {maxExchangeOutputs} cards. Rules that form a loop cannot be saved. An inactive card can be set as the card to receive (it does not appear in gacha and cannot be traded). <b>Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards</b>."
+            "notes": "You can have <b>up to {maxExchangeRules} rules in total</b>, and each side of a rule can be up to {maxExchangeQuantity} cards. One exchange can give up to {maxExchangeItems} cards and receive up to {maxExchangeOutputs} cards. Rules that form a loop cannot be saved. An inactive card can be set as the card to receive (it does not appear in gacha and cannot be traded). <b>Cards set in exchange rules appear in the exchange shop even if you've chosen to hide unowned cards</b>. If you turn on \"Mosaic the received card\" or \"Mosaic the card to give\" (card rules only) for a rule, viewers who do not own that card see only a mosaic of its image in the exchange shop (if the same card appears anywhere in the exchange shop it is shown as a mosaic, the card name is still shown, and this does not affect displays outside the exchange shop, such as collection-page unowned-card visibility settings)."
           },
           "restrictions": {
             "title": "Exchange restrictions and stock",
@@ -1871,9 +2097,15 @@
         "items": {
           "overview": {
             "title": "Trading overview",
-            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card and another viewer accepts, and auctions, where the seller picks from the bids. Trades can happen within one channel, or across channels with cards from another channel.",
+            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card and another viewer accepts, auctions, where the seller picks from the bids, and direct offers, where you propose a trade to a person you choose. Regular trades and auctions can happen within one channel, or across channels with cards from another channel.",
             "where": "Dashboard → “Trade”, and the “Trade” button on each channel’s collection page",
             "notes": "Steps, limits such as the number of listings, and what to do when something does not work are explained in the illustrated guide."
+          },
+          "directOffer": {
+            "title": "Direct offers",
+            "description": "Find someone who owns the card you want and propose a trade directly. They pick one of the cards you offer. A person’s name is shown only if they chose to show it.",
+            "where": "Dashboard → “Trade” → “Direct offers” / For streamers: User Settings → “Streamer settings” → “Direct offer settings”",
+            "notes": "<b>Works only in collections whose streamer has turned on “Allow direct offers”</b> (off by default). Streamers choose whether cards a viewer does not own are shown as image, text or number only, and whether viewer names may be shown."
           },
           "settings": {
             "title": "Streamer trade settings",
@@ -2504,7 +2736,7 @@
   },
   "tradeGuidePage": {
     "title": "How to Use Card Trading",
-    "metaDescription": "A guide to TwiCa card trading: how to accept a listing, how to list the card you want, how auctions work, and the streamer settings.",
+    "metaDescription": "A guide to TwiCa card trading: how to accept a listing, how to list the card you want, how auctions work, how to send a direct offer to someone, and the streamer settings.",
     "entryLink": "How trading works",
     "lead": "You can trade the cards you own with other viewers.",
     "streamerLink": "Streamers need to set up trading first",
@@ -2521,6 +2753,10 @@
       "auction": {
         "title": "Start an auction",
         "description": "Put up a card and collect bids. After the deadline, you pick one bid and trade with it."
+      },
+      "directOffer": {
+        "title": "Send a direct offer to someone",
+        "description": "Find someone who owns the card you want and propose a trade directly. They pick one card from the ones you offer."
       }
     },
     "start": {
@@ -2688,6 +2924,41 @@
         }
       }
     },
+    "directOffer": {
+      "title": "Propose a trade to someone (direct offer)",
+      "lead": "Instead of waiting for a listing, you can propose a trade directly to someone who owns the card you want. It works in collections whose streamer allows direct offers.",
+      "steps": {
+        "title": "How to send one",
+        "collection": {
+          "title": "Pick a collection",
+          "description": "Open the \"Direct offers\" tab on the trade hub and pick a collection under \"Send an offer\". Only collections you own a card of, and whose streamer allows direct offers, are listed."
+        },
+        "wanted": {
+          "title": "Pick the card you want",
+          "description": "Choose one card from the ones other people own."
+        },
+        "partner": {
+          "title": "Pick a person",
+          "description": "People who can give that card are listed. Pick one to see the cards they own."
+        },
+        "candidates": {
+          "title": "Choose what you can give and send",
+          "description": "Choose up to {maxChoices} different cards you are happy to give, then press \"Send offer\". Cards they do not own are marked \"Suggested\"."
+        }
+      },
+      "answer": {
+        "title": "When an offer arrives",
+        "description": "A number appears on the \"Direct offers\" tab. Pick the one card you want to get and press \"Trade\": the trade completes on the spot and cannot be undone. If nothing suits you, press \"Decline\"."
+      },
+      "rules": {
+        "summary": "Details",
+        "names": "Both sides start out as \"Anonymous\". Only people who turn on \"Show my name and icon\" in the \"Direct offers\" tab are shown by name. In collections whose streamer does not allow names, everyone stays anonymous. Your cards are visible to others even while you are anonymous.",
+        "display": "The streamer decides how cards you do not own appear: anything from the full image to only the number.",
+        "limit": "You can have up to {maxOpen} open direct offers at a time, including the ones you posted in the \"Requests\" tab. You cannot send the same person a second offer for the same card.",
+        "locked": "Cards you choose cannot be used in other trades while you wait for an answer. Cards that were not picked, and cards in an offer that was declined or cancelled, are free to use again.",
+        "scope": "Only cards from the same collection can be traded for each other."
+      }
+    },
     "faq": {
       "title": "When something goes wrong",
       "reasonLabel": "Why",
@@ -2737,6 +3008,11 @@
         "reason": "You do not have any cards from a channel yet.",
         "action": "Collect cards and the collection appears here."
       },
+      "directOfferCollections": {
+        "question": "A collection does not appear under \"Send an offer\"",
+        "reason": "Direct offers work only in collections whose streamer has allowed them. They are off by default.",
+        "action": "Wait until the streamer turns them on, or use a regular listing or an auction."
+      },
       "notWantable": {
         "question": "\"The streamer does not allow requesting this card in trades\" is shown",
         "reason": "The streamer has made this card unavailable as a card you want (it cannot be used for an auction bid either; for a bid, \"The streamer does not allow using this card as payment in trades\" is shown).",
@@ -2775,6 +3051,13 @@
         "stateOn": "ON",
         "stateOff": "OFF",
         "off": "When it is OFF, current listings disappear from the listings and cannot be accepted. Regular listings are not deleted and come back when you turn it on again. Auctions cannot be completed while it is OFF either, but their deadline and selection period keep running while it is OFF. An auction whose selection deadline has passed stays expired and does not come back when you turn it on again."
+      },
+      "directOffer": {
+        "title": "Turn direct offers on",
+        "description": "Lets viewers find someone who owns a card they want and propose a trade directly. It is off by default. To use it, allow card trading and turn on \"Allow direct offers\".",
+        "display": "\"How cards a viewer does not own are shown\" sets what the direct offer screens reveal: image, text, or number only. It starts as number only and is separate from the collection visibility settings.",
+        "names": "Even with \"Allow viewer names and icons\" on, only viewers who chose to show their name are named. When it is off, everyone is anonymous.",
+        "off": "If you turn direct offers off, open offers cannot be completed (they are not deleted, and resume when you turn it on again)."
       },
       "restriction": {
         "title": "Limiting what your cards can be traded for",

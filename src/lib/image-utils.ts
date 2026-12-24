@@ -75,3 +75,23 @@ export function getOptimizedImageUrl(
   const options = PRESETS[preset];
   return `${appUrl}/cdn-cgi/image/${options}/${url}`;
 }
+
+/**
+ * Discord の添付ファイルURL（期限付き）かどうかを判定する。
+ *
+ * Discord の添付URLは署名パラメータ（ex/is/hm）を持ち、発行から約24時間で 404 になる。
+ * カード画像に指定すると後から画像が表示されなくなるため、保存前の警告に使う。
+ * 同じ cdn.discordapp.com でもカスタム絵文字やアバターは期限切れにならないので、
+ * ホストだけでなくパス（添付ファイル）まで見る。
+ */
+export function isExpiringDiscordUrl(url: string): boolean {
+  try {
+    const { hostname, pathname } = new URL(url);
+    return (
+      (hostname === "cdn.discordapp.com" || hostname === "media.discordapp.net") &&
+      /^\/(ephemeral-)?attachments\//.test(pathname)
+    );
+  } catch {
+    return false;
+  }
+}

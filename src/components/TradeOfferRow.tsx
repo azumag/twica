@@ -40,6 +40,11 @@ const INACTIVE_BUTTON =
  * not_enough (fewer copies than wantedQuantity, #1789) / all_listed. A
  * logged-in row without canAccept (not computed by the API) fails closed to
  * the not-owned state rather than offering a doomed accept.
+ *
+ * For a logged-in viewer's row from someone else, the give card also shows
+ * how many copies of it the viewer owns (`wantedOwnedCount`), so the acceptor
+ * does not have to open the confirmation dialog or the collection page to
+ * check whether they have the card to give.
  */
 export default function TradeOfferRow({
   offer,
@@ -135,6 +140,7 @@ export default function TradeOfferRow({
             quantity={offer.wantedQuantity}
             label={t(offer.isOwnOffer ? "myTradesWant" : "giveLabel")}
             streamer={showStreamers ? offer.wantedStreamer : null}
+            ownedCount={offer.isOwnOffer ? undefined : offer.wantedOwnedCount}
           />
         </div>
       </div>

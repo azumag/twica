@@ -127,8 +127,13 @@ export function __setAnalysisSqlFactoryForTests(
 /**
  * postgres.js クライアントを取得する（初回呼び出し時に遅延生成）。
  * オプションは `src/lib/db/client.ts` の createHandle() と揃える:
- * - max: 5 / connect_timeout: 10 / idle_timeout: 20 — 同じ根拠（接続確立ハング防止・
- *   放置接続の自動クローズ）がここにもそのまま当てはまる。
+ * - max: 2 / connect_timeout: 10 / idle_timeout: 20
+ *   connect_timeout・idle_timeout は同じ根拠（接続確立ハング防止・放置接続の
+ *   自動クローズ）が当てはまる。max: 2 は client.ts のNode用と同じ理由:
+ *   このクライアントは Hyperdrive を経由せず PlanetScale へ直結するため、max が
+ *   そのまま接続枠（上限22）を消費する。2026-12-13にこのダッシュボードのRPC一斉実行が
+ *   接続枠枯渇の一因となったため絞る（DBロール側の `CONNECTION LIMIT 2` と対。
+ *   docs/analysis-dashboard-db-permissions.md、docs/handoff/2026-12-15-db-connection-exhaustion.md 参照）。
  * - fetch_types: false — pg_catalog への型情報取得ラウンドトリップを省く。
  *   ここでは常に `jsonb` 列1本しか SELECT しないため、fetch_types 無効化の制約
  *   （array 型が生文字列のままになる）は影響しない。
@@ -142,7 +147,7 @@ function getAnalysisSql(env: Record<string, string>): postgres.Sql {
     // 未知の接続オプションとしてサーバーへ送りつけてしまい接続失敗する
     // （stripPostgresJsIncompatibleSslParams のdocコメント参照。実機確認済み）。
     sqlClient = postgres(stripPostgresJsIncompatibleSslParams(resolveDashboardDatabaseUrl(env)), {
-      max: 5,
+      max: 2,
       fetch_types: false,
       connect_timeout: 10,
       idle_timeout: 20,

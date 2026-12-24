@@ -439,7 +439,7 @@ describe('POST /api/streamer/settings', () => {
         })
       )
 
-    it('persists the three booleans independently and mirrors details from the same UPDATE', async () => {
+    it('persists the three booleans independently without touching the legacy column', async () => {
       const query = okFixture()
       const response = await post({
         showUnownedCardName: true,
@@ -452,8 +452,8 @@ describe('POST /api/streamer/settings', () => {
       expect(set.show_unowned_card_name).toBe(true)
       expect(set.show_unowned_card_image).toBe(false)
       expect(set.show_unowned_card_description).toBe(true)
-      // 旧列は boolean ではなく SQL 式（同一UPDATE内で AND を計算）になる。
-      expect(set.show_unowned_card_details).toBeInstanceOf(SQL)
+      // #2113: 旧列へのミラー書込みは撤去。SET に一切載らない。
+      expect(set).not.toHaveProperty('show_unowned_card_details')
     })
 
     it.each([
@@ -466,11 +466,9 @@ describe('POST /api/streamer/settings', () => {
       expect(response.status).toBe(400)
     })
 
-    it('computes the legacy details mirror from current columns for a partial update', async () => {
+    it('partial item update writes only the sent column and never the legacy column', async () => {
       // 名前だけを更新する（画像・説明はリクエストに無い）。
-      // 旧列のミラー式は、無い項目を COALESCE(送信値, 現在列) で補う必要がある。
-      // 別SELECTで現在値を読んでからUPDATEするとレースが生じるため、SET式に
-      // 現在列が含まれていることを直接固定する。
+      // #2113: ミラー式は撤去済みで、部分更新は送った列だけを SET に載せる。
       const query = okFixture()
       const response = await post({ showUnownedCardName: true })
       expect(response.status).toBe(200)
@@ -480,26 +478,16 @@ describe('POST /api/streamer/settings', () => {
       // 送っていない項目は SET に載せない（部分更新）。
       expect(set).not.toHaveProperty('show_unowned_card_image')
       expect(set).not.toHaveProperty('show_unowned_card_description')
-
-      const mirror = set.show_unowned_card_details as SQL
-      expect(mirror).toBeInstanceOf(SQL)
-      const chunks = (mirror as unknown as { queryChunks: unknown[] }).queryChunks
-      const text = chunks.map(sqlChunkText).join('')
-      expect(text).toContain('COALESCE')
-      expect(text).toContain('show_unowned_card_name')
-      expect(text).toContain('show_unowned_card_image')
-      expect(text).toContain('show_unowned_card_description')
-      // 送信した名前の値がパラメータとして載っている。
-      expect(text).toContain('true')
+      expect(set).not.toHaveProperty('show_unowned_card_details')
     })
 
-    it('expands legacy showUnownedCardDetails alone into all three columns and the details column', async () => {
+    it('expands legacy showUnownedCardDetails alone into the three item columns', async () => {
+      // #2113: 旧入力の受理は残すが、書き込み先は新3列だけ。旧列は触らない。
       const query = okFixture()
       const response = await post({ showUnownedCardDetails: true })
       expect(response.status).toBe(200)
 
       expect(query.update).toHaveBeenCalledWith({
-        show_unowned_card_details: true,
         show_unowned_card_name: true,
         show_unowned_card_image: true,
         show_unowned_card_description: true,
@@ -512,7 +500,6 @@ describe('POST /api/streamer/settings', () => {
       expect(response.status).toBe(200)
 
       expect(query.update).toHaveBeenCalledWith({
-        show_unowned_card_details: false,
         show_unowned_card_name: false,
         show_unowned_card_image: false,
         show_unowned_card_description: false,
@@ -529,9 +516,8 @@ describe('POST /api/streamer/settings', () => {
 
       const set = query.update.mock.calls[0][0] as Record<string, unknown>
       expect(set.show_unowned_card_name).toBe(true)
-      // 旧入力は無視され、details は boolean false ではなくミラーSQLになる。
-      expect(set.show_unowned_card_details).toBeInstanceOf(SQL)
-      expect(set.show_unowned_card_details).not.toBe(false)
+      // 旧入力は無視され、旧列は一切書き込まれない（#2113）。
+      expect(set).not.toHaveProperty('show_unowned_card_details')
     })
   })
 
@@ -1493,6 +1479,77 @@ describe('POST /api/streamer/settings', () => {
       // はいずれもプラン制限のバイパスになるためNG)。
       expect(data.gachaSoundRules).toHaveLength(1)
       expect(data.gachaSoundRules[0]).toMatchObject({ id: 'was-all', targetType: 'all', rarity: null })
+      expect(data.gachaSoundRulesPremiumRequired).toBe(true)
+    })
+
+    it('accepts a rewardName-only change as a display-name cache refresh without tripping the plan gate (#991 item 4)', async () => {
+      // rewardName は Twitch 側表示名のキャッシュでプラン制限の実体ではない。
+      // Twitch 側で報酬名を変更するとクライアントは新しい名前で再送信するため、
+      // これをバイパス試行と誤判定すると表示名が永久に更新されない。
+      mockGetUserPlan.mockResolvedValue('basic')
+
+      const existingRules = [
+        { id: 'reward-rule', url: 'https://example.com/r.mp3', enabled: true, label: 'R', targetType: 'reward', rarity: null, rewardId: 'reward-1', rewardName: '古い報酬名' },
+      ]
+
+      const mockDbFixture = createDbFixture()
+        .withMaybeSingleResponse({ id: 'streamer123', twitch_user_id: 'streamer123', gacha_sound_rules: existingRules })
+        .build()
+
+      installDbFixture(mockDbFixture)
+
+      const request = new NextRequest('http://localhost:3000/api/streamer/settings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          streamerId: 'streamer123',
+          gachaSoundRules: [
+            { ...existingRules[0], rewardName: '新しい報酬名' },
+          ],
+        }),
+      })
+
+      const response = await POST(request)
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      // rewardName の更新が受け入れられ、バイパス扱いされない
+      expect(data.gachaSoundRules).toHaveLength(1)
+      expect(data.gachaSoundRules[0]).toMatchObject({ id: 'reward-rule', rewardName: '新しい報酬名', rewardId: 'reward-1' })
+      expect(data.gachaSoundRulesPremiumRequired).toBeUndefined()
+    })
+
+    it('still reverts rewardName together with the gated fields when a real gated field changed (#991 item 4 consistency)', async () => {
+      // targetType/rarity/rewardId の実体が改ざんされた場合は従来どおりバイパス
+      // 試行なので、スナップショットの一貫性のため rewardName も既存値へ差し戻す。
+      mockGetUserPlan.mockResolvedValue('basic')
+
+      const existingRules = [
+        { id: 'reward-rule', url: 'https://example.com/r.mp3', enabled: true, label: 'R', targetType: 'reward', rarity: null, rewardId: 'reward-1', rewardName: '古い報酬名' },
+      ]
+
+      const mockDbFixture = createDbFixture()
+        .withMaybeSingleResponse({ id: 'streamer123', twitch_user_id: 'streamer123', gacha_sound_rules: existingRules })
+        .build()
+
+      installDbFixture(mockDbFixture)
+
+      const request = new NextRequest('http://localhost:3000/api/streamer/settings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          streamerId: 'streamer123',
+          gachaSoundRules: [
+            // rewardId 自体を書き換えるバイパス試行 + rewardName も変更
+            { ...existingRules[0], rewardId: 'reward-2', rewardName: '新しい報酬名' },
+          ],
+        }),
+      })
+
+      const response = await POST(request)
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.gachaSoundRules).toHaveLength(1)
+      expect(data.gachaSoundRules[0]).toMatchObject({ id: 'reward-rule', rewardId: 'reward-1', rewardName: '古い報酬名' })
       expect(data.gachaSoundRulesPremiumRequired).toBe(true)
     })
 

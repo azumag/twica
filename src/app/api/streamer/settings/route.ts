@@ -50,7 +50,6 @@ import { validateRarityStylesInput } from "@/lib/rarity-styles";
 // getDb() は各 withDbRetry queryFn 内で取得し、リトライ時に接続状態を引き継がない。
 // -----------------------------------------------------------------------------
 import { and, eq } from "drizzle-orm";
-import { unownedCardDetailsMirrorSql } from "@/lib/unowned-card-visibility";
 import { getDb } from "@/lib/db/client";
 
 import { withDbRetry } from "@/lib/db/retry";
@@ -59,9 +58,7 @@ import {
   isMissingAlbumSettingsColumnError,
   isMissingDuplicateDisplayTiersColumnError,
   isMissingTradeSettingsColumnError,
-  isMissingUnownedCardItemColumnError,
   TRADE_SETTINGS_COLUMNS,
-  UNOWNED_CARD_ITEM_COLUMNS,
 } from "@/lib/db/streamers-safe-columns";
 import { validateDuplicateDisplayTiers } from "@/lib/duplicate-display-tiers";
 import {
@@ -577,10 +574,6 @@ interface ApplyStreamerSettingsUpdateResult {
   // Issue #1994: channel_point_pack_names 列未デプロイ窓で配列列を剥がし、かつ
   // 旧単一列（先頭要素）だけでは表せない2要素以上の割り当てだった場合に true。
   channelPointPackNamesWriteSkipped: boolean;
-  // #2070 フォローアップ (C4b): 未所持カードの項目別公開列
-  // (show_unowned_card_name / _image / _description) が未デプロイで、
-  // 3列とそのANDミラー(show_unowned_card_details)を剥がして再試行した場合に true。
-  unownedCardItemSettingsWriteSkipped: boolean;
 }
 
 /**
@@ -668,13 +661,6 @@ async function applyStreamerSettingsUpdatePg(
   streamerId: string,
   updateData: Record<string, unknown>,
   gachaSoundRulesRequested: boolean,
-  // #2070 フォローアップ (C4b): show_unowned_card_details が「新3列のANDを
-  // 同一UPDATE内で計算する SQL 式」として updateData に入っているか。
-  // デプロイ窓で新3列を剥がすとき、この式は存在しない列を参照してしまうため
-  // 一緒に取り除く必要がある。旧クライアントの showUnownedCardDetails 単独送信は
-  // boolean を直接書く（ミラー式ではない）ので、このフラグが false でも
-  // details 列への書き込みは維持される。
-  unownedCardItemDetailsMirrorRequested: boolean
 ): Promise<ApplyStreamerSettingsUpdateResult> {
   let rarityWeightsScopeWriteSkipped = false;
   let packRarityWeightsWriteSkipped = false;
@@ -688,7 +674,6 @@ async function applyStreamerSettingsUpdatePg(
   // skip-and-flag パターンを踏襲する。1列のみの migration のため1段だけ。
   let duplicateDisplayTiersWriteSkipped = false;
   let rarityStylesWriteSkipped = false;
-  let unownedCardItemSettingsWriteSkipped = false;
   let channelPointPackNamesWriteSkipped = false;
 
   // Issue #1994（PR #1995 必須1）: Drizzle の .set() はテーブル定義にある列だけを
@@ -840,33 +825,6 @@ async function applyStreamerSettingsUpdatePg(
 
   if (
     error
-    && isMissingUnownedCardItemColumnError(error)
-    && UNOWNED_CARD_ITEM_COLUMNS.some((column) => column in updateData)
-  ) {
-    // #2070 フォローアップ (C4b): 未所持カードの項目別公開列（新3列）が
-    // 未適用のデプロイ窓。3列は同一 migration で追加されるためまとめて
-    // 欠落する。新3列だけを剥がして他の設定を保存し、UIへ skip フラグを返す
-    // （trade 設定の既存 skip-and-flag と同じ設計）。
-    //
-    // 同時に show_unowned_card_details のミラー式も剥がす。この式は
-    // COALESCE(... AND "show_unowned_card_name" ...) の形で欠落列を参照する
-    // ため、残すと同じ 42703 で再試行が再度失敗する。旧クライアントの
-    // showUnownedCardDetails 単独送信は boolean を直接 SET しており
-    // （ミラー式ではない）、その場合は旧列が実在するので剥がさずに保存する。
-    // これにより「新3列が無い環境でも旧クライアントの詳細公開設定は失わない」
-    // という互換契約を保てる。
-    delete updateData.show_unowned_card_name;
-    delete updateData.show_unowned_card_image;
-    delete updateData.show_unowned_card_description;
-    if (unownedCardItemDetailsMirrorRequested) {
-      delete updateData.show_unowned_card_details;
-    }
-    unownedCardItemSettingsWriteSkipped = true;
-    error = await attempt(updateData, "applyStreamerSettingsUpdate(no unowned card items)");
-  }
-
-  if (
-    error
     && isMissingAlbumSettingsColumnError(error as GenericDbError)
     && ("pack_album_grid_sizes" in updateData || "collection_default_view" in updateData)
   ) {
@@ -915,7 +873,6 @@ async function applyStreamerSettingsUpdatePg(
     duplicateDisplayTiersWriteSkipped,
     rarityStylesWriteSkipped,
     channelPointPackNamesWriteSkipped,
-    unownedCardItemSettingsWriteSkipped,
   };
 }
 
@@ -924,15 +881,13 @@ async function applyStreamerSettingsUpdatePg(
 async function applyStreamerSettingsUpdate(
   streamerId: string,
   updateData: Record<string, unknown>,
-  gachaSoundRulesRequested: boolean,
-  unownedCardItemDetailsMirrorRequested: boolean
+  gachaSoundRulesRequested: boolean
 ): Promise<ApplyStreamerSettingsUpdateResult> {
   // #663: 書き込みのみの関数のため PlanetScale の単一接続を使用。
   return applyStreamerSettingsUpdatePg(
     streamerId,
     updateData,
-    gachaSoundRulesRequested,
-    unownedCardItemDetailsMirrorRequested
+    gachaSoundRulesRequested
   );
 
 }
@@ -1613,11 +1568,13 @@ export async function POST(request: NextRequest) {
       //      （削除・enabled切替・label/url編集は自由。他のルールを編集しただけで
       //      無関係な既存ルールが消えてはいけない — クライアントは1件の編集でも
       //      rules配列全体を毎回再送信するため）
-      //   2. ただし「idは既存と一致するがtargetType/rarity/rewardId/rewardName
+      //   2. ただし「idは既存と一致するがtargetType/rarity/rewardId
       //      （プレミアム限定フィールド）が既存と異なる」送信は、idの使い回しに
       //      よるプラン制限バイパス試行とみなし、そのプレミアム限定フィールドは
       //      DB上の既存値へ差し戻す（ルールそのものは消さない。他の自由編集
-      //      フィールドは送信値を反映する）
+      //      フィールドは送信値を反映する。rewardNameは表示名キャッシュなので
+      //      ゲート判定には含めないが、差し戻し時はスナップショットの一貫性の
+      //      ため既存値に揃える — #991 item 4）
       //   3. 新規に追加されたルール（idが既存に無い）は、温存後の状態に"all"対象が
       //      1件も無い場合に限り、"all"対象の1件だけを追加で許可する
       //   4. 同一idの重複送信は1件に正規化する（正当な既存ルールの複製による
@@ -1632,11 +1589,18 @@ export async function POST(request: NextRequest) {
       } else {
         const currentRules = await getCurrentGachaSoundRules(streamerId);
         const currentRulesById = new Map(currentRules.map((rule) => [rule.id, rule]));
+        // rewardName はゲート対象に含めない (#991 item 4): これは Twitch 側表示名の
+        // キャッシュでありプラン制限の実体ではない。Twitch 側で報酬名を変更すると
+        // クライアントは新しい表示名で再送信するため、名前の不一致だけでバイパス
+        // 試行と誤判定し既存値へ差し戻すと、表示名が永久に更新されず無関係な編集で
+        // premiumRequired が立ってしまう。ルールのマッチングは rewardId で行われる
+        // ため、表示名キャッシュの更新にバイパス能力はない。targetType/rarity/
+        // rewardId の不一致時は従来どおり rewardName も含めて既存値へ差し戻す
+        // (フィールド間で一貫したスナップショットを保つため)。
         const hasUnchangedGatedFields = (rule: GachaSoundRule, existing: GachaSoundRule) =>
           rule.targetType === existing.targetType
           && rule.rarity === existing.rarity
-          && rule.rewardId === existing.rewardId
-          && rule.rewardName === existing.rewardName;
+          && rule.rewardId === existing.rewardId;
 
         const preservedExisting: GachaSoundRule[] = [];
         const newRules: GachaSoundRule[] = [];
@@ -1774,24 +1738,15 @@ export async function POST(request: NextRequest) {
     //    受理し、3項目すべてへ同じ値を展開する（true→3つ true / false→3つ false）。
     //    新3項目と同時に来た場合は無視する（新APIが常に優先。新旧が食い違う
     //    リクエストでどちらを採るかを曖昧にしない）。
-    // 3. 3項目のうち1つでも更新対象なら、旧 show_unowned_card_details に
-    //    「新name AND 新image AND 新description」を **同一 UPDATE 内で** 書く。
-    //    リクエストに無い項目は COALESCE(送信値, 現在列) で補う。別SELECTで
-    //    現在値を読んでからUPDATEすると、読み書きの間に別リクエストが挟まって
-    //    details と3列が食い違うため、PostgreSQL の SET 式が更新前の行値を
-    //    参照する性質を使って1本のUPDATEに閉じ込める。
-    //    （旧アプリ・旧画面は details だけを読むので、このミラーが互換の要）。
+    // 3. (#2113 で撤去) 旧 show_unowned_card_details へのミラー書込みは
+    //    行わない。整合 migration（#2112）適用済みで旧列の値は不要になり、
+    //    列は後続リリースで DROP される。
     // 4. show_unowned_cards=false にするだけの更新では、API側で3項目を強制
     //    リセットしない。UIがリセットを同時送信し、万一残っていても
     //    resolveUnownedCardVisibility の規則a（マスターOFFは全項目false）が
     //    公開を止めるため安全である。APIが勝手に値を書き換えると、後で
     //    show_unowned_cards を再ONしたときに配信者の項目別設定が失われる。
     //
-    // 旧クライアント互換のミラー式を updateData に入れたか。
-    // デプロイ窓で新3列を剥がすとき、この式も一緒に剥がす必要がある
-    // （applyStreamerSettingsUpdate の引数として渡す）。
-    let unownedCardItemDetailsMirrorRequested = false;
-
     if (unownedCardItemRequested) {
       // 新APIが優先。旧 showUnownedCardDetails はここでは一切参照しない。
       if (showUnownedCardName !== undefined) {
@@ -1803,23 +1758,10 @@ export async function POST(request: NextRequest) {
       if (showUnownedCardDescription !== undefined) {
         updateData.show_unowned_card_description = showUnownedCardDescription;
       }
-
-      // リクエストに無い項目は「その行の現在値」を使う。COALESCE の第1引数に
-      // null を渡すと現在列へフォールバックする。::boolean はパラメータ型を
-      // 明示し、PostgreSQL の型推論に依存しないためのもの。
-      updateData.show_unowned_card_details = unownedCardDetailsMirrorSql(
-        {
-          name: showUnownedCardName,
-          image: showUnownedCardImage,
-          description: showUnownedCardDescription,
-        },
-        streamersTable,
-      );
-      unownedCardItemDetailsMirrorRequested = true;
     } else if (showUnownedCardDetails !== undefined) {
-      // 旧クライアント（showUnownedCardDetails 単独送信）。3項目へ展開し、
-      // 旧列にも同じ値を直接書く。4列が同じ値になるため矛盾しない。
-      updateData.show_unowned_card_details = showUnownedCardDetails;
+      // 旧クライアント（showUnownedCardDetails 単独送信）の入力は新3列へ
+      // 展開する。#2113: 旧列そのものへの書き込みは行わない（列は後続の
+      // DROP migration で消える。読み書きするコードはこのスライスで外す）。
       updateData.show_unowned_card_name = showUnownedCardDetails;
       updateData.show_unowned_card_image = showUnownedCardDetails;
       updateData.show_unowned_card_description = showUnownedCardDetails;
@@ -1894,8 +1836,6 @@ export async function POST(request: NextRequest) {
     let rarityStylesWriteSkipped = false;
     // Issue #1994: メイン報酬の複数パック割り当てがデプロイ窓で先頭1件へ縮退した場合。
     let channelPointPackNamesWriteSkipped = false;
-    // #2070 フォローアップ (C4b): 未所持カード項目別公開列のデプロイ窓 skip。
-    let unownedCardItemSettingsWriteSkipped = false;
 
     // #2130: customRarities の保存で一覧から外れた（削除・改名）レアリティ名を
     // 確定枠へ伝播するため、更新前の custom_rarities を読んで差分を取る。
@@ -1919,8 +1859,7 @@ export async function POST(request: NextRequest) {
       const updateResult = await applyStreamerSettingsUpdate(
         streamerId,
         updateData,
-        gachaSoundRules !== undefined,
-        unownedCardItemDetailsMirrorRequested
+        gachaSoundRules !== undefined
       );
       rarityWeightsScopeWriteSkipped = updateResult.rarityWeightsScopeWriteSkipped;
       packRarityWeightsWriteSkipped = updateResult.packRarityWeightsWriteSkipped;
@@ -1933,7 +1872,6 @@ export async function POST(request: NextRequest) {
       duplicateDisplayTiersWriteSkipped = updateResult.duplicateDisplayTiersWriteSkipped;
       rarityStylesWriteSkipped = updateResult.rarityStylesWriteSkipped;
       channelPointPackNamesWriteSkipped = updateResult.channelPointPackNamesWriteSkipped;
-      unownedCardItemSettingsWriteSkipped = updateResult.unownedCardItemSettingsWriteSkipped;
 
       if (updateResult.error) {
         return handleDatabaseError(updateResult.error, "Streamer Settings API: PUT");
@@ -2039,12 +1977,6 @@ export async function POST(request: NextRequest) {
       ...(gachaSoundRulesPremiumRequired ? { gachaSoundRulesPremiumRequired: true } : {}),
       ...(liveDirectorySettingsWriteSkipped ? { liveDirectorySettingsSkippedDeployWindow: true } : {}),
       ...(tradeSettingsWriteSkipped ? { tradeSettingsSkippedDeployWindow: true } : {}),
-      // #2070 フォローアップ (C4b): 新3列が未デプロイで、項目別公開とミラー式を
-      // 剥がして他の設定だけ保存した場合。クライアントはこのフラグで楽観反映を
-      // ロールバックし、「保存できた」と偽らない。
-      ...(unownedCardItemSettingsWriteSkipped
-        ? { unownedCardItemSettingsSkippedDeployWindow: true }
-        : {}),
       // #1765 フォローアップ: packAlbumGridSizes はサーバ側で prune（カタログから
       // 消えたパックの既定を除去）されるシナリオがあるため、確定後の永続値を
       // エコーバックしてクライアントを再同期させる。デプロイ窓 skip 時は

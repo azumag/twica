@@ -10,6 +10,7 @@ import { logger } from '@/lib/logger.server'
 import { reportApiError, reportError } from '@/lib/sentry/error-handler'
 import { countCharacters, truncateCharacters } from '@/lib/text-utils'
 import { TWITCH_CHAT_MESSAGE_MAX_CHARACTERS } from '@/lib/constants'
+import { getDefaultChatTemplate, normalizeChatAnnouncementLocale } from '@/lib/chat-announcement-i18n'
 
 const TWITCH_API_URL = 'https://api.twitch.tv/helix'
 
@@ -757,10 +758,20 @@ export class TwitchChatService {
    * @param placeholders - プレースホルダーの値
    * @returns 構築されたメッセージ
    */
-  buildMessage(template: string | null, placeholders: ChatMessagePlaceholders): string {
-    // テンプレートが指定されていない場合はデフォルトを使用
-    // Use default template if none specified
-    const messageTemplate = template || DEFAULT_CHAT_TEMPLATE
+  buildMessage(
+    template: string | null,
+    placeholders: ChatMessagePlaceholders,
+    locale?: string | null,
+  ): string {
+    // テンプレートが指定されていない場合はロケール別デフォルトを使用。
+    // ja は従来の DEFAULT_CHAT_TEMPLATE をそのまま使い、既存のモック契約を維持する。
+    // Use the locale-specific default when no template is supplied; ja keeps the
+    // existing DEFAULT_CHAT_TEMPLATE export so existing test doubles stay compatible.
+    const normalizedLocale = normalizeChatAnnouncementLocale(locale)
+    const defaultTemplate = normalizedLocale === 'ja'
+      ? DEFAULT_CHAT_TEMPLATE
+      : getDefaultChatTemplate(normalizedLocale)
+    const messageTemplate = template || defaultTemplate
 
     // プレースホルダーを置換
     // Replace placeholders with actual values

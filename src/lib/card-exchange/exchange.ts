@@ -15,6 +15,10 @@ import { cardExchangeRules as rulesTable } from "@/lib/db/schema";
 import { waitForTradeRetry } from "@/lib/trade";
 
 import { isCardExchangeRpcError, type CardExchangeRpcError } from "./errors";
+import {
+  buildCardExchangeMosaicImageUrl,
+  maskMosaicSuccessOutputCard,
+} from "./mosaic";
 import { asJsonRecord, parseConsumedItems, parseSnapshotCard } from "./snapshot";
 import type { CardExchangeRequest } from "./validation";
 import type { CardExchangeSuccess } from "./viewer-types";
@@ -125,6 +129,56 @@ async function ruleBelongsToAnotherStreamer(ruleId: string, streamerId: string):
 }
 
 /**
+ * 交換成功応答の受け取りカードも、モザイク対象集合(有効ルールの受け取りカードの
+ * mosaic_output と、カード個別ルールの入力カードの mosaic_input の和集合)に入って
+ * いて未所持の視聴者には元画像 URL を返さない。成功直後の通常経路では受け取りコピーを
+ * 付与済みなので所持扱いになるが、同じ requestId の再送(冪等リプレイ)は交換時点の
+ * スナップショットを返すため、その後にコピーを失っていると未所持のまま元 URL が
+ * 返りうる。画面はこの応答の imageUrl を使わないが、API 応答に元 URL を一切含めない
+ * ためここで確認する。受け取りカードが別ルールの入力カードとして対象になっている
+ * 場合も、同じ集合で隠す(maskMosaicSuccessOutputCard が共通の集合を作る)。
+ */
+async function maskOutputCardForViewer(
+  outcome: CardExchangeOutcome,
+  input: { twitchUserId: string; streamerId: string },
+): Promise<CardExchangeOutcome> {
+  if (outcome.kind !== "ok") return outcome;
+  const outputCard = outcome.result.outputCard;
+  try {
+    const result = await withDbRetry(
+      async () => {
+        const { db } = await getDb();
+        return maskMosaicSuccessOutputCard({
+          db,
+          streamerId: input.streamerId,
+          twitchUserId: input.twitchUserId,
+          result: outcome.result,
+        });
+      },
+      "card-exchange:mask-output",
+      { idempotent: true },
+    );
+    return { ...outcome, result };
+  } catch {
+    // DB 障害でモザイク対象や所持を確認できないときは、元画像 URL を返さない側へ倒す
+    // (fail-closed)。交換自体は確定済みなので成功のまま返し、画像だけモザイク URL にする。
+    if (!outputCard.imageUrl) return outcome;
+    const imageUrl = await buildCardExchangeMosaicImageUrl(
+      input.streamerId,
+      outputCard.id,
+      outputCard.imageUrl,
+    );
+    return {
+      ...outcome,
+      result: {
+        ...outcome.result,
+        outputCard: { ...outputCard, imageUrl, mosaic: true },
+      },
+    };
+  }
+}
+
+/**
  * 交換を実行する。
  *
  * 40P01(同じコピーに触るトレードや、入力カードの削除とのデッドロック)は、同じ
@@ -159,5 +213,5 @@ export async function executeCardExchange(input: {
       throw retryError;
     }
   }
-  return parseRpcResult(result);
+  return maskOutputCardForViewer(parseRpcResult(result), { twitchUserId, streamerId });
 }

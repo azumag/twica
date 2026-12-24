@@ -96,6 +96,14 @@ export default function GachaSoundSettings({
   // ダウングレード済みユーザーが、まだ持っていないall対象1件を追加できるように
   // する必要があるため、単純な rules.length === 0 では不足する）。
   const canAddSound = isPremium || !rules.some((rule) => rule.targetType === "all");
+  // #991 item 3: 既存のallルールを持つbasicユーザーは、追加こそゲートで禁止だが
+  // 既存ルールのurl編集自体はサーバー側で自由に許可されている。ファイル入力を
+  // 完全に disabled にすると削除→再アップロードの2ステップ以外に音を変える術が
+  // ないため、allルールがある場合はアップロードを「そのルールの置換」として扱う。
+  const replaceableAllRule = !canAddSound
+    ? rules.find((rule) => rule.targetType === "all")
+    : undefined;
+  const canUploadSound = canAddSound || replaceableAllRule !== undefined;
 
   // レアリティ/報酬別ターゲット指定は支援プラン以上限定の機能で、basicプランでは
   // 対象selectを常にdisableする（下記JSX参照）ため、報酬一覧を取得しても
@@ -301,19 +309,24 @@ export default function GachaSoundSettings({
       }
 
       const data = await response.json();
-      const nextRules: GachaSoundRule[] = [
-        ...rules,
-        {
-          id: createRuleId(),
-          url: data.url,
-          enabled: true,
-          label: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || t("form.defaultLabel"),
-          targetType: "all",
-          rarity: null,
-          rewardId: null,
-          rewardName: null,
-        },
-      ];
+      const nextRules: GachaSoundRule[] = replaceableAllRule
+        // 置換モード (#991 item 3): 既存allルールのurlだけを差し替える。
+        // labelはユーザーが編集した値を尊重し、idは既存のままなのでサーバー側でも
+        // 「既存ルールの編集」(basicでも自由)として処理される。
+        ? rules.map((rule) => rule.id === replaceableAllRule.id ? { ...rule, url: data.url } : rule)
+        : [
+            ...rules,
+            {
+              id: createRuleId(),
+              url: data.url,
+              enabled: true,
+              label: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || t("form.defaultLabel"),
+              targetType: "all",
+              rarity: null,
+              rewardId: null,
+              rewardName: null,
+            },
+          ];
 
       const success = await saveRules(nextRules);
       if (success) {
@@ -430,13 +443,15 @@ export default function GachaSoundSettings({
             type="file"
             accept={SOUND_UPLOAD_CONFIG.ALLOWED_EXTENSIONS.map(ext => `.${ext}`).join(",")}
             onChange={handleFileUpload}
-            disabled={uploading || isMaintenanceBlocked || !canAddSound}
+            disabled={uploading || isMaintenanceBlocked || !canUploadSound}
             title={
               isMaintenanceBlocked
                 ? tMaintenance("writeDisabled")
-                : !canAddSound
+                : !canUploadSound
                   ? t("premiumRequired")
-                  : undefined
+                  : replaceableAllRule
+                    ? t("form.replaceHint")
+                    : undefined
             }
             className="block w-full text-sm text-gray-400 file:mr-4 file:rounded-lg file:border-0 file:bg-purple-600 file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-purple-700 file:disabled:opacity-50"
           />

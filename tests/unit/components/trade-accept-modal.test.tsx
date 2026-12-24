@@ -91,6 +91,20 @@ describe("TradeAcceptModal (#726 §6.4)", () => {
     expect(screen.queryByText(ja.deletedCardLabel)).toBeNull();
   });
 
+  it("shows the viewer's owned count on the give card when available", () => {
+    renderModal({ offer: makeOffer({ wantedQuantity: 3, wantedOwnedCount: 2 }) });
+    const give = screen.getByText(ja.confirmModalGiveLabel).parentElement!;
+    expect(give).toHaveTextContent(trJa("ownedCountBadge", { count: 2 }));
+    const receive = screen.getByText(ja.confirmModalReceiveLabel).parentElement!;
+    expect(receive).not.toHaveTextContent(trJa("ownedCountBadge", { count: 2 }));
+  });
+
+  it("hides the owned count when the offer does not carry it", () => {
+    renderModal({ offer: makeOffer({ wantedOwnedCount: undefined }) });
+    expect(screen.queryByText(trJa("ownedCountBadge", { count: 0 }))).toBeNull();
+    expect(screen.queryByText(/所持:/)).toBeNull();
+  });
+
   it("locks background scrolling while open and restores it on unmount", () => {
     document.body.style.overflow = "auto";
     const { unmount } = renderModal();

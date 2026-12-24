@@ -54,6 +54,10 @@ export interface Database {
           // N連ガチャ通知に個別カード名一覧を含めるか
           // Whether multi-draw announcements include the individual card-name list
           chat_announcement_multi_show_cards: boolean
+          // チャット通知の生成文言に使う配信者の表示言語（migration 20261221120000）。
+          // 共有 Row 型は INSERT 列挙に使わないが、実DBの行形状として optional にしておく。
+          // NULL = 未同期（読み取りは 'ja' 扱い）。
+          locale?: 'ja' | 'en' | null
           // レアリティ名をキーにした目標確率マップ（0-100）
           // Dynamic rarity-to-target-percentage map (0-100)
           rarity_weights: Record<string, number> | null
@@ -881,6 +885,11 @@ export type Streamer = Database['public']['Tables']['streamers']['Row']
 // フィールド自体を省略する。
 export type Card = Database['public']['Tables']['cards']['Row'] & {
   issued_count?: number
+  // #1025: GIF アニメーション 1 ループ分の総時間（ミリ秒）。
+  // cards 本体の Drizzle 定義には無い狭い列（schema.ts の cardAnimationDuration
+  // 参照）で、無指定 select には乗らない。overlay / realtime 経路で別クエリから
+  // 合成されたときだけ存在する optional。NULL = 延長情報なし。
+  animation_duration_ms?: number | null
 }
 export type User = Database['public']['Tables']['users']['Row']
 export type UserCard = Database['public']['Tables']['user_cards']['Row']

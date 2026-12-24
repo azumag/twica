@@ -78,13 +78,9 @@ function toOverlayDemoCard(card: OverlayDemoCard): OverlayDemoCard {
  *       AND show_unowned_card_name
  *       AND show_unowned_card_image
  *       AND show_unowned_card_description
- *       AND show_unowned_card_details
  *
- *   最後の show_unowned_card_details は resolver の規則 c（旧アプリの OFF
- *   取りこぼしガード）と同じ理由で必須。新アプリは details = name && image &&
- *   description をミラーするため、details=false かつ新3列が全 true という状態は
- *   旧アプリで「詳細公開」を OFF にした場合にしか生じない。この条件を落とすと、
- *   配信者が旧画面で切った設定をデモ API だけが復活させてしまう。
+ *   (#2113: 旧 show_unowned_card_details の AND は撤去。規則 c のガードは
+ *   整合 migration #2112 の完了で不要になった)
  *
  *   デプロイ窓（新3列の migration 未適用）ではこの JOIN 条件自体が 42703 で失敗するが、
  *   呼び出し元の catch が組み込みデモカードへ縮退するため fail-closed（実カードは
@@ -144,13 +140,12 @@ function selectOverlayCards(
       and(
         condition,
         // resolver（src/lib/unowned-card-visibility.ts）の「全項目公開」と同値。
-        // details を最後に AND するのは旧アプリの OFF 取りこぼしガード（規則 c）を
-        // SQL でも再現するため。詳細は CardAccess のコメント参照。
+        // #2113: 旧 show_unowned_card_details の条件（規則 c の SQL 再現）は
+        // 撤去。整合 migration（#2112）で食い違い行は解消済みのため。
         eq(streamersTable.show_unowned_cards, true),
         eq(streamersTable.show_unowned_card_name, true),
         eq(streamersTable.show_unowned_card_image, true),
         eq(streamersTable.show_unowned_card_description, true),
-        eq(streamersTable.show_unowned_card_details, true),
       ),
     );
 }

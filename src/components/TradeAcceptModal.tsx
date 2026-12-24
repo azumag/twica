@@ -6,6 +6,8 @@ import type { TradeOfferDto } from "@/lib/trade";
 import {
   isListStaleCode,
   isOfferGoneCode,
+  isTradeRequestGoneCode,
+  isTradeRequestStaleCode,
   postTradeJson,
   tradeErrorMessageKey,
 } from "@/lib/trade-client";
@@ -25,6 +27,13 @@ interface TradeAcceptModalProps {
   onCompleted: () => void;
   /** `refetch`: the list is stale (trade completed or offer gone). */
   onClose: (result: { refetch: boolean }) => void;
+  /**
+   * Trade requests (choice / proposal) reuse this modal with a different
+   * endpoint and body. Defaults keep the regular offer accept path intact.
+   */
+  submitUrl?: string;
+  submitBody?: (requestId: string) => Record<string, unknown>;
+  successTitle?: string;
 }
 
 /**
@@ -42,6 +51,9 @@ export default function TradeAcceptModal({
   writeBlocked,
   onCompleted,
   onClose,
+  submitUrl,
+  submitBody,
+  successTitle,
 }: TradeAcceptModalProps) {
   const t = useTranslations("trade");
   const tMaintenance = useTranslations("maintenance");
@@ -71,15 +83,17 @@ export default function TradeAcceptModal({
     setPhase("submitting");
     setErrorText(null);
     const result = await postTradeJson<{ success: true }>(
-      `/api/trades/${offer.id}/accept`,
+      submitUrl ?? `/api/trades/${offer.id}/accept`,
       // The quantities shown in this dialog: the server transfers only if they
       // still equal the offer's wanted_quantity / offered_quantity (#1789
       // compare-and-set).
-      {
-        requestId,
-        wantedQuantity: offer.wantedQuantity,
-        offeredQuantity: offer.offeredQuantity,
-      },
+      submitBody
+        ? submitBody(requestId)
+        : {
+            requestId,
+            wantedQuantity: offer.wantedQuantity,
+            offeredQuantity: offer.offeredQuantity,
+          },
     );
     if (result.ok) {
       onCompleted();
@@ -90,8 +104,8 @@ export default function TradeAcceptModal({
       result.maintenanceMessage
         ?? t(result.networkError ? "errorNetwork" : tradeErrorMessageKey(result.code)),
     );
-    if (isOfferGoneCode(result.code)) setOfferGone(true);
-    if (isListStaleCode(result.code)) setListStale(true);
+    if (isOfferGoneCode(result.code) || isTradeRequestGoneCode(result.code)) setOfferGone(true);
+    if (isListStaleCode(result.code) || isTradeRequestStaleCode(result.code)) setListStale(true);
     setPhase("confirm");
   };
 
@@ -110,7 +124,7 @@ export default function TradeAcceptModal({
       {phase === "success" ? (
         <>
           <h2 id={titleId} className="mb-4 text-center text-lg font-bold">
-            {t("confirmModalSuccess")}
+            {successTitle ?? t("confirmModalSuccess")}
           </h2>
           <p className="mb-2 text-center text-sm text-gray-300">{t("confirmModalReceivedLabel")}</p>
           <div className="flex justify-center">
@@ -139,6 +153,7 @@ export default function TradeAcceptModal({
                 card={give}
                 quantity={offer.wantedQuantity}
                 label={t("confirmModalGiveLabel")}
+                ownedCount={offer.wantedOwnedCount}
               />
             </div>
             <span

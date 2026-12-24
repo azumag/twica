@@ -341,6 +341,21 @@ describe("PUT/DELETE /api/cards/[id]: PlanetScale契約 (#663)", () => {
         expect(vi.mocked(revalidateTag)).toHaveBeenCalledWith("cards-streamer-1", { expire: 0 });
       });
 
+      it("boolean でない isActive は 400 で書き込みを行わない (#2071 C-5)", async () => {
+        // PostgreSQL の boolean 入力は文字列も受理するため、型検証がないと
+        // truthy な文字列("false" 等)が意図と逆の値として保存されうる。
+        const pg = createDrizzleDbMock({
+          selects: [{ rows: [OWNERSHIP_ROW_PG] }],
+          updates: [{ rows: [UPDATED_ROW] }],
+        });
+        primePgDb(pg);
+        const res = await PUT(createPutRequest({ isActive: "false" }), {
+          params: Promise.resolve({ id: CARD_ID }),
+        });
+        expect(res.status).toBe(400);
+        expect(pg.updateCalls).toHaveLength(0);
+      });
+
       it("tradeWantable だけの要求では本体の UPDATE を行わない", async () => {
         const pg = createDrizzleDbMock({
           selects: [{ rows: [OWNERSHIP_ROW_PG] }],

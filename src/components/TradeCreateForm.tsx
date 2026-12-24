@@ -35,6 +35,7 @@ const TRADE_HUB_PATH = "/trade";
 const TRADE_HUB_LISTED_PATH: Record<TradeCreateKind, string> = {
   offer: `${TRADE_HUB_PATH}?listed=offer`,
   auction: `${TRADE_HUB_PATH}?listed=auction`,
+  request: `${TRADE_HUB_PATH}?tab=requests&listed=request`,
 };
 
 /** i18n key of each duration option (24 hours / 3 days / 7 days). */

@@ -44,7 +44,28 @@ export type TradeErrorMessageKey =
   | "errorTradeBidCardNotAllowedForOffered"
   | "errorTradeNotEnoughCards"
   | "errorTradeAuctionQuantityMismatch"
+  | "errorTradeRequestNotFound"
+  | "errorTradeRequestNotOpen"
+  | "errorTradeRequestUnavailable"
+  | "errorTradeRequestLimit"
+  | "errorTradeRequestIdConflict"
+  | "errorTradeRequestSelfAction"
+  | "errorTradeRequestBusy"
+  | "errorProposalNotFound"
+  | "errorProposalNotActive"
+  | "errorProposalAlreadyExists"
+  | "errorProposalInvalid"
+  | "errorProposalLimit"
   | "errorUnauthorized"
+  | "errorDirectOfferDisabled"
+  | "errorDirectOfferNotReady"
+  | "errorDirectOfferNotFound"
+  | "errorDirectOfferNotOpen"
+  | "errorDirectOfferUnavailable"
+  | "errorDirectOfferLimit"
+  | "errorDirectOfferAlreadySent"
+  | "errorDirectOfferRecipientUnavailable"
+  | "errorDirectOfferConflict"
   | "errorRateLimited"
   | "errorGeneric"
   | "errorNetwork";
@@ -99,6 +120,28 @@ export const TRADE_ERROR_MESSAGE_KEYS: Record<TradeApiErrorCode, TradeErrorMessa
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: "errorTradeBidCardNotAllowedForOffered",
   TRADE_NOT_ENOUGH_CARDS: "errorTradeNotEnoughCards",
   TRADE_AUCTION_QUANTITY_MISMATCH: "errorTradeAuctionQuantityMismatch",
+  TRADE_REQUEST_NOT_FOUND: "errorTradeRequestNotFound",
+  TRADE_REQUEST_NOT_OPEN: "errorTradeRequestNotOpen",
+  TRADE_REQUEST_UNAVAILABLE: "errorTradeRequestUnavailable",
+  TRADE_REQUEST_LIMIT: "errorTradeRequestLimit",
+  TRADE_REQUEST_ID_CONFLICT: "errorTradeRequestIdConflict",
+  TRADE_REQUEST_SELF_ACTION: "errorTradeRequestSelfAction",
+  TRADE_REQUEST_BUSY: "errorTradeRequestBusy",
+  PROPOSAL_NOT_FOUND: "errorProposalNotFound",
+  PROPOSAL_NOT_ACTIVE: "errorProposalNotActive",
+  PROPOSAL_ALREADY_EXISTS: "errorProposalAlreadyExists",
+  PROPOSAL_INVALID: "errorProposalInvalid",
+  PROPOSAL_LIMIT: "errorProposalLimit",
+  // Direct offers (20261224010000).
+  DIRECT_OFFER_DISABLED: "errorDirectOfferDisabled",
+  DIRECT_OFFER_NOT_READY: "errorDirectOfferNotReady",
+  DIRECT_OFFER_NOT_FOUND: "errorDirectOfferNotFound",
+  DIRECT_OFFER_NOT_OPEN: "errorDirectOfferNotOpen",
+  DIRECT_OFFER_UNAVAILABLE: "errorDirectOfferUnavailable",
+  DIRECT_OFFER_LIMIT: "errorDirectOfferLimit",
+  DIRECT_OFFER_ALREADY_SENT: "errorDirectOfferAlreadySent",
+  DIRECT_OFFER_RECIPIENT_UNAVAILABLE: "errorDirectOfferRecipientUnavailable",
+  DIRECT_OFFER_CONFLICT: "errorDirectOfferConflict",
 };
 
 function isKnownTradeErrorCode(code: unknown): code is TradeApiErrorCode {
@@ -139,6 +182,35 @@ const LIST_STALE_CODES: ReadonlySet<TradeApiErrorCode> = new Set<TradeApiErrorCo
 
 export function isListStaleCode(code: unknown): boolean {
   return isKnownTradeErrorCode(code) && LIST_STALE_CODES.has(code);
+}
+
+/**
+ * Codes meaning "this trade request / proposal is gone or can no longer be
+ * acted on". The detail / hub panels refetch after the dialog closes.
+ */
+const TRADE_REQUEST_GONE_CODES: ReadonlySet<TradeApiErrorCode> = new Set<TradeApiErrorCode>([
+  "TRADE_REQUEST_NOT_FOUND",
+  "TRADE_REQUEST_NOT_OPEN",
+  "TRADE_REQUEST_UNAVAILABLE",
+  "PROPOSAL_NOT_FOUND",
+  "PROPOSAL_NOT_ACTIVE",
+  "PROPOSAL_INVALID",
+]);
+
+const TRADE_REQUEST_STALE_CODES: ReadonlySet<TradeApiErrorCode> = new Set<TradeApiErrorCode>([
+  ...TRADE_REQUEST_GONE_CODES,
+  "TRADE_DISABLED",
+  "TRADE_CARD_NOT_OWNED",
+  "TRADE_REQUEST_ID_CONFLICT",
+  "PROPOSAL_ALREADY_EXISTS",
+]);
+
+export function isTradeRequestGoneCode(code: unknown): boolean {
+  return isKnownTradeErrorCode(code) && TRADE_REQUEST_GONE_CODES.has(code);
+}
+
+export function isTradeRequestStaleCode(code: unknown): boolean {
+  return isKnownTradeErrorCode(code) && TRADE_REQUEST_STALE_CODES.has(code);
 }
 
 export type TradePostResult<T> =
@@ -258,7 +330,7 @@ export function tradeBoardPath(streamerId: string, scope: "in_channel" | "cross_
 }
 
 /** Listing kind chosen in step 1 of the unified listing flow (#2080). */
-export type TradeCreateKind = "offer" | "auction";
+export type TradeCreateKind = "offer" | "auction" | "request";
 
 /**
  * URL of the unified listing flow (/trade/new, #2080) for the selected steps.
@@ -274,12 +346,41 @@ export function tradeCreateFlowPath(input: {
   give?: string | null;
   want?: string | null;
   offered?: string | null;
+  /** Request flow only: choice (pick candidates) / open (accept proposals). */
+  mode?: "choice" | "open" | null;
 }): string {
   const params = new URLSearchParams({ kind: input.kind });
   if (input.give) params.set("give", input.give);
   if (input.want) params.set("want", input.want);
   if (input.offered) params.set("offered", input.offered);
+  if (input.mode) params.set("mode", input.mode);
   return `/trade/new?${params.toString()}`;
+}
+
+/** URL of the trade-request detail page. */
+export function tradeRequestDetailPath(requestId: string): string {
+  return `/trade/requests/${requestId}`;
+}
+
+/** オファー（20261224010000）の一覧とコレクション選択。 */
+export const DIRECT_OFFERS_HUB_PATH = "/trade?tab=offers";
+
+/**
+ * オファーを送る画面。欲しいカード → 相手 の順にクエリへ足して進む。
+ * `to` は暗号化した参照で、card が無ければ意味を持たないので付けない。
+ */
+export function directOfferPath(
+  streamerId: string,
+  step: { card?: string | null; to?: string | null; page?: number } = {},
+): string {
+  const params = new URLSearchParams();
+  if (step.card) {
+    params.set("card", step.card);
+    if (step.to) params.set("to", step.to);
+    else if (step.page && step.page > 1) params.set("page", String(step.page));
+  }
+  const query = params.toString();
+  return `/trade/offers/${streamerId}${query ? `?${query}` : ""}`;
 }
 
 /**

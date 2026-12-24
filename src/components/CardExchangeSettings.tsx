@@ -8,6 +8,7 @@ import {
   MAX_CARD_EXCHANGE_RULES,
   MIN_CARD_EXCHANGE_QUANTITY,
 } from "@/lib/card-exchange/constants";
+import { ensureCardExchangeMosaic } from "@/lib/card-exchange/mosaic-client";
 // 型だけを借りる。streamer-rules.ts は DB を読むサーバー専用モジュール。
 import type {
   CardExchangeRuleSettings,
@@ -49,6 +50,10 @@ type Row = {
   inputQuantity: string;
   outputQuantity: string;
   enabled: boolean;
+  /** 受け取りカードを未所持の視聴者にだけモザイク表示するか(既定 OFF)。 */
+  mosaicOutput: boolean;
+  /** 交換に出すカード(カード個別ルールのみ)を未所持の視聴者にだけモザイク表示するか(既定 OFF)。 */
+  mosaicInput: boolean;
 };
 
 function rowFromRule(rule: CardExchangeStoredRule): Row {
@@ -62,6 +67,10 @@ function rowFromRule(rule: CardExchangeStoredRule): Row {
     inputQuantity: String(rule.inputQuantity),
     outputQuantity: String(rule.outputQuantity),
     enabled: rule.enabled,
+    mosaicOutput: rule.mosaicOutput === true,
+    // レアリティ別ルールには入力カードが無い。DB の CHECK でも false だが、
+    // 壊れた保存値が来ても UI から true を送り返さないよう card ルールだけ写す。
+    mosaicInput: rule.ruleType === "card" && rule.mosaicInput === true,
   };
 }
 
@@ -103,6 +112,9 @@ function toPayload(row: Row) {
     outputCardId: row.outputCardId,
     outputQuantity: Number(row.outputQuantity),
     enabled: row.enabled,
+    mosaicOutput: row.mosaicOutput,
+    // レアリティ別ルールは常に false。サーバーも rarity の true は拒否する。
+    mosaicInput: row.ruleType === "card" ? row.mosaicInput : false,
   };
 }
 
@@ -144,12 +156,24 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
 
   const { cards, rarities } = settings;
   const [rows, setRows] = useState<Row[]>(() => settings.rules.map(rowFromRule));
+  // 利用者が削除した保存済みルールの id。サーバーは「body に無い行」を削除しない
+  // (古いタブの保存で他のタブの追加分が黙って消えないようにするため)ので、削除は
+  // この一覧で明示する。保存に成功したときだけ空に戻す(失敗時は削除も未適用なので)。
+  const [deletedRuleIds, setDeletedRuleIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   // state の反映前に2回目のクリックが来ても送らないように、ref でも二重送信を止める。
   const savingRef = useRef(false);
   const newRowSequence = useRef(0);
   const [status, setStatus] = useState<Status>(null);
   const [invalidRowKeys, setInvalidRowKeys] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * 保存前のモザイク画像作成の進み具合。null = 作成中ではない。
+   * モザイク ON の行の対象カード(受け取りカード、およびカード個別ルールの入力カード)を
+   * 重複なく数え、作成を待つ間に n/m を出す。
+   */
+  const [mosaicProgress, setMosaicProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
 
   const cardById = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
   const rarityLabel = (rarity: string) => formatRarityLabel(rarity, tRarity);
@@ -164,11 +188,42 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
   const disabled = saving || isMaintenanceBlocked;
 
   const updateRow = (key: string, patch: Partial<Row>) => {
+    // モザイクを ON にした時点、および ON の行の対象カード(受け取りカード、カード個別
+    // ルールでは交換に出す入力カード)を選び直した時点で、そのカードのモザイク画像作成を
+    // バックグラウンドで始める(結果は待たない)。受け取り側と入力側は独立した設定なので、
+    // それぞれのチェックとカード選択の変化を別々に判定する。
+    // 失敗しても保存時に再確認するので、ここでは表示も状態も変えない。
+    // StrictMode の二重呼び出しを避けるため state updater の外で判定する。
+    const currentRow = rows.find((row) => row.key === key);
+    if (currentRow) {
+      const nextRow = { ...currentRow, ...patch };
+      const shouldPrepareOutputMosaic =
+        nextRow.mosaicOutput
+        && nextRow.outputCardId !== ""
+        && (patch.mosaicOutput === true || patch.outputCardId !== undefined);
+      if (shouldPrepareOutputMosaic) {
+        void ensureCardExchangeMosaic(nextRow.outputCardId);
+      }
+      const shouldPrepareInputMosaic =
+        nextRow.ruleType === "card"
+        && nextRow.mosaicInput
+        && nextRow.inputCardId !== ""
+        && (patch.mosaicInput === true || patch.inputCardId !== undefined);
+      if (shouldPrepareInputMosaic) {
+        void ensureCardExchangeMosaic(nextRow.inputCardId);
+      }
+    }
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
     setStatus(null);
   };
 
   const removeRow = (key: string) => {
+    // rows はレンダー時点の値で十分(クリックのたびにレンダーされる)。
+    // updater の中で別の state を更新すると StrictMode の二重呼び出しに乗るため外に出す。
+    const target = rows.find((row) => row.key === key);
+    if (target?.saved && !deletedRuleIds.includes(target.saved.id)) {
+      setDeletedRuleIds((ids) => [...ids, target.saved!.id]);
+    }
     setRows((current) => current.filter((row) => row.key !== key));
     setStatus(null);
   };
@@ -188,6 +243,8 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
         inputQuantity: "1",
         outputQuantity: "1",
         enabled: true,
+        mosaicOutput: false,
+        mosaicInput: false,
       },
     ]);
     setStatus(null);
@@ -228,11 +285,46 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
     // 応答の ruleIndex は送った順の位置なので、送信時点の行を覚えておく。
     const sentRows = rows;
     try {
+      // モザイク ON の全行の対象カード(受け取りカード、およびカード個別ルールの入力カード)
+      // について、保存済みか確認し、未保存ならブラウザで作って保存する。作成済みのカードは
+      // GET が 204 で即終了する。同じカードが複数行の受け取り・入力に現れることがあるので、
+      // 保存時の対象はカード id 単位で重複を除く(受け取りと入力で同じカードでも1回)。
+      const mosaicCardIds = [
+        ...new Set(
+          sentRows.flatMap((row) => [
+            ...(row.mosaicOutput && row.outputCardId !== "" ? [row.outputCardId] : []),
+            ...(row.ruleType === "card" && row.mosaicInput && row.inputCardId !== ""
+              ? [row.inputCardId]
+              : []),
+          ]),
+        ),
+      ];
+      const failedMosaicCardIds: string[] = [];
+      if (mosaicCardIds.length > 0) {
+        let done = 0;
+        setMosaicProgress({ done: 0, total: mosaicCardIds.length });
+        await Promise.all(
+          mosaicCardIds.map(async (cardId) => {
+            const ready = await ensureCardExchangeMosaic(cardId);
+            if (!ready) failedMosaicCardIds.push(cardId);
+            done += 1;
+            setMosaicProgress({ done, total: mosaicCardIds.length });
+          }),
+        );
+        setMosaicProgress(null);
+      }
+
+      // 不変項目(入力・受け取り)を変えた保存済みの行は、id を外して送る
+      // (= 削除して追加)決まりなので、外した id も削除の対象に入れる。
+      const replacedIds = sentRows.flatMap((row) =>
+        row.saved && isReplaced(row) ? [row.saved.id] : [],
+      );
+      const deleteRuleIds = [...new Set([...deletedRuleIds, ...replacedIds])];
       const response = await fetch("/api/streamer/card-exchange-rules", {
         method: "PUT",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rules: sentRows.map(toPayload) }),
+        body: JSON.stringify({ rules: sentRows.map(toPayload), deleteRuleIds }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -250,12 +342,23 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
         return;
       }
       // 新しい行に付いた id を取り込む(次の保存で作り直さないため)。
+      // 応答には他のタブで追加されたルールも残っている(この保存では触らないため)。
       setRows((data as { rules: CardExchangeStoredRule[] }).rules.map(rowFromRule));
-      setStatus({ text: t("messages.saved"), isError: false });
+      setDeletedRuleIds([]);
+      // 作れなかったカードがあってもルールの保存自体は成功として通す。そのカードは
+      // 交換所で「非表示」になるため、保存成功の後に再保存で作り直せる旨を伝える。
+      setStatus({
+        // どのカードの画像を直せばよいか分かるように、失敗したカード名を並べる。
+        text: failedMosaicCardIds.length > 0
+          ? t("messages.savedWithMosaicFailure", { names: failedMosaicCardIds.map(cardName).join(" / ") })
+          : t("messages.saved"),
+        isError: false,
+      });
     } catch (error) {
       logger.error("CardExchangeSettings save failed:", error);
       setStatus({ text: t("errors.saveFailed"), isError: true });
     } finally {
+      setMosaicProgress(null);
       savingRef.current = false;
       setSaving(false);
     }
@@ -428,6 +531,44 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
             {t("remove")}
           </button>
         </div>
+        {/* モザイク表示は「有効/無効」と同じくルールの可変項目。行の見た目を増やしすぎない
+            よう、主な入力欄の下に説明つきのチェックボックスを置く。受け取りカードは
+            全ルールに、交換に出すカードは入力カードを持つカード個別ルールだけに出す
+            (レアリティ別ルールには入力カードが無く、サーバーも mosaicInput=true を拒否する)。 */}
+        <div className="mt-2 space-y-2 text-xs text-gray-300">
+          <div>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={row.mosaicOutput}
+                aria-describedby={`card-exchange-mosaic-help-${row.key}`}
+                onChange={(event) => updateRow(row.key, { mosaicOutput: event.target.checked })}
+                className="h-4 w-4 shrink-0 rounded accent-purple-500"
+              />
+              <span>{t("mosaicOutput")}</span>
+            </label>
+            <p id={`card-exchange-mosaic-help-${row.key}`} className="ml-6 text-gray-500">
+              {t("mosaicOutputHelp")}
+            </p>
+          </div>
+          {row.ruleType === "card" && (
+            <div>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={row.mosaicInput}
+                  aria-describedby={`card-exchange-mosaic-input-help-${row.key}`}
+                  onChange={(event) => updateRow(row.key, { mosaicInput: event.target.checked })}
+                  className="h-4 w-4 shrink-0 rounded accent-purple-500"
+                />
+                <span>{t("mosaicInput")}</span>
+              </label>
+              <p id={`card-exchange-mosaic-input-help-${row.key}`} className="ml-6 text-gray-500">
+                {t("mosaicInputHelp")}
+              </p>
+            </div>
+          )}
+        </div>
         {notes.length > 0 && (
           <ul className="mt-2 space-y-1">
             {notes.map((note) => (
@@ -498,6 +639,12 @@ function RuleEditor({ settings }: { settings: CardExchangeRuleSettings }) {
           {saving ? t("saving") : t("save")}
         </button>
       </fieldset>
+
+      {mosaicProgress && (
+        <p role="status" className="mt-3 text-sm text-gray-300">
+          {t("mosaicProgress", { done: mosaicProgress.done, total: mosaicProgress.total })}
+        </p>
+      )}
 
       {status && (
         <p

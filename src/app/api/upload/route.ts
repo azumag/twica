@@ -5,6 +5,8 @@ import { validateUpload, getUploadErrorMessage } from '@/lib/upload-validation';
 import { checkRateLimit, rateLimits, getRateLimitIdentifier, retryAfterSeconds } from '@/lib/rate-limit';
 import { ERROR_MESSAGES, UPLOAD_CONFIG, STORAGE_LIMIT_MESSAGES } from '@/lib/constants';
 import { getFileTypeFromBuffer, getFileExtension, isValidExtension } from '@/lib/file-utils';
+import { normalizeAnimationDurationMs } from '@/lib/card-animation-duration';
+import { parseGifAnimationDurationMs } from '@/lib/gif-duration';
 import { logger } from '@/lib/logger.server';
 import { validateCSRFToken } from '@/lib/csrf';
 import { uploadToR2WithRetry, deleteFromR2 } from '@/lib/r2-client';
@@ -239,7 +241,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     reservationCommitted = true;
-    return NextResponse.json({ url: uploadResult.url });
+
+    // #1025: GIF はアップロード時に一度だけアニメーション総時間を解析し、
+    // レスポンスへ載せる。クライアントはカード作成・編集時にこの値を渡し、
+    // サーバーはクランプ検証のうえで cards.animation_duration_ms へ保存する。
+    // 解析はバッファが既にメモリ上にあるここで行うのが最も安い
+    // （後からカード作成時に R2 へ再 fetch すると経路が複雑化する）。
+    // 静止画・解析失敗・非 GIF では null で、クライアントは無視してよい。
+    // 保存上限（5分）を超える GIF も null にする。クライアントはこの値をそのまま
+    // カード保存 API へ送り、API は上限超過を 400 で拒否するため、生値を返すと
+    // 長い GIF のカードだけ保存できなくなる。
+    const animationDurationMs = actualType === 'image/gif'
+      ? normalizeAnimationDurationMs(parseGifAnimationDurationMs(buffer!))
+      : null;
+    return NextResponse.json({ url: uploadResult.url, animationDurationMs });
   } catch (error) {
     // R2またはDB操作でのエラーをハンドリング
     const storageError = error instanceof Error && (

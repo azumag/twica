@@ -606,6 +606,18 @@ export const rateLimits = {
   // ように、その逆も同じ)。
   cardExchangeRead: createRatelimit("cardExchangeRead", 100, 60 * 1000),
   cardExchangeWrite: createRatelimit("cardExchangeWrite", 10, 60 * 1000),
+  // 交換所のモザイク画像(GET /api/card-exchange/[streamerId]/mosaic/[cardId])。1画面に
+  // 最大 100 ルール × (受け取りカード + カード個別ルールの入力カード) = 最大 200 枚の
+  // カードが並ぶため、読み取り(100/分)と共有すると1回の表示で使い切ってしまう。
+  // 成功応答は private, max-age=86400 でブラウザにキャッシュされることを前提に、
+  // 初回表示と数回の再読み込みを許す 600/分 を専用バケットとして持つ。
+  cardExchangeMosaicRead: createRatelimit("cardExchangeMosaicRead", 600, 60 * 1000),
+  // 交換所のモザイク画像を配信者のブラウザから作成・確認するルート
+  // (GET/PUT /api/streamer/card-exchange-mosaic/[cardId])。設定画面1回で対象になる
+  // カードは、最大100ルール × (受け取りカード + カード個別ルールの入力カード)= 最大200枚。
+  // 初回作成の GET+PUT(200×2) と保存時の確認 GET(200)を合わせて最大600回/分になるため、
+  // 操作のやり直し分も含めて余裕をみた 800/分 を専用バケットにする。
+  cardExchangeMosaicWrite: createRatelimit("cardExchangeMosaicWrite", 800, 60 * 1000),
   gacha: createRatelimit("gacha", 30, 60 * 1000),
   // Issue #783 fable review: /api/gacha/demo の broadcast&&streamerId 経路
   // （#783で認可チェックのみ追加済み）は、認証済みユーザーであればグローバル

@@ -27,6 +27,7 @@ import {
 } from "@/lib/db/schema";
 import { copyLockedExpr, qualifiedColumn, viewerUserIdOf } from "@/lib/trade";
 
+import { collectEnabledMosaicCardIds, maskMosaicCardViews } from "./mosaic";
 import type {
   CardExchangeCardView,
   CardExchangeCopyCounts,
@@ -48,6 +49,8 @@ async function selectAllRules(db: Db, streamerId: string) {
       outputCardId: rulesTable.output_card_id,
       outputQuantity: rulesTable.output_quantity,
       enabled: rulesTable.enabled,
+      mosaicOutput: rulesTable.mosaic_output,
+      mosaicInput: rulesTable.mosaic_input,
     })
     .from(rulesTable)
     .where(eq(rulesTable.streamer_id, streamerId))
@@ -107,6 +110,14 @@ export async function getCardExchangeShop(
       const enabledRules = allRules.filter((rule) => rule.enabled);
       if (enabledRules.length === 0) return EMPTY_SHOP;
 
+      // モザイク表示の対象: 有効ルールの (mosaic_output の受け取りカード) ∪
+      // (mosaic_input の入力カード)。この和集合を応答のどこに現れるカードにも同じように
+      // 適用し、対象カードが未所持なら、受け取りカードとしても、カード個別ルールの
+      // 入力カードとしても元画像 URL を送らない(設計 D6 の変更履歴)。
+      // ルールの読み取りは既存の全件クエリを使い回し、他経路(履歴・成功応答・モザイク
+      // ルート)と同じ collectEnabledMosaicCardIds で集合を作る。
+      const mosaicCardIds = collectEnabledMosaicCardIds(enabledRules);
+
       // (I1) の除外集合。有効/無効も種類も問わない。
       const allOutputIds = new Set(allRules.map((rule) => rule.outputCardId));
       const inputCardIds = [
@@ -126,6 +137,18 @@ export async function getCardExchangeShop(
         .where(and(eq(cardsTable.streamer_id, streamerId), inArray(cardsTable.id, referencedIds)))
         .orderBy(asc(cardsTable.rarity_order), asc(cardsTable.name), asc(cardsTable.id));
       const cardById = new Map(referencedCards.map((card) => [card.id, card]));
+
+      // モザイク対象の未所持カードだけを差し替えたビュー。所持判定は user_cards を
+      // 1クエリだけ読む(対象カードが無ければクエリも発行しない。拘束中のコピーも所持)。
+      const maskedMosaicCards = await maskMosaicCardViews({
+        db,
+        streamerId,
+        twitchUserId,
+        cards: referencedCards.map((card) => toCardView(card)),
+        mosaicCardIds,
+      });
+      const viewCard = (card: CardExchangeCardView): CardExchangeCardView =>
+        maskedMosaicCards.get(card.id) ?? toCardView(card);
 
       const rewardRows = await db
         .select({ cardId: rewardsTable.reward_card_id })
@@ -184,7 +207,7 @@ export async function getCardExchangeShop(
           inputQuantity: rule.inputQuantity,
           outputQuantity: rule.outputQuantity,
           outputCard: {
-            ...toCardView(output),
+            ...viewCard(output),
             remainingStock: output.maxIssuanceCount === null
               ? null
               : Math.max(0, output.maxIssuanceCount - (issuedByCardId.get(output.id) ?? 0)),
@@ -196,7 +219,7 @@ export async function getCardExchangeShop(
             ...base,
             ruleType: "card",
             inputRarity: null,
-            inputCard: toCardView(input),
+            inputCard: viewCard(input),
             available: outputAllowed,
           });
         } else {
@@ -231,12 +254,17 @@ export async function getCardExchangeShop(
             // §3.2 の条件(同じレアリティ・どのルールの受け取りカードでもない)。
             // 拘束の条件は availableCount に反映済み。発行上限の有無は問わない。
             .filter((card) => card.rarity === rarity && !allOutputIds.has(card.id))
-            .map((card) => ({
-              ...toCardView(card),
-              cardId: card.id,
-              ownedCount: card.ownedCount,
-              availableCount: card.availableCount,
-            })),
+            .map((card) => {
+              // ownedRows は本人の所持カードだけなので通常はモザイク対象にならないが、
+              // 応答のどこにも元 URL を漏らさないよう同じビュー変換を通す。
+              const view = viewCard(card);
+              return {
+                ...view,
+                cardId: card.id,
+                ownedCount: card.ownedCount,
+                availableCount: card.availableCount,
+              };
+            }),
         ]),
       );
 

@@ -132,6 +132,11 @@ export function decodeChatNotificationPayload(
     || !isOptionalNullableString(streamer.chat_announcement_template)
     || !isOptionalNullableString(streamer.chat_announcement_multi_template)
     || !isOptionalNullableString(streamer.default_card_pack_name)
+    // 20261221120000 の additive field。旧payloadは欠落、新payloadは 'ja' | 'en'。
+    // 未知値・型違いはDLQにせず、配送側の normalizeChatAnnouncementLocale で ja へ倒す。
+    || (streamer.locale !== undefined
+      && streamer.locale !== null
+      && typeof streamer.locale !== 'string')
     || result === null
     || typeof result !== 'object'
     || result.type !== 'gacha'

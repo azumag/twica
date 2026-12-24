@@ -9,7 +9,7 @@ import { logger } from "@/lib/logger";
 import { formatRarityLabel, getRarityDisplayInfo, getRarityStylePresentation } from "@/lib/rarity";
 // Issue #1783: カスタムレアリティの表示スタイル（型のみ）。
 import type { RarityStyle } from "@/lib/rarity-styles";
-import { getOptimizedImageUrl } from "@/lib/image-utils";
+import { getOptimizedImageUrl, isExpiringDiscordUrl } from "@/lib/image-utils";
 import { validateUpload, getUploadErrorMessage } from "@/lib/upload-validation";
 import { countCharacters } from "@/lib/text-utils";
 import { DEFAULT_PACK_SENTINEL } from "@/lib/validation/collection-name";
@@ -1529,14 +1529,31 @@ export default function CardManager({
       return;
     }
 
+    // Prioritize cropped file over raw file input
+    // 生のファイル入力よりトリミング済みファイルを優先
+    const fileToUpload = croppedFile || fileInputRef.current?.files?.[0];
+
+    // Discord の添付URLは約24時間で期限切れになるため、保存前に確認する。
+    // ファイルを選択している場合はアップロード後のURLで保存するので対象外。
+    // 既存カードの編集（URLを変えない保存）でも、後で画像が消えることに
+    // 変わりはないため同じく警告する。
+    if (
+      !fileToUpload &&
+      isExpiringDiscordUrl(formData.imageUrl) &&
+      !confirm(t("confirmations.discordImageUrl"))
+    ) {
+      return;
+    }
+
     setSaving(true);
 
     try {
       let finalImageUrl = formData.imageUrl;
-
-      // Prioritize cropped file over raw file input
-      // 生のファイル入力よりトリミング済みファイルを優先
-      const fileToUpload = croppedFile || fileInputRef.current?.files?.[0];
+      // #1025: 今回アップロードした画像の GIF アニメーション総時間。
+      // アップロード応答にだけ存在し、ファイルを選び直さない編集では
+      // フィールド自体を送らない（サーバー側の既存値を保持する）。
+      // 非 GIF・静止 GIF・解析不能では null で、サーバーは延長情報なしとして保存する。
+      let uploadedAnimationDurationMs: number | null | undefined;
 
       // Handle file upload if a file is selected
       // ファイルが選択されている場合はアップロード処理
@@ -1591,6 +1608,10 @@ export default function CardManager({
 
         const blob = await uploadResponse.json();
         finalImageUrl = blob.url;
+        // #1025: アップロードAPIは GIF のとき解析した総時間を返す。
+        // トリミング済みファイル（croppedFile）は静止画へ変換されるため、
+        // サーバーが実際の保存バイナリから解析した値だけを信頼する。
+        uploadedAnimationDurationMs = typeof blob.animationDurationMs === "number" ? blob.animationDurationMs : null;
         // Refresh storage status after successful upload
         // アップロード成功後にストレージ状態を更新
         fetchStorageStatus();
@@ -1624,6 +1645,11 @@ export default function CardManager({
           // 既定の指定可で、POST /api/cards はこの項目を扱わない。
           ...(editingCard && formData.tradeWantable !== tradeWantableAtOpen
             ? { tradeWantable: formData.tradeWantable }
+            : {}),
+          // #1025: 新しい画像をアップロードしたときだけ送る。送らない場合、
+          // サーバーは画像が変わっていればクリア、変わっていなければ既存値を保持する。
+          ...(uploadedAnimationDurationMs !== undefined
+            ? { animationDurationMs: uploadedAnimationDurationMs }
             : {}),
         }),
       });

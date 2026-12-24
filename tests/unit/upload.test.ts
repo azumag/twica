@@ -741,6 +741,21 @@ function createMinimalGif89aBuffer(): ArrayBuffer {
   return header.buffer
 }
 
+function createAnimatedGifBuffer(frameDelaysCs: number[]): ArrayBuffer {
+  // 最小構成の構造的に正しい GIF89a: Header + LSD + [GCE + Image] * n + Trailer。
+  // 画像データはデコードされないため、パーサがブロック構造を辿れる最低限だけを置く。
+  const parts: number[] = []
+  parts.push(...[0x47, 0x49, 0x46, 0x38, 0x39, 0x61]) // GIF89a
+  parts.push(1, 0, 1, 0, 0, 0, 0) // LSD 1x1, GCT なし
+  for (const delayCs of frameDelaysCs) {
+    parts.push(0x21, 0xf9, 4, 0, delayCs & 0xff, (delayCs >> 8) & 0xff, 0, 0) // GCE
+    parts.push(0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0) // Image Descriptor
+    parts.push(2, 2, 0x44, 0x01, 0) // LZW min code size + sub-block + terminator
+  }
+  parts.push(0x3b) // Trailer
+  return new Uint8Array(parts).buffer
+}
+
 describe('getFileTypeFromBuffer', () => {
   it('JPEGファイルを正しく識別する', () => {
     const jpegBuffer = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46])
@@ -784,5 +799,78 @@ describe('getFileTypeFromBuffer', () => {
   it('短いバッファを処理する', () => {
     const shortBuffer = Buffer.from([0xFF])
     expect(getFileTypeFromBuffer(shortBuffer)).toBe('application/octet-stream')
+  })
+})
+
+describe('Upload API - GIF animation duration (#1025)', () => {
+  function authedSession() {
+    mockGetSession.mockResolvedValue({
+      twitchUserId: 'test-user-id',
+      twitchUsername: 'test-user',
+      twitchDisplayName: 'Test User',
+      twitchProfileImageUrl: 'https://example.com/avatar.jpg',
+      broadcasterType: '',
+      expiresAt: Date.now() + 3600000,
+      version: 1,
+    })
+    mockUploadToR2WithRetry.mockResolvedValue({
+      url: 'https://blob.vercel-storage.com/test-image.gif',
+    })
+  }
+
+  async function uploadFile(file: File) {
+    const formData = new FormData()
+    formData.append('file', file)
+    const request = new NextRequest('http://localhost:3000/api/upload', {
+      method: 'POST',
+      body: formData,
+    })
+    return POST(request)
+  }
+
+  it('アニメーションGIFのアップロードでは総再生時間をレスポンスへ返す', async () => {
+    authedSession()
+    // 50cs(500ms) × 3 フレーム = 1500ms
+    const imageFile = new File([createAnimatedGifBuffer([50, 50, 50])], 'animated.gif', {
+      type: 'image/gif',
+    })
+    const response = await uploadFile(imageFile)
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.animationDurationMs).toBe(1500)
+  })
+
+  it('保存上限（5分）を超えるGIFでは animationDurationMs が null になる', async () => {
+    authedSession()
+    // 生値を返すとカード保存 API が 400 で拒否し、長い GIF のカードを保存できない。
+    const imageFile = new File([createAnimatedGifBuffer([20000, 20000])], 'long.gif', {
+      type: 'image/gif',
+    })
+    const response = await uploadFile(imageFile)
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.animationDurationMs).toBeNull()
+  })
+
+  it('静止GIF（単一フレーム）では animationDurationMs が null になる', async () => {
+    authedSession()
+    const imageFile = new File([createAnimatedGifBuffer([50])], 'static.gif', {
+      type: 'image/gif',
+    })
+    const response = await uploadFile(imageFile)
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.animationDurationMs).toBeNull()
+  })
+
+  it('JPEGでは animationDurationMs が null になる', async () => {
+    authedSession()
+    const imageFile = new File([createMinimalJpegBuffer()], 'test.jpg', {
+      type: 'image/jpeg',
+    })
+    const response = await uploadFile(imageFile)
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.animationDurationMs).toBeNull()
   })
 })

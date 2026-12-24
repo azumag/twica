@@ -154,3 +154,68 @@ describe('allow capped card exchange input migration', () => {
     expect(sql).toContain("'error', 'OUTPUT_SOLD_OUT'")
   })
 })
+
+// 交換ルールごとのモザイク表示(20261224000000)。加法的な列追加だけで、既存の RPC・
+// トリガー・制約には触れないこと、PlanetScale のトランザクション migration として
+// ロック待ちを 5 秒で打ち切ることを固定する。
+describe('card exchange mosaic migration', () => {
+  const mosaic = readFileSync(
+    join(process.cwd(), 'db/planetscale/migrations/20261224000000_card_exchange_mosaic.sql'),
+    'utf8',
+  )
+  const sql = code(mosaic)
+
+  it('PlanetScale transaction migrationとして宣言し、app-first は付けない(既定 false の加法的列)', () => {
+    expect(mosaic).toMatch(/^-- migration-transaction: required\n-- migration-providers: planetscale\n/)
+    expect(mosaic).not.toMatch(/^-- app-first:/m)
+  })
+
+  it('最初の文で SET LOCAL lock_timeout を設定する', () => {
+    const statements = sql.split(';').map((s) => s.trim()).filter(Boolean)
+    expect(statements[0]).toBe("SET LOCAL lock_timeout = '5s'")
+  })
+
+  it('card_exchange_rules にだけ mosaic_output boolean NOT NULL DEFAULT false を足す', () => {
+    expect(sql).toContain(
+      'ALTER TABLE public.card_exchange_rules\n  ADD COLUMN mosaic_output boolean NOT NULL DEFAULT false',
+    )
+    expect(sql.match(/ALTER TABLE public\.(\w+)/g)).toEqual(['ALTER TABLE public.card_exchange_rules'])
+    expect(sql).not.toMatch(/CREATE |DROP |CREATE OR REPLACE|UPDATE |DELETE /)
+  })
+})
+
+// 交換に出すカードのモザイク表示(20261224020000)。受け取り側(20261224000000)とは独立した
+// 加法的な列追加で、レアリティ別ルールでは true を許さない CHECK を付けることを固定する。
+describe('card exchange mosaic input migration', () => {
+  const mosaicInput = readFileSync(
+    join(process.cwd(), 'db/planetscale/migrations/20261224020000_card_exchange_mosaic_input.sql'),
+    'utf8',
+  )
+  const sql = code(mosaicInput)
+
+  it('PlanetScale transaction migrationとして宣言し、app-first は付けない(既定 false の加法的列)', () => {
+    expect(mosaicInput).toMatch(/^-- migration-transaction: required\n-- migration-providers: planetscale\n/)
+    expect(mosaicInput).not.toMatch(/^-- app-first:/m)
+  })
+
+  it('最初の文で SET LOCAL lock_timeout を設定する', () => {
+    const statements = sql.split(';').map((s) => s.trim()).filter(Boolean)
+    expect(statements[0]).toBe("SET LOCAL lock_timeout = '5s'")
+  })
+
+  it('card_exchange_rules に mosaic_input と、rarity ルールでは false を強制する CHECK を足す', () => {
+    expect(sql).toContain(
+      'ALTER TABLE public.card_exchange_rules\n'
+      + '  ADD COLUMN mosaic_input boolean NOT NULL DEFAULT false',
+    )
+    expect(sql).toContain(
+      'ALTER TABLE public.card_exchange_rules\n'
+      + '  ADD CONSTRAINT card_exchange_rules_mosaic_input_card_only\n'
+      + "    CHECK (rule_type = 'card' OR NOT mosaic_input)",
+    )
+    expect([...new Set(sql.match(/ALTER TABLE public\.(\w+)/g))]).toEqual([
+      'ALTER TABLE public.card_exchange_rules',
+    ])
+    expect(sql).not.toMatch(/CREATE |DROP |CREATE OR REPLACE|UPDATE |DELETE /)
+  })
+})

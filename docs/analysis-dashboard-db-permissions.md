@@ -79,7 +79,7 @@ DB 権限と同じ強さの境界として扱います（#1899）。
 | --- | --- | --- |
 | `LOGIN` | あり | dashboard が直接接続するため |
 | `BYPASSRLS` | あり | `support_codes` / `user_licenses` の policy は `auth.role() = 'service_role'` だが、PlanetScale 上の `auth.role()` は常に `'anon'` を返すため、メンバーシップだけでは通らない |
-| `CONNECTION LIMIT` | 5 | dev server 1台分で足り、接続漏れが本番の接続枠を食い潰すのを防ぐ |
+| `CONNECTION LIMIT` | 2 | dev server 1台分の需要に足り、接続漏れ・RPC一斉実行が本番の接続枠（上限22）を食い潰すのを防ぐ（2026-12-13の接続枠枯渇インシデントでこのダッシュボードの直結が一因となったため5→2へ。`adminApiPg.ts` の `max: 2` と対） |
 | メンバーシップ | `service_role` | `get_analysis_*` の `EXECUTE` と、`TO service_role` の policy・テーブル権限を継承するため |
 | `SUPERUSER` / `CREATEDB` / `CREATEROLE` | なし | 既定値のまま（下記の注意を参照） |
 
@@ -97,7 +97,7 @@ prod と preview は同じ PlanetScale クラスタ内の別 database のため�
 
    ```sql
    DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '<role>') THEN CREATE ROLE <role> LOGIN; END IF; END $$;
-   ALTER ROLE <role> WITH LOGIN BYPASSRLS CONNECTION LIMIT 5 PASSWORD '<SCRAM-SHA-256 verifier>';
+   ALTER ROLE <role> WITH LOGIN BYPASSRLS CONNECTION LIMIT 2 PASSWORD '<SCRAM-SHA-256 verifier>';
    GRANT service_role TO <role>;
    ```
 

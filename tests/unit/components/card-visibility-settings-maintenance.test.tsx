@@ -178,29 +178,6 @@ describe('CardVisibilitySettings accessible descriptions', () => {
     expect(nameToggle).toBeChecked()
   })
 
-  it('項目別公開の保存がデプロイ窓でskipされたら楽観反映を戻す', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({ success: true, unownedCardItemSettingsSkippedDeployWindow: true }),
-          { status: 200 }
-        )
-      )
-    )
-    renderSettings({ mode: 'off' }, true)
-
-    const [, nameToggle] = getToggles()
-    fireEvent.click(nameToggle)
-    expect(nameToggle).toBeChecked()
-
-    await waitFor(() => {
-      expect(nameToggle).not.toBeChecked()
-    })
-    expect(
-      screen.getByText(jaMessages.cardVisibilitySettings.errors.deployWindow)
-    ).toBeInTheDocument()
-  })
 })
 
 describe('CardVisibilitySettings maintenance integration', () => {

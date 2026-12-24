@@ -113,9 +113,12 @@ it('strips unowned card details server-side when details are hidden (Issue #1748
   expect(element.props.unownedCardVisibility).toEqual({ name: false, image: false, description: false });
 });
 
-it('keeps unowned card details in public mode (show_unowned_card_details=true)', async () => {
+it('keeps unowned card details in public mode (新3列がすべて true)', async () => {
+  // #2113: 公開判定は新3列だけを見る。旧 details 列は参照されない。
   cfg.show_unowned_cards = true;
-  cfg.show_unowned_card_details = true;
+  cfg.show_unowned_card_name = true;
+  cfg.show_unowned_card_image = true;
+  cfg.show_unowned_card_description = true;
   const element = await Page({ params: Promise.resolve({ streamerId: 'streamer' }) });
   const cards = element.props.cards as CardProp[];
   const unowned = unownedCard({ cards });
@@ -178,28 +181,14 @@ it.each(itemCombinations)(
   },
 );
 
-it('旧アプリで details を OFF にした取りこぼし（新3列が全 true）は全項目非公開に倒す', async () => {
+it('旧 details 列は公開判定に影響しない（#2113: 新3列が唯一の正本）', async () => {
+  // 旧列の値が false でも、新3列が true なら公開する。reconciliation migration
+  // （#2112）で両者は一致済みで、旧列への参照自体が撤去されたことを固定する。
   cfg.show_unowned_cards = true;
   cfg.show_unowned_card_details = false;
   cfg.show_unowned_card_name = true;
   cfg.show_unowned_card_image = true;
   cfg.show_unowned_card_description = true;
-
-  const element = await Page({ params: Promise.resolve({ streamerId: 'streamer' }) });
-  const unowned = unownedCard({ cards: element.props.cards as CardProp[] });
-
-  expect(element.props.unownedCardVisibility).toEqual({ name: false, image: false, description: false });
-  expect(unowned?.name).toBe('');
-  expect(unowned?.image_url).toBeNull();
-  expect(unowned?.description).toBeNull();
-});
-
-it('デプロイ窓（新3列が undefined）は旧 details から導出する', async () => {
-  cfg.show_unowned_cards = true;
-  cfg.show_unowned_card_details = true;
-  cfg.show_unowned_card_name = undefined;
-  cfg.show_unowned_card_image = undefined;
-  cfg.show_unowned_card_description = undefined;
 
   const element = await Page({ params: Promise.resolve({ streamerId: 'streamer' }) });
   const unowned = unownedCard({ cards: element.props.cards as CardProp[] });
@@ -210,6 +199,23 @@ it('デプロイ窓（新3列が undefined）は旧 details から導出する',
   expect(unowned?.description).toBe('秘密の説明');
 });
 
+it('新3列が undefined の行は fail-closed で全項目非公開に倒す（#2113）', async () => {
+  // 旧列からの導出は撤去。列が取れない行では項目別フラグを信用せず隠す。
+  cfg.show_unowned_cards = true;
+  cfg.show_unowned_card_details = true;
+  cfg.show_unowned_card_name = undefined;
+  cfg.show_unowned_card_image = undefined;
+  cfg.show_unowned_card_description = undefined;
+
+  const element = await Page({ params: Promise.resolve({ streamerId: 'streamer' }) });
+  const unowned = unownedCard({ cards: element.props.cards as CardProp[] });
+
+  expect(element.props.unownedCardVisibility).toEqual({ name: false, image: false, description: false });
+  expect(unowned?.name).toBe('');
+  expect(unowned?.image_url).toBeNull();
+  expect(unowned?.description).toBeNull();
+});
+
 const visibilitySettings = [
   { showCards: false, showDetails: false },
   { showCards: false, showDetails: true },
@@ -218,8 +224,13 @@ const visibilitySettings = [
 ];
 
 it.each(visibilitySettings)('protects zero-owned historical rewards with $showCards/$showDetails', async ({ showCards, showDetails }) => {
+  // #2113: 公開判定は新3列。showDetails は legacy 時代のパラメータ名を残しつつ、
+  // 新3列へ展開して駆動する。
   cfg.show_unowned_cards = showCards;
   cfg.show_unowned_card_details = showDetails;
+  cfg.show_unowned_card_name = showDetails;
+  cfg.show_unowned_card_image = showDetails;
+  cfg.show_unowned_card_description = showDetails;
   const element = await Page({ params: Promise.resolve({ streamerId: 'streamer' }) });
   const serialized = JSON.stringify(element.props);
   if (showCards && showDetails) {

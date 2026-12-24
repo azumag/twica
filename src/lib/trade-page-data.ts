@@ -4,6 +4,18 @@ import {
   listTradeCollections,
   type TradeCollectionSection,
 } from "@/lib/trade-collections";
+import {
+  listMyTradeRequests,
+  listTradeRequests,
+  type TradeRequestDto,
+  type TradeRequestProposalDto,
+} from "@/lib/trade-requests";
+import {
+  countPendingDirectOffers,
+  getDirectOfferShowName,
+  listDirectOfferCollections,
+  listMyDirectOffers,
+} from "@/lib/trade-direct-offers";
 import type { TradeListPage } from "@/lib/use-trade-list";
 
 /**
@@ -68,5 +80,79 @@ export async function loadInitialTradeCollections(
       error: error instanceof Error ? error.message : String(error),
     });
     return null;
+  }
+}
+
+/**
+ * Server prefetch of the hub's trade-request tab: open requests visible to the
+ * viewer plus their own requests/proposals. On failure returns null so the tab
+ * shows an error with a retry link instead of failing the whole hub page.
+ */
+export async function loadInitialTradeRequests(
+  twitchUserId: string,
+  page: number,
+): Promise<{
+  openRequests: TradeRequestDto[];
+  page: number;
+  hasMore: boolean;
+  myRequests: TradeRequestDto[];
+  myProposals: TradeRequestProposalDto[];
+} | null> {
+  try {
+    const [open, mine] = await Promise.all([
+      listTradeRequests({ twitchUserId, page }),
+      listMyTradeRequests(twitchUserId),
+    ]);
+    return {
+      openRequests: open.requests,
+      page: open.page,
+      hasMore: open.hasMore,
+      myRequests: mine.requests,
+      myProposals: mine.proposals,
+    };
+  } catch (error) {
+    logger.warn("Trade hub request tab prefetch failed; showing the retry state", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+export type DirectOfferHubData = Awaited<ReturnType<typeof listMyDirectOffers>>
+  & Awaited<ReturnType<typeof listDirectOfferCollections>>
+  & { showName: boolean };
+
+/**
+ * Server prefetch of the hub's direct-offer tab. Returns null on failure (this
+ * includes the deploy window before migration 20261224010000 is applied), so the
+ * tab shows an error with a retry link and the rest of the hub keeps working.
+ */
+export async function loadDirectOfferHub(
+  twitchUserId: string,
+): Promise<DirectOfferHubData | null> {
+  try {
+    const [offers, collections, showName] = await Promise.all([
+      listMyDirectOffers(twitchUserId),
+      listDirectOfferCollections(twitchUserId),
+      getDirectOfferShowName(twitchUserId),
+    ]);
+    return { ...offers, ...collections, showName };
+  } catch (error) {
+    logger.warn("Trade hub direct-offer tab prefetch failed; showing the retry state", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+/** タブのバッジ用の件数。飾りなので、取得に失敗しても 0（表示なし）にしてハブは出す。 */
+export async function loadPendingDirectOfferCount(twitchUserId: string): Promise<number> {
+  try {
+    return await countPendingDirectOffers(twitchUserId);
+  } catch (error) {
+    logger.warn("Pending direct-offer count failed; hiding the badge", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return 0;
   }
 }

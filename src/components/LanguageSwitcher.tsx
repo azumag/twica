@@ -3,11 +3,52 @@
 import { useTranslations, useLocale } from 'next-intl'
 import { locales, LOCALE_COOKIE_NAME, LOCALE_COOKIE_MAX_AGE, type Locale } from '@/i18n/config'
 
+/** 言語の保存を待つ上限。応答が無くても、この時間で諦めて表示言語を切り替える。 */
+const PERSIST_LOCALE_TIMEOUT_MS = 3000
+
+/**
+ * Persist the locale preference on the server for streamers.
+ * チャット通知は EventSub / Queue Worker がブラウザーCookieを読めず生成するため、
+ * 配信者の表示言語を streamers.locale にも保存する。未ログイン・非配信者・
+ * デプロイ窓では何も起きない best-effort で、失敗してもCookie切り替えは継続する。
+ */
+async function persistLocalePreference(newLocale: Locale): Promise<void> {
+  const body = JSON.stringify({ locale: newLocale })
+  // 再読み込みで送信が中断されないよう完了を待つが、サーバーが応答しないときに
+  // 言語切り替えまで止まらないよう、再試行も含めた全体に上限を付ける。
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), PERSIST_LOCALE_TIMEOUT_MS)
+  const send = () => fetch('/api/account/locale', {
+    signal: controller.signal,
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+  })
+  try {
+    let response = await send()
+    if (response.status === 403) {
+      // CSRF Cookie が未発行のセッションでは /api/session で遅延発行して1度だけ再試行する。
+      await fetch('/api/session', {
+        credentials: 'include',
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+      response = await send()
+    }
+  } catch {
+    // 永続化は best-effort。Cookie はこの後に必ず更新する。
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Persist a locale preference and reload so the new locale is applied.
- * 言語設定をCookieへ保存し、新しいロケールを反映するため再読み込みする。
+ * 言語設定をCookieと配信者設定へ保存し、新しいロケールを反映するため再読み込みする。
  */
-function applyLocaleAndReload(newLocale: Locale) {
+async function applyLocaleAndReload(newLocale: Locale) {
+  await persistLocalePreference(newLocale)
   document.cookie = `${LOCALE_COOKIE_NAME}=${newLocale};path=/;max-age=${LOCALE_COOKIE_MAX_AGE};samesite=lax`
   window.location.reload()
 }
@@ -28,8 +69,12 @@ export function LanguageSwitcher() {
    * Cookieを設定してリロードすることで別のロケールに切り替え
    */
   const switchLocale = (newLocale: Locale) => {
-    if (newLocale === currentLocale) return
-    applyLocaleAndReload(newLocale)
+    if (newLocale === currentLocale) {
+      // 既に同じCookieでも、デプロイ前から英語設定の配信者がDBへ同期できるようにする。
+      void persistLocalePreference(newLocale)
+      return
+    }
+    void applyLocaleAndReload(newLocale)
   }
 
   return (
@@ -63,8 +108,12 @@ export function LanguageSwitcherCompact() {
   const currentLocale = useLocale()
 
   const switchLocale = (newLocale: Locale) => {
-    if (newLocale === currentLocale) return
-    applyLocaleAndReload(newLocale)
+    if (newLocale === currentLocale) {
+      // 既に同じCookieでも、デプロイ前から英語設定の配信者がDBへ同期できるようにする。
+      void persistLocalePreference(newLocale)
+      return
+    }
+    void applyLocaleAndReload(newLocale)
   }
 
   // Toggle between locales
@@ -90,8 +139,12 @@ export function LanguageSwitcherDark() {
   const currentLocale = useLocale()
 
   const switchLocale = (newLocale: Locale) => {
-    if (newLocale === currentLocale) return
-    applyLocaleAndReload(newLocale)
+    if (newLocale === currentLocale) {
+      // 既に同じCookieでも、デプロイ前から英語設定の配信者がDBへ同期できるようにする。
+      void persistLocalePreference(newLocale)
+      return
+    }
+    void applyLocaleAndReload(newLocale)
   }
 
   return (
@@ -124,8 +177,12 @@ export function LanguageSwitcherSettings() {
   const currentLocale = useLocale()
 
   const switchLocale = (newLocale: Locale) => {
-    if (newLocale === currentLocale) return
-    applyLocaleAndReload(newLocale)
+    if (newLocale === currentLocale) {
+      // 既に同じCookieでも、デプロイ前から英語設定の配信者がDBへ同期できるようにする。
+      void persistLocalePreference(newLocale)
+      return
+    }
+    void applyLocaleAndReload(newLocale)
   }
 
   // Language options with full names and descriptions

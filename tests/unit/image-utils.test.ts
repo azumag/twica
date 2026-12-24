@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { getOptimizedImageUrl } from "@/lib/image-utils";
+import { getOptimizedImageUrl, isExpiringDiscordUrl } from "@/lib/image-utils";
 
 describe("getOptimizedImageUrl", () => {
   const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
@@ -171,5 +171,25 @@ describe("getOptimizedImageUrl", () => {
       expect(result).toContain("/cdn-cgi/image/");
       expect(result).toContain(url);
     });
+  });
+});
+
+describe("isExpiringDiscordUrl", () => {
+  it.each([
+    "https://cdn.discordapp.com/attachments/1/2/a.png?ex=6b28d126&is=6b277fa6&hm=abc&",
+    "https://media.discordapp.net/attachments/1/2/a.png",
+    "https://cdn.discordapp.com/ephemeral-attachments/1/2/a.png",
+  ])("detects expiring attachment URL: %s", (url) => {
+    expect(isExpiringDiscordUrl(url)).toBe(true);
+  });
+
+  it.each([
+    "",
+    "not a url",
+    "https://cdn.discordapp.com/emojis/123.png",
+    "https://cdn.discordapp.com.example.com/attachments/1/2/a.png",
+    "https://image.twica.bluemoon.works/a.png",
+  ])("ignores other values: %s", (url) => {
+    expect(isExpiringDiscordUrl(url)).toBe(false);
   });
 });

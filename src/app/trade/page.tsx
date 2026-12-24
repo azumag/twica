@@ -2,21 +2,27 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { getSession } from "@/lib/session";
+import { canUseStreamerFeatures, getSession } from "@/lib/session";
 import { CARD_EXCHANGE_UI_VISIBLE, CARD_TRADE_UI_VISIBLE } from "@/lib/constants";
 import { listViewerExchangeShopStreamers } from "@/lib/card-exchange/entry";
 import { parseTradeCollectionSort } from "@/lib/trade";
-import { tradeLoginHref } from "@/lib/trade-client";
+import { parseTradePage } from "@/lib/trade-api";
+import { DIRECT_OFFERS_HUB_PATH, tradeLoginHref } from "@/lib/trade-client";
 import {
+  loadDirectOfferHub,
   loadInitialOpenTradePage,
   loadInitialTradeCollections,
+  loadInitialTradeRequests,
+  loadPendingDirectOfferCount,
 } from "@/lib/trade-page-data";
+import DirectOfferHub from "@/components/DirectOfferHub";
 import MyTrades from "@/components/MyTrades";
 import TradeCollections from "@/components/TradeCollections";
 import TradeGuideLink from "@/components/TradeGuideLink";
 import TradeListedNotice, {
   type TradeListedKind,
 } from "@/components/TradeListedNotice";
+import TradeRequestsView from "@/components/TradeRequestsView";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -32,7 +38,12 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 function parseTradeListed(
   value: string | string[] | undefined,
 ): TradeListedKind | null {
-  return value === "offer" || value === "auction" ? value : null;
+  return value === "offer"
+    || value === "auction"
+    || value === "request"
+    || value === "direct-offer"
+    ? value
+    : null;
 }
 
 /**
@@ -69,6 +80,12 @@ function parseTradeListed(
  * same pattern as `?tab=auction` on /trade/[streamerId]), so each tab only runs
  * its own queries. With CARD_EXCHANGE_UI_VISIBLE=false there are no tabs and
  * the parameter is ignored.
+ *
+ * `?tab=requests&page=N` は公開中の募集一覧をサーバー側でページ送りする。
+ *
+ * `?tab=offers` (20261224010000) は「オファー」タブ。受け取った／送ったオファーと、
+ * オファーを送るコレクションの選択を並べる。返事待ちの件数はどのタブを開いていても
+ * タブ名の横に出す（受け手がオファーに気付く唯一の通知のため）。
  */
 export default async function TradeHubPage({
   searchParams,
@@ -83,17 +100,38 @@ export default async function TradeHubPage({
   const listed = parseTradeListed(query.listed);
   // Exact match only: an unknown or repeated ?tab falls back to the trade tab.
   const isExchangeTab = CARD_EXCHANGE_UI_VISIBLE && query.tab === "exchange";
+  const isRequestsTab = !isExchangeTab && query.tab === "requests";
+  const isOffersTab = !isExchangeTab && query.tab === "offers";
+  // 募集一覧のページ（1始まり）。不正値や重複指定は1ページ目として扱う。
+  const requestsPage =
+    parseTradePage(typeof query.page === "string" ? query.page : null) ?? 1;
+  const isTradeTab = !isExchangeTab && !isRequestsTab && !isOffersTab;
 
   // The translations and the active tab's data are independent, so start them
   // together after the auth decision and before rendering. The inactive tab's
   // queries are skipped entirely.
-  const [t, tGuide, initialOpen, initialCollections, exchangeStreamers] = await Promise.all([
-    getTranslations("trade"),
-    getTranslations("tradeGuidePage"),
-    isExchangeTab ? null : loadInitialOpenTradePage(session.twitchUserId),
-    isExchangeTab ? null : loadInitialTradeCollections(session.twitchUserId, sort),
-    isExchangeTab ? listViewerExchangeShopStreamers(session.twitchUserId) : [],
-  ]);
+  const [
+    t,
+    tGuide,
+    tOffers,
+    initialOpen,
+    initialCollections,
+    exchangeStreamers,
+    requestData,
+    offerData,
+    pendingOffers,
+  ] =
+    await Promise.all([
+      getTranslations("trade"),
+      getTranslations("tradeGuidePage"),
+      getTranslations("directOffers"),
+      isTradeTab ? loadInitialOpenTradePage(session.twitchUserId) : null,
+      isTradeTab ? loadInitialTradeCollections(session.twitchUserId, sort) : null,
+      isExchangeTab ? listViewerExchangeShopStreamers(session.twitchUserId) : [],
+      isRequestsTab ? loadInitialTradeRequests(session.twitchUserId, requestsPage) : Promise.resolve(null),
+      isOffersTab ? loadDirectOfferHub(session.twitchUserId) : null,
+      loadPendingDirectOfferCount(session.twitchUserId),
+    ]);
 
   /*
    * Remount <MyTrades> on every server render (#2079 review).
@@ -151,15 +189,42 @@ export default async function TradeHubPage({
         </div>
       </div>
 
-      {CARD_EXCHANGE_UI_VISIBLE && (
-        <nav aria-label={t("hubTabsLabel")} className="mb-4 flex gap-2 overflow-x-auto">
-          <Link
-            href="/trade"
-            aria-current={!isExchangeTab ? "page" : undefined}
-            className={tabClass(!isExchangeTab)}
-          >
-            {t("hubTabTrade")}
-          </Link>
+      <nav aria-label={t("hubTabsLabel")} className="mb-4 flex gap-2 overflow-x-auto">
+        <Link
+          href="/trade"
+          aria-current={isTradeTab ? "page" : undefined}
+          className={tabClass(isTradeTab)}
+        >
+          {t("hubTabTrade")}
+        </Link>
+        <Link
+          href={DIRECT_OFFERS_HUB_PATH}
+          aria-current={isOffersTab ? "page" : undefined}
+          className={tabClass(isOffersTab)}
+        >
+          {t("hubTabOffers")}
+          {pendingOffers > 0 && (
+            <>
+              <span
+                aria-hidden="true"
+                className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white"
+              >
+                {pendingOffers}
+              </span>
+              <span className="sr-only">
+                {tOffers("hub.pendingBadge", { count: pendingOffers })}
+              </span>
+            </>
+          )}
+        </Link>
+        <Link
+          href="/trade?tab=requests"
+          aria-current={isRequestsTab ? "page" : undefined}
+          className={tabClass(isRequestsTab)}
+        >
+          {t("hubTabRequests")}
+        </Link>
+        {CARD_EXCHANGE_UI_VISIBLE && (
           <Link
             href="/trade?tab=exchange"
             aria-current={isExchangeTab ? "page" : undefined}
@@ -167,8 +232,8 @@ export default async function TradeHubPage({
           >
             {t("hubTabExchange")}
           </Link>
-        </nav>
-      )}
+        )}
+      </nav>
 
       {isExchangeTab ? (
         <section aria-labelledby="trade-exchange-heading">
@@ -205,6 +270,40 @@ export default async function TradeHubPage({
                 </li>
               ))}
             </ul>
+          )}
+        </section>
+      ) : isOffersTab ? (
+        <>
+          {listed && <TradeListedNotice kind={listed} />}
+          <DirectOfferHub data={offerData} canUseStreamerFeatures={canUseStreamerFeatures(session)} />
+        </>
+      ) : isRequestsTab ? (
+        <section aria-labelledby="trade-requests-heading">
+          {listed && <TradeListedNotice kind={listed} />}
+          <h2 id="trade-requests-heading" className="mb-4 text-xl font-semibold text-white">
+            {t("hubRequestsTitle")}
+          </h2>
+          {requestData === null ? (
+            <div
+              role="alert"
+              className="flex flex-col items-center gap-3 rounded-xl bg-red-900/40 p-4 text-sm text-red-200 sm:flex-row sm:justify-between"
+            >
+              <span>{t("requestsLoadError")}</span>
+              <Link
+                href="/trade?tab=requests"
+                className="rounded-lg bg-gray-700 px-4 py-2 text-white hover:bg-gray-600"
+              >
+                {t("retryButton")}
+              </Link>
+            </div>
+          ) : (
+            <TradeRequestsView
+              openRequests={requestData.openRequests}
+              page={requestData.page}
+              hasMore={requestData.hasMore}
+              myRequests={requestData.myRequests}
+              myProposals={requestData.myProposals}
+            />
           )}
         </section>
       ) : (

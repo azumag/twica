@@ -36,6 +36,7 @@ import { withDbRetry } from "@/lib/db/retry";
 import { cards as cardsTable, streamers as streamersTable } from "@/lib/db/schema";
 import { revalidateTag } from "next/cache";
 import { cardsListCacheTag, updateCardTradeWantable } from "@/lib/card-trade-wantable";
+import { writeCardAnimationDurationMs, normalizeAnimationDurationMs, MAX_ANIMATION_DURATION_MS } from "@/lib/card-animation-duration";
 import type { ApiRateLimitResponse } from "@/types/api";
 
 // pg (postgres.js) が throw するエラーの汎用形状。card-number-errors.ts /
@@ -323,12 +324,33 @@ export async function PUT(
   try {
 
     const body = await request.json();
-    const { name, description, imageUrl, rarity, dropRate, isActive, intraRarityWeight, cardNumber, maxIssuanceCount, imagePaddingColor, tradeWantable } = body;
+    const { name, description, imageUrl, rarity, dropRate, isActive, intraRarityWeight, cardNumber, maxIssuanceCount, imagePaddingColor, tradeWantable, animationDurationMs } = body;
+
+    // #1025: GIF のアニメーション総時間（ミリ秒）。アップロード応答の解析値を
+    // クライアントがそのまま渡す。表示時間の延長にしか使われないメタデータだが、
+    // 過大な値でキューを占有できないよう整数レンジ検証はサーバー側でも行う
+    // （詳細な正規化は normalizeAnimationDurationMs。null は明示的なクリア）。
+    if (animationDurationMs !== undefined && animationDurationMs !== null) {
+      if (
+        typeof animationDurationMs !== "number"
+        || !Number.isInteger(animationDurationMs)
+        || animationDurationMs <= 0
+        || animationDurationMs > MAX_ANIMATION_DURATION_MS
+      ) {
+        return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
+      }
+    }
 
     // #1790: 「求めるカードに指定できる」(cards.trade_wantable)。省略時は変更しない。
     // 真偽値以外（文字列 "false" 等）を truthy/falsy で解釈すると意図と逆の値を
     // 保存しうるため、boolean だけを受け付ける。
     if (tradeWantable !== undefined && typeof tradeWantable !== "boolean") {
+      return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
+    }
+    // #2071 C-5: isActive も同じ理由で boolean のみ受け付ける。PostgreSQL の
+    // boolean 入力は文字列("false" 等)も受理するため、型検証がないと truthy な
+    // 文字列が意図と逆の値として保存されうる。
+    if (isActive !== undefined && typeof isActive !== "boolean") {
       return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
     }
 
@@ -575,6 +597,29 @@ export async function PUT(
         // 外れうる（CardManager 側でも未変更なら送らないが、表示も正しく保つ）。
         // revalidateTag の使い方は pack-completion-rewards と同じ（即時失効）。
         revalidateTag(cardsListCacheTag(card.streamer_id), { expire: 0 });
+      }
+    }
+
+    // #1025: animation_duration_ms も cards 本体の Drizzle 定義に無い列のため
+    // （schema.ts の cardAnimationDuration 参照）、trade_wantable と同じく別 UPDATE。
+    // 期間は「カード」ではなく「画像」の性質なので、画像が差し替わるのに新しい
+    // 期間が送られなかった場合は古い GIF の期間が非 GIF 画像へ残らないよう
+    // NULL へクリアする。デプロイ窓では書けないだけなのでスキップ
+    // （表示側は固定秒数へ縮退し、カード更新自体は成功させる）。
+    if (updatedCard) {
+      const durationToWrite = animationDurationMs !== undefined
+        ? normalizeAnimationDurationMs(animationDurationMs)
+        : isImageChanging
+          ? null
+          : undefined;
+      if (durationToWrite !== undefined) {
+        try {
+          await writeCardAnimationDurationMs(id, card.streamer_id, durationToWrite);
+        } catch (durationError) {
+          // デプロイ窓(42703)以外の失敗もカード更新を失敗させない。
+          // 表示側は固定秒数へ縮退するだけなのでログのみ。
+          logger.warn(`Cards API: failed to write animation_duration_ms for card ${id}`, durationError);
+        }
       }
     }
 

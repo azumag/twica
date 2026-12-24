@@ -369,6 +369,36 @@ describe("withdraw path auction-id check (#2061)", () => {
       alreadyWithdrawn: false,
     });
   });
+
+  it("POST withdraw answers 503 TRADE_AUCTION_UNAVAILABLE in the deploy window (#2071)", async () => {
+    // #2071: 事前 SELECT が 42P01(deploy 窓)で失敗したとき、guardAuctionRead が
+    // TradeAuctionUnavailableError へ変換し、ルートが 503 へ写像する経路を固定する。
+    routeMocks.getSession.mockResolvedValue({ twitchUserId: "viewer-1" });
+    routeMocks.validateContentType.mockReturnValue(null);
+    routeMocks.validateCSRFToken.mockResolvedValue({ valid: true });
+    routeMocks.checkRateLimit.mockResolvedValue({
+      success: true,
+      limit: 10,
+      remaining: 9,
+      reset: Date.now() + 60_000,
+    });
+    routeMocks.recordApiError.mockResolvedValue(undefined);
+    prime({ selects: [{ error: { code: "42P01", message: 'relation "public.trade_auction_bids" does not exist' } }] });
+
+    const { POST } = await import(
+      "@/app/api/trades/auctions/[id]/bids/[bidId]/withdraw/route"
+    );
+    const response = await POST(
+      new NextRequest(
+        `http://localhost/api/trades/auctions/${HEX_AUCTION_ID}/bids/${HEX_BID_ID}/withdraw`,
+        { method: "POST", headers: { "content-type": "application/json" } },
+      ),
+      { params: Promise.resolve({ id: HEX_AUCTION_ID, bidId: HEX_BID_ID }) },
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ code: "TRADE_AUCTION_UNAVAILABLE" });
+  });
 });
 
 describe("40P01 and the deploy window", () => {
@@ -412,6 +442,16 @@ describe("40P01 and the deploy window", () => {
     const pg = prime({ selects: [{ error: { code: "42P01", message: 'relation "public.trade_auctions" does not exist' } }] });
     const { placeTradeAuctionBid } = await import("@/lib/trade-auction");
     await expect(placeTradeAuctionBid(bidInput)).resolves.toEqual({ kind: "error", code: "TRADE_AUCTION_UNAVAILABLE" });
+    expect(pg.rpcCalls).toHaveLength(0);
+  });
+
+  it("withdraw precheck on a missing table (42P01) throws TradeAuctionUnavailableError without calling the RPC (#2071)", async () => {
+    // #2071: 事前 SELECT は guardAuctionRead + withDbRetry で包む。deploy 窓の
+    // 42P01 が生の例外で 500 へ抜けないこと、RPC へ到達しないことを固定する。
+    const pg = prime({ selects: [{ error: { code: "42P01", message: 'relation "public.trade_auction_bids" does not exist' } }] });
+    const { withdrawTradeAuctionBid, TradeAuctionUnavailableError } = await import("@/lib/trade-auction");
+    await expect(withdrawTradeAuctionBid({ twitchUserId: "b", bidId: BID_ID, auctionId: AUCTION_ID }))
+      .rejects.toBeInstanceOf(TradeAuctionUnavailableError);
     expect(pg.rpcCalls).toHaveLength(0);
   });
 
@@ -790,72 +830,6 @@ describe("unowned card item visibility deploy window (auctions)", () => {
     cardNumber: 7,
     createdAt: "2026-01-01T00:00:00Z",
   };
-
-  it("board: the page query does not depend on item columns; only the mask retries once", async () => {
-    const pg = prime({
-      selects: [
-        { rows: [auctionRow()] },
-        { error: MISSING_ITEM_COLUMN },
-        { rows: [maskRow(true, true)] },
-        { rows: [numberRow] },
-      ],
-    });
-    const { listTradeAuctions } = await import("@/lib/trade-auction");
-    const result = await listTradeAuctions({ streamerId: AUCTION_ID, scope: "in_channel", page: 1 });
-    expect(pg.selectCalls).toHaveLength(4);
-    // 1回目（インデックス1）は新3列、再試行（インデックス2）は旧 details だけ。
-    const before = pg.selectCalls[1].fields as Record<string, unknown>;
-    const after = pg.selectCalls[2].fields as Record<string, unknown>;
-    expect(render(before.nameVisible).sql).toContain("show_unowned_card_name");
-    expect(render(after.nameVisible).sql).not.toContain("show_unowned_card_name");
-    expect(render(after.nameVisible).sql).toContain("show_unowned_card_details");
-    expect(result.auctions[0].offeredCard).toMatchObject({
-      name: "Main", imageUrl: null, collectionNumber: 7,
-    });
-  });
-
-  it("detail (seller): the bid mask retries once with the legacy details rule", async () => {
-    const pg = prime({
-      selects: [
-        { rows: [auctionRow({ viewerUserId: SELLER_ID })] },
-        {
-          rows: [{
-            bid: {
-              id: BID_ID, auction_id: AUCTION_ID, bidder_user_id: VIEWER_ID, bid_card_id: BID_CARD_ID,
-              bid_streamer_id: AUCTION_ID, quantity: 1,
-              bid_card_snapshot: { name: "Coin", rarity: "common", imageUrl: null },
-              is_cross_channel: false, status: "active", request_id: REQUEST_ID, created_at: "c", updated_at: "u",
-            },
-            holds: true,
-            settleable: true,
-            bidder: { id: VIEWER_ID, twitchUsername: "bidder", twitchDisplayName: "Bidder", twitchProfileImageUrl: null },
-          }],
-        },
-        { error: MISSING_ITEM_COLUMN },
-        {
-          rows: [
-            { cardId: CARD_ID, streamerId: AUCTION_ID, nameVisible: true, imageVisible: true },
-            { cardId: BID_CARD_ID, streamerId: AUCTION_ID, nameVisible: false, imageVisible: false },
-          ],
-        },
-        {
-          rows: [
-            { ...numberRow },
-            { ...numberRow, id: BID_CARD_ID, cardNumber: 8 },
-          ],
-        },
-      ],
-    });
-    const { getTradeAuction } = await import("@/lib/trade-auction");
-    const detail = await getTradeAuction({ auctionId: AUCTION_ID, twitchUserId: "seller" });
-    expect(pg.selectCalls).toHaveLength(5);
-    const after = pg.selectCalls[3].fields as Record<string, unknown>;
-    expect(render(after.nameVisible).sql).toContain("show_unowned_card_details");
-    expect(render(after.nameVisible).sql).not.toContain("show_unowned_card_name");
-    expect(detail?.bids?.[0].bidCard).toMatchObject({
-      name: "", imageUrl: null, collectionNumber: 8,
-    });
-  });
 
   it("precheck: the row rule alone decides, so an all-items-private bid is still allowed", async () => {
     const pg = prime({ selects: [{ rows: [visibleRow] }], rpc: [rpc(okBidResult)] });

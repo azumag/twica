@@ -267,6 +267,9 @@ export const ERROR_MESSAGES = {
   // the `rename_card_pack` RPC is not deployed yet (deploy-window fallback,
   // mirrors the cardPackNamesSkippedDeployWindow pattern used elsewhere).
   PACK_RENAME_NOT_READY: 'Pack renaming is not available yet. Please try again shortly.',
+  // 40P01 デッドロックが1回の自動再試行後も続いた場合の 503 応答。
+  //  deploy 窓の NOT_READY と区別し、競合による一時的な再試行可能状態であることを示す。
+  PACK_RENAME_BUSY: 'Pack renaming is busy. Please try again shortly.',
   // Issue #741: POST /api/internal/stats/refresh returns this when the
   // aggregation migration is not deployed yet (deploy-window fallback,
   // mirrors PACK_RENAME_NOT_READY).
@@ -332,6 +335,28 @@ export const ERROR_MESSAGES = {
   TRADE_BID_CARD_NOT_ALLOWED_FOR_OFFERED: 'The streamer does not allow bidding this card on the listed card',
   TRADE_NOT_ENOUGH_CARDS: 'You do not have enough free copies of this card',
   TRADE_AUCTION_QUANTITY_MISMATCH: 'This auction changed since it was displayed. Please reload and try again',
+  // Trade requests (20261222120000: choice 募集 / open 提案募集)
+  TRADE_REQUEST_NOT_FOUND: 'Trade request not found',
+  TRADE_REQUEST_NOT_OPEN: 'This trade request is no longer open',
+  TRADE_REQUEST_UNAVAILABLE: 'This trade request is not currently available',
+  TRADE_REQUEST_LIMIT: 'You have reached the maximum number of open trade requests',
+  TRADE_REQUEST_ID_CONFLICT: 'This operation conflicts with a previous one. Reload and try again',
+  TRADE_REQUEST_SELF_ACTION: 'You cannot accept or propose on your own trade request',
+  TRADE_REQUEST_BUSY: 'Trade request processing is busy. Please try again',
+  PROPOSAL_NOT_FOUND: 'Proposal not found',
+  PROPOSAL_NOT_ACTIVE: 'This proposal is no longer active',
+  PROPOSAL_ALREADY_EXISTS: 'You already have an active proposal on this request',
+  PROPOSAL_INVALID: 'This proposal can no longer be completed',
+  PROPOSAL_LIMIT: 'You have reached the maximum number of proposals',
+  DIRECT_OFFER_DISABLED: 'This streamer does not allow direct offers',
+  DIRECT_OFFER_NOT_READY: 'Direct offers are not available yet. Please try again later',
+  DIRECT_OFFER_NOT_FOUND: 'The direct offer could not be found',
+  DIRECT_OFFER_NOT_OPEN: 'This direct offer has already ended',
+  DIRECT_OFFER_UNAVAILABLE: 'This direct offer cannot be completed right now. Choose another card or try again later',
+  DIRECT_OFFER_LIMIT: 'You have reached the limit of open direct offers and trade requests (max 10 combined)',
+  DIRECT_OFFER_ALREADY_SENT: 'You already have an open direct offer to this person for the same card',
+  DIRECT_OFFER_RECIPIENT_UNAVAILABLE: 'You cannot send an offer to this person right now. Please choose someone else',
+  DIRECT_OFFER_CONFLICT: 'This conflicts with an earlier action. Please reload the page',
   UNEXPECTED_ERROR: 'Unexpected error',
 
   // File upload errors
