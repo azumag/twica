@@ -16,6 +16,7 @@ import {
   TRADE_REQUEST_MAX_CHOICE_QUANTITY,
   TRADE_REQUEST_MAX_CHOICES,
   TRADE_REQUEST_MAX_OPEN,
+  TRADE_REQUEST_MAX_WANTED,
 } from "@/lib/trade-request-limits";
 import { clearTradeListCache } from "@/lib/use-trade-list";
 import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
@@ -187,10 +188,11 @@ function clampOfferedQuantity(draft: string, max: number): number {
  * deadline (24 hours / 3 days / 7 days) instead of a wanted card, and the
  * POST goes to /api/trades/auctions.
  *
- * 渡すカードの候補: 通常出品では「複数の候補から選んでもらう」をオンにすると、渡す
- * カードを最大5種類まで選べる。2種類以上なら、応じる人がその中から1種類を選ぶ
- * 「候補つき出品」になる。保存先は trade_requests（mode='choice'）で、欲しいカードは
- * 1枚固定、件数の上限は募集・オファーと合算される。1種類だけなら従来の出品のまま。
+ * 候補つき出品: 通常出品では「複数の候補から選んでもらう」をオンにすると、渡すカードと
+ * 欲しいカードをそれぞれ最大5種類まで選べる。どちらかが2種類以上なら、応じる人が
+ * それぞれの中から1種類を選ぶ「候補つき出品」になる。保存先は trade_requests
+ * （mode='choice'）で、欲しいカードは1種類につき1枚、件数の上限は募集・オファーと
+ * 合算される。どちらも1種類だけなら従来の出品のまま。
  */
 export default function TradeCreateForm({
   kind,
@@ -221,7 +223,7 @@ export default function TradeCreateForm({
   // how long the card (and every bid) stays locked.
   const [durationHours, setDurationHours] = useState<AuctionDurationHours | null>(null);
   const durationName = useId();
-  const [wantedCardId, setWantedCardId] = useState<string | null>(null);
+  const [wantedCardIds, setWantedCardIds] = useState<string[]>([]);
   const [wantedQuantity, setWantedQuantity] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -245,7 +247,6 @@ export default function TradeCreateForm({
     return [{ group, draft, max, quantity: clampOfferedQuantity(draft, max) }];
   });
   const offered = chosen[0] ?? null;
-  const hasCandidates = chosen.length > 1;
   const isChosen = (cardId: string) => selection.some((item) => item.cardId === cardId);
   // 選んだ出品カードの配信者にルールがあれば、選択肢を許可カードだけに絞る(サーバー順は維持)。
   // 候補が複数あるときは、どの候補とも交換できるカードだけを残す。
@@ -257,8 +258,14 @@ export default function TradeCreateForm({
   const isRestricted = allowedLists.length > 0;
   const choiceCards = wantableCards.filter((card) =>
     allowedLists.every((allowed) => allowed.includes(card.cardId)));
-  const wanted =
-    choiceCards.find((card) => card.cardId === wantedCardId && !isChosen(card.cardId)) ?? null;
+  // 候補つき出品では欲しいカードも複数並べる。選べる候補から消えたカード（出品カードと
+  // 同じになった・制限で絞られた）は自動的に選択から外す。
+  const selectedWanted = wantedCardIds.flatMap((cardId) => {
+    const card = choiceCards.find((item) => item.cardId === cardId && !isChosen(cardId));
+    return card ? [card] : [];
+  });
+  const wanted = selectedWanted[0] ?? null;
+  const hasCandidates = chosen.length > 1 || selectedWanted.length > 1;
   // False also when a refresh left the chosen card without a free copy.
   const canOffer = offered !== null;
   const setDraft = (cardId: string, draft: string) => {
@@ -290,7 +297,22 @@ export default function TradeCreateForm({
       setSelection([{ cardId, draft: "1" }]);
     }
     // The same card cannot be wanted (TRADE_SAME_CARD).
-    if (wantedCardId === cardId) setWantedCardId(null);
+    setWantedCardIds((current) => current.filter((id) => id !== cardId));
+  };
+  const chooseWanted = (cardId: string) => {
+    setErrorText(null);
+    if (allowsCandidates) {
+      setWantedCardIds((current) => {
+        // 制限や出品カードの変更で選べなくなった id は先に落とし、上限も有効な選択だけで数える。
+        const valid = current.filter(
+          (id) => !isChosen(id) && choiceCards.some((card) => card.cardId === id),
+        );
+        if (valid.includes(cardId)) return valid.filter((id) => id !== cardId);
+        return [...valid, cardId].slice(0, TRADE_REQUEST_MAX_WANTED);
+      });
+    } else {
+      setWantedCardIds([cardId]);
+    }
   };
   // 未所持カードが選択肢に含まれるか。名前が非公開でも未所持カードは
   // #N で選べる（C3a）ため、「全候補が所持済み」のときに #N の案内を出さない
@@ -365,23 +387,27 @@ export default function TradeCreateForm({
 
   /**
    * 候補つき出品（POST /api/trades/requests の choices）。冪等キーは候補の並び順に
-   * よらず「欲しいカード＋候補と枚数」に結び付ける。
+   * よらず「欲しいカードの集合＋候補と枚数」に結び付ける。
    */
-  const submitCandidates = async (wantedId: string) => {
+  const submitCandidates = async (wantedIds: string[]) => {
     if (submitting) return;
     if (writeBlocked) {
       setErrorText(tMaintenance("writeDisabled"));
       return;
     }
+    const [primaryWantedId, ...otherWantedCardIds] = wantedIds;
+    if (!primaryWantedId) return;
     setSubmitting(true);
     setErrorText(null);
     commitDrafts();
     const choices = chosen.map(({ group, quantity }) => ({ cardId: group.cardId, quantity }));
     const key = choices.map(({ cardId, quantity }) => `${cardId}x${quantity}`).sort().join(",");
+    const wantedKey = [...wantedIds].sort().join(",");
     const result = await postTradeJson("/api/trades/requests", {
-      wantedCardId: wantedId,
+      wantedCardId: primaryWantedId,
+      ...(otherWantedCardIds.length > 0 ? { otherWantedCardIds } : {}),
       choices,
-      requestId: requestIdFor(`candidates:${wantedId}:${key}`),
+      requestId: requestIdFor(`candidates:${wantedKey}:${key}`),
     });
     if (result.ok) {
       clearTradeListCache();
@@ -403,7 +429,7 @@ export default function TradeCreateForm({
     }
     if (!offered || !wanted || submitting) return;
     if (hasCandidates) {
-      await submitCandidates(wanted.cardId);
+      await submitCandidates(selectedWanted.map((card) => card.cardId));
       return;
     }
     if (writeBlocked) {
@@ -489,8 +515,11 @@ export default function TradeCreateForm({
               disabled={submitting}
               onChange={(event) => {
                 setAllowsCandidates(event.target.checked);
-                // オフに戻したら、最初に選んだ1種類だけを残す。
-                if (!event.target.checked) setSelection((current) => current.slice(0, 1));
+                // オフに戻したら、渡す・欲しいとも最初に選んだ1種類だけを残す。
+                if (!event.target.checked) {
+                  setSelection((current) => current.slice(0, 1));
+                  setWantedCardIds((current) => current.slice(0, 1));
+                }
                 setErrorText(null);
               }}
               className="mt-1 accent-purple-500"
@@ -669,6 +698,11 @@ export default function TradeCreateForm({
               {t("createStep2RestrictedNotice")}
             </p>
           )}
+          {allowsCandidates && choiceCards.length > 0 && (
+            <p className="mb-3 rounded-xl border border-gray-600 bg-gray-800 p-3 text-sm text-gray-300">
+              {t("createCandidatesWantedNotice", { max: TRADE_REQUEST_MAX_WANTED })}
+            </p>
+          )}
           {choiceCards.length === 0 ? (
             <p className="rounded-xl bg-gray-800 p-4 text-gray-400">
               {isRestricted ? t("createStep2RestrictedEmpty") : t("createStep2Empty")}
@@ -680,11 +714,20 @@ export default function TradeCreateForm({
             <TradeCardChoiceList
               choices={choiceCards.map((card) => {
                 const sameAsOffered = isChosen(card.cardId);
+                const selected = selectedWanted.some((item) => item.cardId === card.cardId);
+                const limitReached =
+                  allowsCandidates
+                  && !selected
+                  && selectedWanted.length >= TRADE_REQUEST_MAX_WANTED;
                 return {
                   cardId: card.cardId,
                   card,
-                  disabled: sameAsOffered,
-                  title: sameAsOffered ? t("createStep2SameCard") : undefined,
+                  disabled: sameAsOffered || limitReached,
+                  title: sameAsOffered
+                    ? t("createStep2SameCard")
+                    : limitReached
+                      ? t("createWantedLimitReached", { max: TRADE_REQUEST_MAX_WANTED })
+                      : undefined,
                   // Unowned cards are highlighted: they are what the
                   // collector is missing (§6.5).
                   highlighted: !card.isOwned,
@@ -695,16 +738,12 @@ export default function TradeCreateForm({
                   ) : undefined,
                 };
               })}
-              selectedCardId={wantedCardId}
-              onSelect={(cardId) => {
-                setWantedCardId(cardId);
-                setErrorText(null);
-              }}
+              {...(allowsCandidates
+                ? { selectedCardIds: selectedWanted.map((card) => card.cardId) }
+                : { selectedCardId: wanted?.cardId ?? null })}
+              onSelect={chooseWanted}
               disabled={submitting}
             />
-          )}
-          {hasCandidates && (
-            <p className="mt-4 text-sm text-gray-300">{t("createCandidatesWantedNotice")}</p>
           )}
           {choiceCards.length > 0 && !hasCandidates && (
             // The wanted quantity (at most 10) is a native <select>: no
@@ -762,7 +801,7 @@ export default function TradeCreateForm({
                           count: quantity,
                         }))
                       .join(" / "),
-                    wantedCard: cardLabel(wanted),
+                    wantedCards: selectedWanted.map((card) => cardLabel(card)).join(" / "),
                   })
                 : t("createConfirmSummary", {
                     offeredCard: cardLabel(offered.group),

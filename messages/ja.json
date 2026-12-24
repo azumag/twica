@@ -890,14 +890,15 @@
     "createSubmitting": "出品中...",
     "createLimitNotice": "同時に出品できるのは最大10件までです",
     "createCandidatesToggle": "複数の候補から選んでもらう",
-    "createCandidatesHelp": "渡すカードを{max}種類まで選べます。応じる人が、その中から1種類を選びます",
+    "createCandidatesHelp": "渡すカードと欲しいカードをそれぞれ{max}種類まで選べます。応じる人が、それぞれの中から1種類を選びます",
     "createCandidateQuantityLabel": "{name} の枚数",
     "createCandidateQuantityDecrease": "{name} の枚数を1枚減らす",
     "createCandidateQuantityIncrease": "{name} の枚数を1枚増やす",
     "createCandidateQuantityMax": "{name} の枚数を最大にする",
     "createCandidateWithQuantity": "{name}{count, plural, =1 {} other { ×#}}",
-    "createCandidatesWantedNotice": "候補が2種類以上のときは、欲しいカードは1枚です",
-    "createCandidatesConfirmSummary": "渡す（この中から1種類）: {candidates} ⇄ 欲しい {wantedCard} で出品します",
+    "createCandidatesWantedNotice": "欲しいカードも{max}種類まで選べます。応じる人は、その中から1種類を1枚渡します",
+    "createCandidatesConfirmSummary": "渡す（この中から1種類）: {candidates} ⇄ 欲しい（この中から1種類）: {wantedCards} で出品します",
+    "createWantedLimitReached": "欲しいカードは{max}種類までしか選べません",
     "createCandidatesLimitNotice": "候補が2種類以上の出品は、募集・オファーと合わせて同時に最大{max}件までです",
     "candidatesBadge": "候補から1種類選べる",
     "acceptCandidatesButton": "候補を選んで応じる",
@@ -1029,7 +1030,7 @@
     "auctionWithdrawConfirmButton": "取り下げる",
     "auctionWithdrawSuccess": "入札を取り下げました",
     "createKindOffer": "通常出品",
-    "createKindOfferHelp": "欲しいカードを指定して、応じた人とすぐに交換します。渡すカードの候補を複数並べて、相手に選んでもらうこともできます",
+    "createKindOfferHelp": "欲しいカードを指定して、応じた人とすぐに交換します。渡すカードと欲しいカードの候補を複数並べて、相手に選んでもらうこともできます",
     "createKindAuction": "オークション",
     "createKindAuctionHelp": "期限まで入札を募り、期限後に入札を1件選んで交換します",
     "createAuctionStep1Title": "1. 出品するカードを選ぶ",
@@ -1098,6 +1099,9 @@
     "requestStatusCancelled": "キャンセル済み",
     "requestOwnBadge": "自分の募集",
     "requestWantedLabel": "欲しいカード",
+    "requestWantedOptionsTitle": "欲しいカード（この中から1種類）",
+    "requestWantedOptionsHelp": "応じる人は、この中から1種類を1枚渡します",
+    "requestWantedOptionSelectPrompt": "渡すカードを1種類選んでください",
     "requestDetailLink": "詳細を見る",
     "requestDetailTitle": "募集詳細",
     "requestBackToHub": "募集一覧に戻る",
@@ -1105,8 +1109,8 @@
     "requestCancelling": "キャンセル中...",
     "requestCancelConfirm": "この募集をキャンセルしますか？",
     "requestChoicesTitle": "候補から1種類選んで応じる",
-    "requestChoicesHelp": "欲しいカード1枚を渡して、選んだ候補を表示の枚数ぶん受け取ります",
-    "requestAcceptChoiceButton": "選んだ候補で応じる",
+    "requestChoicesHelp": "欲しいカードのうち1枚を渡して、選んだ候補を表示の枚数ぶん受け取ります",
+    "requestAcceptChoiceButton": "選んだカードで応じる",
     "requestWantedUnavailable": "現在は応じられません",
     "requestOpenProposalsTitle": "提案で応じる",
     "requestOpenProposalsHelp": "欲しいカードを出して、代わりに受け取りたいカードを提案できます",
@@ -2091,7 +2095,7 @@
         "items": {
           "overview": {
             "title": "トレードの概要",
-            "description": "視聴者どうしでカードを交換できます。出品して応じてもらう通常のトレード（渡すカードの候補を複数並べて、相手に選んでもらうこともできます）、入札の中から出品者が選ぶオークション、相手を選んで申し込むオファー、欲しいカードだけを決めて相手の提案を待つ募集があります。オファー以外では、同じチャネルの中のほか、別のチャネルのカードとの交換（クロスチャネル）もできます。",
+            "description": "視聴者どうしでカードを交換できます。出品して応じてもらう通常のトレード（渡すカードと欲しいカードの候補をそれぞれ複数並べて、相手に選んでもらうこともできます）、入札の中から出品者が選ぶオークション、相手を選んで申し込むオファー、欲しいカードだけを決めて相手の提案を待つ募集があります。オファー以外では、同じチャネルの中のほか、別のチャネルのカードとの交換（クロスチャネル）もできます。",
             "where": "ダッシュボード →「トレード」、各チャネルのコレクションページの「トレード」",
             "notes": "操作の手順、出品数などの上限、うまくいかないときの対処は、図解ガイドで説明しています。"
           },
@@ -2748,7 +2752,7 @@
       },
       "offer": {
         "title": "欲しいカードを指定して出品する",
-        "description": "「このカードを出すので、あのカードが欲しい」と出品します。渡すカードの候補を並べて、相手に選んでもらうこともできます。だれかが応じた時点で交換されます。"
+        "description": "「このカードを出すので、あのカードが欲しい」と出品します。渡すカードや欲しいカードの候補を並べて、相手に選んでもらうこともできます。だれかが応じた時点で交換されます。"
       },
       "auction": {
         "title": "オークションに出品する",
@@ -2811,7 +2815,7 @@
           "description": "その場で交換が完了します。取り消せません。"
         }
       },
-      "candidates": "「候補から1種類選べる」と書かれた出品では、「候補を選んで応じる」を押し、次の画面でもらいたい候補を1種類選んで「選んだ候補で応じる」を押します。"
+      "candidates": "「候補から1種類選べる」と書かれた出品では、「候補を選んで応じる」を押し、次の画面で、もらいたい候補と渡す欲しいカードをそれぞれ1種類選んで「選んだカードで応じる」を押します。欲しいカードが1種類だけのときは、そのカードを渡します。"
     },
     "offer": {
       "title": "欲しいカードを指定して出品する（通常出品）",
@@ -2844,8 +2848,8 @@
         }
       },
       "candidates": {
-        "title": "渡すカードの候補を複数並べる",
-        "description": "「複数の候補から選んでもらう」をオンにすると、渡すカードを同じコレクションから最大{maxChoices}種類まで選べます。枚数は種類ごとに1〜{maxChoiceQuantity}枚です。応じる人がその中から1種類を選び、選ばれたカードだけを渡します。候補が2種類以上のときは、欲しいカードは1枚になります。"
+        "title": "渡すカード・欲しいカードの候補を複数並べる",
+        "description": "「複数の候補から選んでもらう」をオンにすると、渡すカードと欲しいカードをそれぞれ最大{maxChoices}種類まで選べます。渡すカードの枚数は種類ごとに1〜{maxChoiceQuantity}枚です。欲しいカードは1種類につき1枚で、応じる人が渡すカードともらうカードをそれぞれ1種類選びます。どちらかが2種類以上のときは候補つき出品になり、欲しい枚数は1枚固定です。"
       },
       "cancel": "成立する前なら、「マイトレード」の「出品中」から「キャンセル」できます。カードは手元に残ります。",
       "rules": {

@@ -1103,6 +1103,15 @@ export const tradeRequestChoiceExtraCopies = pgTable('trade_request_choice_extra
   user_card_id: uuid('user_card_id').notNull(),
 })
 
+// 候補つき出品の欲しいカードの2種類目以降(20261224030000)。1種類目は trade_requests.wanted_card_id。
+// 書き込みは create_trade_request_multi_wanted と、渡すカードを指定する応諾 RPC だけが行う。
+export const tradeRequestWantedOptions = pgTable('trade_request_wanted_options', {
+  request_id: uuid('request_id').notNull(),
+  position: smallint('position').notNull(),
+  card_id: uuid('card_id'),
+  card_snapshot: jsonb('card_snapshot').$type<Json>().notNull(),
+})
+
 export const tradeRequestProposals = pgTable('trade_request_proposals', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
   request_id: uuid('request_id').notNull(),

@@ -890,14 +890,15 @@
     "createSubmitting": "Creating...",
     "createLimitNotice": "You can have up to 10 open offers at a time.",
     "createCandidatesToggle": "Let the other person pick from several cards",
-    "createCandidatesHelp": "Choose up to {max} different cards to give. Whoever accepts picks one of them.",
+    "createCandidatesHelp": "Choose up to {max} cards to give and up to {max} cards to want. Whoever accepts picks one of each.",
     "createCandidateQuantityLabel": "{name} copies",
     "createCandidateQuantityDecrease": "Give one copy of {name} fewer",
     "createCandidateQuantityIncrease": "Give one copy of {name} more",
     "createCandidateQuantityMax": "Set {name} to the maximum",
     "createCandidateWithQuantity": "{name}{count, plural, =1 {} other { ×#}}",
-    "createCandidatesWantedNotice": "With two or more candidates, you ask for 1 copy of the card you want.",
-    "createCandidatesConfirmSummary": "Give one of: {candidates} ⇄ want {wantedCard}",
+    "createCandidatesWantedNotice": "You can also ask for up to {max} different cards. Whoever accepts gives 1 copy of one of them.",
+    "createCandidatesConfirmSummary": "Give one of: {candidates} ⇄ want one of: {wantedCards}",
+    "createWantedLimitReached": "You can choose up to {max} wanted cards",
     "createCandidatesLimitNotice": "You can have up to {max} open listings with two or more candidates, requests and direct offers combined.",
     "candidatesBadge": "Pick one of these",
     "acceptCandidatesButton": "Choose a card and accept",
@@ -1029,7 +1030,7 @@
     "auctionWithdrawConfirmButton": "Withdraw",
     "auctionWithdrawSuccess": "Your bid has been withdrawn",
     "createKindOffer": "Regular listing",
-    "createKindOfferHelp": "Name the card you want and trade instantly with whoever accepts. You can also line up several cards to give and let them pick one",
+    "createKindOfferHelp": "Name the card you want and trade instantly with whoever accepts. You can also line up several cards to give and several cards to want, letting them pick one of each",
     "createKindAuction": "Auction",
     "createKindAuctionHelp": "Collect bids until a deadline, then pick one bid to trade with",
     "createAuctionStep1Title": "1. Choose the card to auction",
@@ -1098,6 +1099,9 @@
     "requestStatusCancelled": "Cancelled",
     "requestOwnBadge": "Your request",
     "requestWantedLabel": "Wanted card",
+    "requestWantedOptionsTitle": "Wanted cards (pick one)",
+    "requestWantedOptionsHelp": "Whoever accepts gives 1 copy of one of these cards.",
+    "requestWantedOptionSelectPrompt": "Choose which card you will give.",
     "requestDetailLink": "View details",
     "requestDetailTitle": "Request details",
     "requestBackToHub": "Back to requests",
@@ -1105,8 +1109,8 @@
     "requestCancelling": "Cancelling...",
     "requestCancelConfirm": "Cancel this request?",
     "requestChoicesTitle": "Choose one candidate and accept",
-    "requestChoicesHelp": "You give 1 wanted card and receive the chosen candidate in the quantity shown",
-    "requestAcceptChoiceButton": "Accept with selected candidate",
+    "requestChoicesHelp": "You give 1 of the wanted cards and receive the chosen candidate in the quantity shown",
+    "requestAcceptChoiceButton": "Accept with selected cards",
     "requestWantedUnavailable": "This cannot be accepted right now",
     "requestOpenProposalsTitle": "Respond with a proposal",
     "requestOpenProposalsHelp": "Offer the wanted card and propose which card you want in return",
@@ -2091,7 +2095,7 @@
         "items": {
           "overview": {
             "title": "Trading overview",
-            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card (or several cards to pick from) and another viewer accepts, auctions, where the seller picks from the bids, direct offers, where you propose a trade to a person you choose, and requests, where you name only the card you want and wait for proposals. All of them except direct offers can happen within one channel, or across channels with cards from another channel.",
+            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card (or several cards to give and several cards to want, letting another viewer pick one of each) and someone accepts, auctions, where the seller picks from the bids, direct offers, where you propose a trade to a person you choose, and requests, where you name only the card you want and wait for proposals. All of them except direct offers can happen within one channel, or across channels with cards from another channel.",
             "where": "Dashboard → “Trade”, and the “Trade” button on each channel’s collection page",
             "notes": "Steps, limits such as the number of listings, and what to do when something does not work are explained in the illustrated guide."
           },
@@ -2748,7 +2752,7 @@
       },
       "offer": {
         "title": "List the card you want",
-        "description": "Say \"I'll give this card, I want that one.\" You can also line up several cards and let them pick. The trade happens as soon as someone accepts."
+        "description": "Say \"I'll give this card, I want that one.\" You can also line up several cards to give and several cards to want, letting them pick one of each. The trade happens as soon as someone accepts."
       },
       "auction": {
         "title": "Start an auction",
@@ -2811,7 +2815,7 @@
           "description": "The trade is completed on the spot and cannot be undone."
         }
       },
-      "candidates": "On a listing marked \"Pick one of these\", press \"Choose a card and accept\", choose the card you want on the next screen and press \"Accept with selected candidate\"."
+      "candidates": "On a listing marked \"Pick one of these\", press \"Choose a card and accept\", then on the next screen choose one candidate to get and one wanted card to give, and press \"Accept with selected cards\". If only one wanted card is listed, you give that card."
     },
     "offer": {
       "title": "List the card you want (regular listing)",
@@ -2844,8 +2848,8 @@
         }
       },
       "candidates": {
-        "title": "Line up several cards to give",
-        "description": "Turn on \"Let the other person pick from several cards\" to choose up to {maxChoices} different cards from the same collection, 1 to {maxChoiceQuantity} copies of each. Whoever accepts picks one of them, and you give only that one. With two or more candidates, you ask for 1 copy of the card you want."
+        "title": "Line up several cards to give and to want",
+        "description": "Turn on \"Let the other person pick from several cards\" to choose up to {maxChoices} cards to give and up to {maxChoices} cards to want. You can give 1 to {maxChoiceQuantity} copies of each offered card; each wanted card is 1 copy. Whoever accepts picks one card to give and one card to get. If either side has two or more cards, it becomes a candidate listing and the wanted quantity is fixed at 1."
       },
       "cancel": "Before it is accepted, you can cancel it with \"Cancel\" under \"Open\" in \"My trades\". The card stays with you.",
       "rules": {

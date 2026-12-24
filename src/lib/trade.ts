@@ -924,6 +924,18 @@ export type TradeListingCandidate = {
   card: TradeCardSnapshot;
 };
 
+/**
+ * 欲しいカードを複数挙げた候補つき出品の、欲しいカード1種類（20261224030000）。
+ * 応じる人はこの中から1種類を1枚渡す。canAccept / ownedCount は出品者以外の
+ * ログイン閲覧者にだけ付く。
+ */
+export type TradeWantedOption = {
+  cardId: string | null;
+  card: TradeCardSnapshot;
+  canAccept?: TradeCanAccept;
+  ownedCount?: number;
+};
+
 export type TradeOfferDto = {
   id: string;
   /**
@@ -947,6 +959,11 @@ export type TradeOfferDto = {
    * 先頭の候補が入る（この項目を知らない古い画面でも行を描けるようにするため）。
    */
   candidates?: TradeListingCandidate[];
+  /**
+   * 欲しいカードが2種類以上ある候補つき出品だけに付く。wantedCard / canAccept /
+   * wantedOwnedCount には代表の1種類（渡せるものを優先）が入る。
+   */
+  wantedOptions?: TradeWantedOption[];
   isCrossChannel: boolean;
   /** Copies of the offered card the acceptor receives (1..TRADE_MAX_OFFERED_QUANTITY). */
   offeredQuantity: number;

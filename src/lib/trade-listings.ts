@@ -25,6 +25,7 @@ import {
   loadChoiceListings,
   myChoiceListingConditions,
   openChoiceListingConditions,
+  wantsCard,
   type TradeRequestDto,
 } from "@/lib/trade-requests";
 
@@ -58,6 +59,7 @@ function toListingDto(
     },
     wantedCard: request.wantedCard,
     candidates: request.choices,
+    ...(request.wantedOptions ? { wantedOptions: request.wantedOptions } : {}),
     isCrossChannel: request.offeredStreamerId !== request.wantedStreamerId,
     offeredQuantity: first?.quantity ?? 1,
     // 候補つき出品の欲しい枚数は、いまは1枚だけ（DB に枚数の列が無い）。
@@ -124,10 +126,8 @@ export async function listTradeBoardListings(input: TradeBoardListInput) {
     input.scope === "cross_channel"
       ? sql`(${offered} <> ${wanted} AND ${input.streamerId}::uuid IN (${offered}, ${wanted}))`
       : sql`(${offered} = ${wanted} AND ${offered} = ${input.streamerId}::uuid)`,
-    ...(input.wantedCardId
-      ? [eq(tradeRequestsTable.wanted_card_id, input.wantedCardId)]
-      : []),
-    // 渡すカードでの絞り込みは、候補のどれか1つでも一致すれば出す。
+    // カードでの絞り込みは、挙げているカードのどれか1つでも一致すれば出す。
+    ...(input.wantedCardId ? [wantsCard(input.wantedCardId)] : []),
     ...(input.offeredCardId
       ? [sql`EXISTS (
           SELECT 1 FROM trade_request_choices AS filter_choice
