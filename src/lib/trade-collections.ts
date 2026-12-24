@@ -1,6 +1,6 @@
 import { getCollectedStreamerIds } from "@/lib/collected-streamers";
+import { listTradeListingsByCollection } from "@/lib/trade-listings";
 import {
-  listTradeOffersByCollection,
   TRADE_PAGE_SIZE,
   type TradeCollectionKind,
   type TradeCollectionSort,
@@ -98,7 +98,7 @@ export async function listTradeCollections(input: {
   sort: TradeCollectionSort;
 }): Promise<TradeCollectionSection[]> {
   const [offerGroups, auctionGroups] = await Promise.all([
-    listTradeOffersByCollection({
+    listTradeListingsByCollection({
       twitchUserId: input.twitchUserId,
     }),
     listTradeAuctionsByCollection({
@@ -142,7 +142,7 @@ export type TradeCollectionPageResult =
   };
 
 /**
- * 展開 API の1ページ。折りたたみ時と同じ listTradeOffersByCollection /
+ * 展開 API の1ページ。折りたたみ時と同じ listTradeListingsByCollection /
  * listTradeAuctionsByCollection を、配信者1件・TRADE_PAGE_SIZE 件で呼ぶ。
  * これにより、プレビューと展開後の先頭 TRADE_PAGE_SIZE 件が同じ条件・同じ並び・同じ DTO で
  * 作られる（別実装にすると可視性や件数がずれる）。
@@ -161,7 +161,7 @@ export async function listTradeCollectionPage(input: {
   if (owned.size === 0) return null;
 
   if (input.kind === "offer") {
-    const [group] = await listTradeOffersByCollection({
+    const [group] = await listTradeListingsByCollection({
       twitchUserId: input.twitchUserId,
       streamerId: input.streamerId,
       page: input.page,

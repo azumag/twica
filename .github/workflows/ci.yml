@@ -127,6 +127,7 @@ jobs:
               - 'tests/integration/trade-multi-copy-pg.test.ts'
               - 'tests/integration/trade-requests-pg.test.ts'
               - 'src/lib/trade-requests.ts'
+              - 'src/lib/trade-listings.ts'
               - 'tests/integration/trade-direct-offers-pg.test.ts'
               - 'src/lib/trade-direct-offers.ts'
               - 'src/lib/trade-offer-ref.ts'

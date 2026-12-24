@@ -20,6 +20,7 @@ import TradeAcceptModal from "./TradeAcceptModal";
 import TradeCardSummary from "./TradeCardSummary";
 import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
 import { useTradeCardLabel } from "@/lib/trade-card-label";
+import { clearTradeListCache } from "@/lib/use-trade-list";
 
 export type TradeRequestProposalCatalogEntry = {
   streamer: TradeStreamerSummary;
@@ -146,6 +147,8 @@ export default function TradeRequestDetailView({
     setNoticeText(null);
     const result = await postTradeJson<{ success: true }>(url, {});
     if (result.ok) {
+      // 候補つき出品は出品一覧・マイトレードにも出るので、取り消し後に古い行を残さない。
+      clearTradeListCache();
       router.refresh();
       setBusy(null);
       return;
@@ -251,6 +254,7 @@ export default function TradeRequestDetailView({
             chosenPosition: accepting.position,
           })}
           onCompleted={() => {
+            clearTradeListCache();
             actionRequestIdsRef.current.delete(accepting.actionKey);
           }}
           onClose={closeAccept}
@@ -275,6 +279,7 @@ export default function TradeRequestDetailView({
           submitUrl={`/api/trades/requests/${request.id}/proposals/${proposal.id}/accept`}
           submitBody={(requestId) => ({ requestId })}
           onCompleted={() => {
+            clearTradeListCache();
             actionRequestIdsRef.current.delete(accepting.actionKey);
           }}
           onClose={closeAccept}
@@ -298,21 +303,24 @@ export default function TradeRequestDetailView({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <Link
-          href="/trade?tab=requests"
+          // 候補つき（choice）は出品の一種として「トレード」タブに並ぶ。
+          href={isChoice ? "/trade" : "/trade?tab=requests"}
           className="text-sm text-purple-300 transition-colors hover:text-purple-200"
         >
-          ← {t("requestBackToHub")}
+          ← {t(isChoice ? "createFlowBackToHub" : "requestBackToHub")}
         </Link>
       </div>
 
       <div>
-        <h1 className="text-2xl font-bold text-white">{t("requestDetailTitle")}</h1>
+        <h1 className="text-2xl font-bold text-white">
+          {t(isChoice ? "candidatesDetailTitle" : "requestDetailTitle")}
+        </h1>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded bg-gray-700 px-2 py-0.5 text-gray-200">
-            {t(isChoice ? "requestModeChoiceBadge" : "requestModeOpenBadge")}
+            {t(isChoice ? "candidatesBadge" : "requestModeOpenBadge")}
           </span>
           <span className="rounded border border-gray-600 px-2 py-0.5 text-gray-300">
-            {t(requestStatusKey(request.status))}
+            {t(isChoice && isOpen ? "myTradesTabOpen" : requestStatusKey(request.status))}
           </span>
         </div>
       </div>
@@ -549,12 +557,14 @@ export default function TradeRequestDetailView({
               void runAction(
                 "cancel-request",
                 `/api/trades/requests/${request.id}/cancel`,
-                t("requestCancelConfirm"),
+                t(isChoice ? "cancelOfferConfirm" : "requestCancelConfirm"),
               )
             }
             className={SECONDARY_BUTTON}
           >
-            {busy === "cancel-request" ? t("requestCancelling") : t("requestCancelButton")}
+            {busy === "cancel-request"
+              ? t("requestCancelling")
+              : t(isChoice ? "cancelOfferModalConfirmButton" : "requestCancelButton")}
           </button>
         </div>
       )}

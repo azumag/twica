@@ -3,9 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
-  listTradeOffers: vi.fn(),
+  listTradeBoardListings: vi.fn(),
   createTradeOffer: vi.fn(),
-  listMyTradeOffers: vi.fn(),
+  listMyTradeListings: vi.fn(),
   cancelTradeOffer: vi.fn(),
   checkRateLimit: vi.fn(),
   validateCSRFToken: vi.fn(),
@@ -18,10 +18,13 @@ vi.mock("@/lib/trade", () => ({
   // Mirrors the real constant (the real module pulls in the DB layer).
   TRADE_MAX_WANTED_QUANTITY: 10,
   TRADE_MAX_OFFERED_QUANTITY: 200,
-  listTradeOffers: mocks.listTradeOffers,
   createTradeOffer: mocks.createTradeOffer,
-  listMyTradeOffers: mocks.listMyTradeOffers,
   cancelTradeOffer: mocks.cancelTradeOffer,
+}));
+// 一覧は通常出品と候補つき出品の合成（trade-listings.ts）から読む。
+vi.mock("@/lib/trade-listings", () => ({
+  listTradeBoardListings: mocks.listTradeBoardListings,
+  listMyTradeListings: mocks.listMyTradeListings,
 }));
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimit: mocks.checkRateLimit,
@@ -102,13 +105,13 @@ beforeEach(() => {
   mocks.validateCSRFToken.mockResolvedValue({ valid: true });
   mocks.validateContentType.mockReturnValue(null);
   mocks.recordApiError.mockResolvedValue(undefined);
-  mocks.listTradeOffers.mockResolvedValue({
+  mocks.listTradeBoardListings.mockResolvedValue({
     offers: [],
     page: 1,
     pageSize: 20,
     hasMore: false,
   });
-  mocks.listMyTradeOffers.mockResolvedValue({
+  mocks.listMyTradeListings.mockResolvedValue({
     offers: [],
     page: 1,
     pageSize: 20,
@@ -126,7 +129,7 @@ describe("GET /api/trades (#723, #715 PR-C)", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.listTradeOffers).toHaveBeenCalledWith({
+    expect(mocks.listTradeBoardListings).toHaveBeenCalledWith({
       streamerId: STREAMER_ID,
       scope: "cross_channel",
       wantedCardId: undefined,
@@ -147,7 +150,7 @@ describe("GET /api/trades (#723, #715 PR-C)", () => {
     const { GET } = await import("@/app/api/trades/route");
     const response = await GET(new NextRequest(`http://localhost/api/trades?${query}`));
     await expectError(response, 400, "INVALID_REQUEST");
-    expect(mocks.listTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listTradeBoardListings).not.toHaveBeenCalled();
   });
 
   it("answers 429 RATE_LIMIT_EXCEEDED with rate-limit headers", async () => {
@@ -164,7 +167,7 @@ describe("GET /api/trades (#723, #715 PR-C)", () => {
 
   it("records unexpected failures and answers 500 INTERNAL_ERROR", async () => {
     const failure = new Error("db down");
-    mocks.listTradeOffers.mockRejectedValue(failure);
+    mocks.listTradeBoardListings.mockRejectedValue(failure);
     const { GET } = await import("@/app/api/trades/route");
     const response = await GET(
       new NextRequest(`http://localhost/api/trades?streamerId=${STREAMER_ID}`),
@@ -478,7 +481,7 @@ describe("GET /api/trades/mine (#715 PR-C)", () => {
       mocks.getSession.mockResolvedValue(SESSION);
       const { GET } = await import("@/app/api/trades/mine/route");
       await expectError(await GET(mineRequest(query)), 400, "INVALID_REQUEST");
-      expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+      expect(mocks.listMyTradeListings).not.toHaveBeenCalled();
     },
   );
 
@@ -490,17 +493,17 @@ describe("GET /api/trades/mine (#715 PR-C)", () => {
   ])("passes ?%s to the service and returns its page", async (query, expected) => {
     mocks.getSession.mockResolvedValue(SESSION);
     const page = { offers: [{ id: OFFER_ID }], page: expected.page, pageSize: 20, hasMore: true };
-    mocks.listMyTradeOffers.mockResolvedValue(page);
+    mocks.listMyTradeListings.mockResolvedValue(page);
     const { GET } = await import("@/app/api/trades/mine/route");
     const response = await GET(mineRequest(query));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(page);
-    expect(mocks.listMyTradeOffers).toHaveBeenCalledWith("viewer-1", expected);
+    expect(mocks.listMyTradeListings).toHaveBeenCalledWith("viewer-1", expected);
   });
 
   it("answers 500 INTERNAL_ERROR on unexpected failure", async () => {
     mocks.getSession.mockResolvedValue(SESSION);
-    mocks.listMyTradeOffers.mockRejectedValue(new Error("boom"));
+    mocks.listMyTradeListings.mockRejectedValue(new Error("boom"));
     const { GET } = await import("@/app/api/trades/mine/route");
     await expectError(await GET(mineRequest()), 500, "INTERNAL_ERROR");
   });

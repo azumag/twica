@@ -562,11 +562,13 @@ describe("trade guide page", () => {
         "directOffers.settings.enabled": messages.directOffers.settings.enabled,
         "directOffers.settings.cardDisplay": messages.directOffers.settings.cardDisplay,
         "directOffers.settings.namesAllowed": messages.directOffers.settings.namesAllowed,
-        // 募集: タブ名、募集のしかた、応じる・提案する・採用するボタン
+        // 候補つき出品: 作成フォームの切り替え、一覧の印、応じるボタン
+        "trade.createCandidatesToggle": trade.createCandidatesToggle,
+        "trade.candidatesBadge": trade.candidatesBadge,
+        "trade.acceptCandidatesButton": trade.acceptCandidatesButton,
+        // 募集: タブ名、提案する・採用するボタン
         "trade.hubTabRequests": trade.hubTabRequests,
         "trade.requestCreateButton": trade.requestCreateButton,
-        "trade.createRequestModeChoice": trade.createRequestModeChoice,
-        "trade.createRequestModeOpen": trade.createRequestModeOpen,
         "trade.requestDetailLink": trade.requestDetailLink,
         "trade.requestAcceptChoiceButton": trade.requestAcceptChoiceButton,
         "trade.requestProposalSubmit": trade.requestProposalSubmit,

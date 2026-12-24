@@ -119,6 +119,7 @@ const offerSteps = [
 // B. くわしいルール（messages: offer.rules.<key>）。
 const offerRules = [
   { key: "limit", icon: "list" },
+  { key: "candidates", icon: "cards" },
   { key: "locked", icon: "lock" },
 ] as const satisfies readonly { key: string; icon: GuideIconName }[];
 
@@ -158,12 +159,10 @@ const directOfferRules = [
   { key: "scope", icon: "cards" },
 ] as const satisfies readonly { key: string; icon: GuideIconName }[];
 
-// E. 募集の3ステップとくわしいルール（messages: request.steps.<key> / request.rules.<key>）。
-// 「候補カードを指定する」と「相手に提案してもらう」は途中まで同じ手順なので1本にまとめ、
-// 応じる側だけ方法が違うので request.answer.{choice,propose} に分けて説明する。
+// E. 募集の2ステップとくわしいルール（messages: request.steps.<key> / request.rules.<key>）。
+// 渡せる候補を並べる出品は通常出品の一種なので、B（offer.candidates）で説明する。
 const requestSteps = [
   { key: "open", icon: "plusCircle" },
-  { key: "mode", icon: "list" },
   { key: "cards", icon: "cards" },
 ] as const satisfies readonly { key: string; icon: GuideIconName }[];
 const requestRules = [
@@ -278,7 +277,7 @@ export default async function TradeGuidePage() {
     activeBids: TRADE_MAX_ACTIVE_BIDS,
   };
   const toRuleItems = (scope: string, rules: readonly { key: string; icon: GuideIconName }[]): RuleItem[] =>
-    rules.map(({ key, icon }) => ({ key, icon, text: t(`${scope}.${key}`, { max: ruleMax[key] ?? 0 }) }));
+    rules.map(({ key, icon }) => ({ key, icon, text: t(`${scope}.${key}`, { max: ruleMax[key] ?? 0, maxOpen: TRADE_REQUEST_MAX_OPEN }) }));
   // 配信者設定の効果など、長い1文を「アイコン＋文」で並べる箇所。
   const iconLines = (scope: string, lines: readonly (readonly [string, GuideIconName])[]): RuleItem[] =>
     lines.map(([key, icon]) => ({ key, icon, text: t(`${scope}.${key}`) }));
@@ -417,6 +416,7 @@ export default async function TradeGuidePage() {
               }),
             }))}
           />
+          <p className="mt-5 text-gray-300">{t("accept.candidates")}</p>
           {/* チャネルごとのボードは残っている画面なので、タブ名は実画面の見た目のまま示す */}
           <div className="mt-6">
             <BoardTabsMock
@@ -462,6 +462,13 @@ export default async function TradeGuidePage() {
               }),
             }))}
           />
+          <h3 className="mb-3 mt-8 text-lg font-semibold text-white">{t("offer.candidates.title")}</h3>
+          <p className="text-gray-300">
+            {t("offer.candidates.description", {
+              maxChoices: TRADE_REQUEST_MAX_CHOICES,
+              maxChoiceQuantity: TRADE_REQUEST_MAX_CHOICE_QUANTITY,
+            })}
+          </p>
           <p className="mt-5 text-gray-300">{t("offer.cancel")}</p>
 
           <DetailsBox summary={t("offer.rules.summary")}>
@@ -613,21 +620,12 @@ export default async function TradeGuidePage() {
             steps={requestSteps.map(({ key, icon }) => ({
               icon,
               title: t(`request.steps.${key}.title`),
-              description: t(`request.steps.${key}.description`, {
-                maxChoices: TRADE_REQUEST_MAX_CHOICES,
-                maxChoiceQuantity: TRADE_REQUEST_MAX_CHOICE_QUANTITY,
-              }),
+              description: t(`request.steps.${key}.description`),
             }))}
           />
 
           <h3 className="mb-3 mt-8 text-lg font-semibold text-white">{t("request.answer.title")}</h3>
-          <RuleList
-            columns={1}
-            items={iconLines("request.answer", [
-              ["choice", "cards"],
-              ["propose", "swap"],
-            ])}
-          />
+          <p className="text-gray-300">{t("request.answer.description")}</p>
 
           <h3 className="mb-3 mt-8 text-lg font-semibold text-white">{t("request.pick.title")}</h3>
           <p className="text-gray-300">{t("request.pick.description")}</p>
