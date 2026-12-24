@@ -1894,7 +1894,7 @@
             "title": "Registering cards",
             "description": "Create a card from an image (file or URL), a name, a description and a rarity. You can also create cards in bulk from your Twitch emotes.",
             "where": "Card Management → “Add New Card” and “Import from Emotes”",
-            "notes": "Supported formats are JPEG, PNG, GIF and WebP. Emote import works <b>when you are a Twitch Affiliate or Partner with emotes set up</b>. Each card can be switched between Active and Paused; paused cards <b>are not drawn and are left out of probability calculations</b>."
+            "notes": "Supported formats are JPEG, PNG, GIF and WebP. Emote import works <b>when you are a Twitch Affiliate or Partner with emotes set up</b>. Each card can be switched between Active and Paused; paused cards <b>are not drawn and are left out of probability calculations</b>. Links to images on Discord <b>expire after about 24 hours and the image stops showing</b> (you are asked to confirm before saving), so upload the image file instead."
           },
           "display": {
             "title": "Image display and card numbers",
@@ -1996,7 +1996,7 @@
             "title": "OBS overlay",
             "description": "Add the URL as a browser source in OBS and gacha results appear on the overlay in real time. You can adjust image-only display, effects per rarity (sparkles, confetti, fireworks and more), how long a card stays on screen and the extra information for portrait images (name, rarity, description, user name), and check it in a preview.",
             "where": "Stream Settings → “Overlay”",
-            "notes": "“Preview DEMO” <b>appears only inside the frame of the admin screen</b>. “OBS DEMO” <b>also appears on the overlay set up in OBS</b>, so use it as a connection test. Display settings are saved automatically in this browser and are reflected in the generated URL."
+            "notes": "“Preview DEMO” <b>appears only inside the frame of the admin screen</b>. “OBS DEMO” <b>also appears on the overlay set up in OBS</b>, so use it as a connection test. Display settings are saved automatically in this browser and are reflected in the generated URL. Cards with an uploaded animated GIF stay on screen until the animation has played once (<b>up to {gifMaxSeconds} seconds</b>, and never shorter than the time you set). For GIFs registered earlier, upload the image again to apply this."
           },
           "customCss": {
             "title": "Customize the card display with OBS custom CSS (a power-user trick)",
@@ -2020,13 +2020,13 @@
             "title": "Advanced sound settings",
             "description": "Register several sound rules and choose when each plays: all gacha draws, by rarity or by channel point redemption. You upload a sound for each rule.",
             "where": "Stream Settings → “Sound” → “Playback condition”",
-            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. You can register up to {maxSoundRules} rules. Without a benefit you can register one sound for “All gacha draws”."
+            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. You can register up to {maxSoundRules} rules. Without a benefit you can register one sound for “All gacha draws”. Uploading again replaces the registered sound with the new one."
           },
           "chat": {
             "title": "Twitch chat alerts",
             "description": "Post gacha results to Twitch chat automatically. You can set one template for single draws and another for multi-draws, and insert values such as the user name, card name, rarity, owned count and progress in the pack. Multi-draw templates can also use the number of draws, counts per rarity, the list of card names and newly obtained cards.",
             "where": "Stream Settings → “Chat alert”",
-            "notes": "You need to <b>re-authorize additional permissions on your Twitch account</b> to use it. Twitch chat has no line breaks, so a message with line breaks is sent on one line, and anything over the character limit is cut off. “Chat Demo” previews what will be sent (<b>nothing is actually sent in the demo</b>). Connecting another Twitch account under “Sender Account” sends alerts from that account; otherwise they are sent from the streamer account."
+            "notes": "You need to <b>re-authorize additional permissions on your Twitch account</b> to use it. Twitch chat has no line breaks, so a message with line breaks is sent on one line, and anything over the character limit is cut off. “Chat Demo” previews what will be sent (<b>nothing is actually sent in the demo</b>). Connecting another Twitch account under “Sender Account” sends alerts from that account; otherwise they are sent from the streamer account. When you switch the display language to English, alerts are also sent in English while the template is left blank (templates you wrote yourself stay as they are)."
           }
         }
       },
@@ -2097,7 +2097,7 @@
         "items": {
           "overview": {
             "title": "Trading overview",
-            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card and another viewer accepts, auctions, where the seller picks from the bids, and direct offers, where you propose a trade to a person you choose. Regular trades and auctions can happen within one channel, or across channels with cards from another channel.",
+            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card and another viewer accepts, auctions, where the seller picks from the bids, direct offers, where you propose a trade to a person you choose, and requests, where you name a card you want and wait for a partner. All of them except direct offers can happen within one channel, or across channels with cards from another channel.",
             "where": "Dashboard → “Trade”, and the “Trade” button on each channel’s collection page",
             "notes": "Steps, limits such as the number of listings, and what to do when something does not work are explained in the illustrated guide."
           },
@@ -2106,6 +2106,12 @@
             "description": "Find someone who owns the card you want and propose a trade directly. They pick one of the cards you offer. A person’s name is shown only if they chose to show it.",
             "where": "Dashboard → “Trade” → “Direct offers” / For streamers: User Settings → “Streamer settings” → “Direct offer settings”",
             "notes": "<b>Works only in collections whose streamer has turned on “Allow direct offers”</b> (off by default). Streamers choose whether cards a viewer does not own are shown as image, text or number only, and whether viewer names may be shown."
+          },
+          "request": {
+            "title": "Trade requests",
+            "description": "Name one card you want and ask for someone to trade with. Either line up several candidate cards and let the other person choose one, or let others propose the card they want in return.",
+            "where": "Dashboard → “Trade” → “Requests”",
+            "notes": "You can set the number of copies for each candidate. Candidate cards <b>cannot be used in other listings or bids</b> until the request ends. Requests have no deadline and can be cancelled at any time."
           },
           "settings": {
             "title": "Streamer trade settings",
@@ -2736,7 +2742,7 @@
   },
   "tradeGuidePage": {
     "title": "How to Use Card Trading",
-    "metaDescription": "A guide to TwiCa card trading: how to accept a listing, how to list the card you want, how auctions work, how to send a direct offer to someone, and the streamer settings.",
+    "metaDescription": "A guide to TwiCa card trading: how to accept a listing, how to list the card you want, how auctions work, how to send a direct offer to someone, how to request a card, and the streamer settings.",
     "entryLink": "How trading works",
     "lead": "You can trade the cards you own with other viewers.",
     "streamerLink": "Streamers need to set up trading first",
@@ -2757,6 +2763,10 @@
       "directOffer": {
         "title": "Send a direct offer to someone",
         "description": "Find someone who owns the card you want and propose a trade directly. They pick one card from the ones you offer."
+      },
+      "request": {
+        "title": "Post a request for a card",
+        "description": "Start from the card you want. Line up cards you can give and let someone pick one, or let others propose which card they want for it."
       }
     },
     "start": {
@@ -2957,6 +2967,42 @@
         "limit": "You can have up to {maxOpen} open direct offers at a time, including the ones you posted in the \"Requests\" tab. You cannot send the same person a second offer for the same card.",
         "locked": "Cards you choose cannot be used in other trades while you wait for an answer. Cards that were not picked, and cards in an offer that was declined or cancelled, are free to use again.",
         "scope": "Only cards from the same collection can be traded for each other."
+      }
+    },
+    "request": {
+      "title": "Ask for the card you want (requests)",
+      "lead": "Name one card you want and wait for someone to trade with you. Unlike a regular listing, you do not have to settle on a single card to give.",
+      "steps": {
+        "title": "How to post one",
+        "open": {
+          "title": "Open the \"Requests\" tab",
+          "description": "Press \"Create request\" in the \"Requests\" tab on the trade hub. You can also start from \"Create offer\" by choosing \"Request\"."
+        },
+        "mode": {
+          "title": "Choose how to ask",
+          "description": "Pick \"Offer candidate cards\" if you know what you can give, or \"Let others propose\" if you would rather hear what people want."
+        },
+        "cards": {
+          "title": "Choose the cards and post",
+          "description": "Choose the one card you want. With \"Offer candidate cards\", also choose up to {maxChoices} different cards you can give from one collection, 1 to {maxChoiceQuantity} copies of each. Then press \"Create request\"."
+        }
+      },
+      "answer": {
+        "title": "Answering someone else's request",
+        "choice": "If candidate cards are shown, open \"View details\", choose the one you want and press \"Accept with selected candidate\". You give 1 copy of the card they want and get the candidate in the quantity shown. The trade completes on the spot and cannot be undone.",
+        "propose": "If proposals are open, choose the one card you want to get for 1 copy of the card they want, then press \"Submit proposal\". Nothing is traded until they accept it, and you can withdraw it until then."
+      },
+      "pick": {
+        "title": "When proposals arrive",
+        "description": "Open the details from \"Your requests and proposals\" in the \"Requests\" tab. Choose a proposal and press \"Accept this proposal\": the trade completes on the spot and cannot be undone."
+      },
+      "rules": {
+        "summary": "Details",
+        "limit": "You can have up to {maxOpen} open requests at a time, including direct offers waiting for an answer. There is no deadline: a request stays open until it is completed or you cancel it.",
+        "proposals": "You can make one proposal per request and have up to {maxProposals} active proposals. A request can collect up to {maxProposalsPerRequest} proposals.",
+        "locked": "Candidate cards, and the card you would give in a proposal, cannot be used in other trades until there is a result. Cards that were not picked, or that you cancelled or withdrew, are free to use again.",
+        "scope": "You can also trade with cards from another channel. Both streamers must allow trading and cross-channel trading.",
+        "names": "Unlike direct offers, the name of the person asking is shown in the list, and the name of the person proposing is shown to the person asking."
       }
     },
     "faq": {
