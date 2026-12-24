@@ -484,7 +484,11 @@ describe.skipIf(!url)("trade direct offers (20261224010000)", () => {
     const { parseSchemaFile, diffSchemas } = createRequire(import.meta.url)(
       "../../scripts/verify-db-schema.js",
     );
-    const names = ["trade_offer_streamer_settings", "trade_offer_user_settings"];
+    const names = [
+      "trade_offer_streamer_settings",
+      "trade_offer_user_settings",
+      "trade_request_wanted_options",
+    ];
     const parsed = parseSchemaFile(readFileSync(join(process.cwd(), "src/lib/db/schema.ts"), "utf8"));
     const rows = await sql!`
       SELECT table_name, column_name, data_type, is_nullable, udt_name

@@ -50,7 +50,7 @@ export default async function TradeRequestDetailPage({ params }: { params: Param
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <span className="text-sm text-gray-400">
-          {t("requestDetailTitle")}
+          {t(detail.request.mode === "choice" ? "candidatesDetailTitle" : "requestDetailTitle")}
         </span>
         <TradeGuideLink label={tGuide("entryLink")} />
       </div>

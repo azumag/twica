@@ -19,20 +19,23 @@ export type TradeCardChoice = {
   badge?: React.ReactNode;
 };
 
-interface TradeCardChoiceListProps {
+type SelectionProps =
+  | { selectedCardId: string | null; selectedCardIds?: never }
+  | { selectedCardIds: readonly string[]; selectedCardId?: never };
+
+type TradeCardChoiceListProps = {
   choices: TradeCardChoice[];
-  selectedCardId: string | null;
   onSelect: (cardId: string) => void;
   /** Every tile is disabled (a request is in flight). */
   disabled?: boolean;
-}
+} & SelectionProps;
 
 const TILE_BASE =
   "flex w-full items-center rounded-xl border p-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400";
 
 /**
- * Grid of card tiles where exactly one card is chosen (listing flow Step 2,
- * #1791 bid form).
+ * Grid of card tiles where one card (or, in candidate mode, several cards) is
+ * chosen (listing flow Step 2, #1791 bid form).
  *
  * Extracted from TradeCreateForm's Step 2 so that the auction bid form uses
  * the same card picker (design §6: "カード選択は出品フロー Step 2 の UI を
@@ -47,13 +50,16 @@ const TILE_BASE =
 export default function TradeCardChoiceList({
   choices,
   selectedCardId,
+  selectedCardIds,
   onSelect,
   disabled = false,
 }: TradeCardChoiceListProps) {
   return (
     <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {choices.map((choice) => {
-        const selected = choice.cardId === selectedCardId;
+        const selected = selectedCardIds
+          ? selectedCardIds.includes(choice.cardId)
+          : choice.cardId === selectedCardId;
         return (
           <li key={choice.cardId}>
             <button

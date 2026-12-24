@@ -889,6 +889,20 @@
     "createSubmitButton": "出品する",
     "createSubmitting": "出品中...",
     "createLimitNotice": "同時に出品できるのは最大10件までです",
+    "createCandidatesToggle": "複数の候補から選んでもらう",
+    "createCandidatesHelp": "渡すカードと欲しいカードをそれぞれ{max}種類まで選べます。応じる人が、それぞれの中から1種類を選びます",
+    "createCandidateQuantityLabel": "{name} の枚数",
+    "createCandidateQuantityDecrease": "{name} の枚数を1枚減らす",
+    "createCandidateQuantityIncrease": "{name} の枚数を1枚増やす",
+    "createCandidateQuantityMax": "{name} の枚数を最大にする",
+    "createCandidateWithQuantity": "{name}{count, plural, =1 {} other { ×#}}",
+    "createCandidatesWantedNotice": "欲しいカードも{max}種類まで選べます。応じる人は、その中から1種類を1枚渡します",
+    "createCandidatesConfirmSummary": "渡す（この中から1種類）: {candidates} ⇄ 欲しい（この中から1種類）: {wantedCards} で出品します",
+    "createWantedLimitReached": "欲しいカードは{max}種類までしか選べません",
+    "createCandidatesLimitNotice": "候補が2種類以上の出品は、募集・オファーと合わせて同時に最大{max}件までです",
+    "candidatesBadge": "候補から1種類選べる",
+    "acceptCandidatesButton": "候補を選んで応じる",
+    "candidatesDetailTitle": "出品の詳細",
     "myTradesTitle": "マイトレード",
     "myTradesTabOpen": "出品中",
     "myTradesTabCompleted": "成立",
@@ -1016,7 +1030,7 @@
     "auctionWithdrawConfirmButton": "取り下げる",
     "auctionWithdrawSuccess": "入札を取り下げました",
     "createKindOffer": "通常出品",
-    "createKindOfferHelp": "欲しいカードを指定して、応じた人とすぐに交換します",
+    "createKindOfferHelp": "欲しいカードを指定して、応じた人とすぐに交換します。渡すカードと欲しいカードの候補を複数並べて、相手に選んでもらうこともできます",
     "createKindAuction": "オークション",
     "createKindAuctionHelp": "期限まで入札を募り、期限後に入札を1件選んで交換します",
     "createAuctionStep1Title": "1. 出品するカードを選ぶ",
@@ -1063,47 +1077,31 @@
     "requestsPager": "募集一覧のページ送り",
     "requestsPreviousPage": "前へ",
     "requestsNextPage": "次へ",
-    "requestsHelp": "欲しいカードを募集したり、相手の募集に候補や提案で応じたりできます",
+    "requestsHelp": "欲しいカードを募集して、代わりに欲しいカードを相手に提案してもらえます。渡すカードが決まっているときは、「出品する」から通常出品を使ってください",
     "requestCreateButton": "募集する",
     "myRequestsTitle": "自分の募集・提案",
     "myRequestsEmpty": "自分の募集・提案はまだありません",
     "myProposalsTitle": "自分の提案",
     "requestListedNotice": "募集しました",
     "createKindRequest": "募集",
-    "createKindRequestHelp": "欲しいカードと、渡せる候補カード（または相手からの提案）を指定します",
-    "createRequestModeTitle": "募集のしかた",
-    "createRequestModeLabel": "未選択",
-    "createRequestModeChoice": "候補カードを指定する",
-    "createRequestModeChoiceHelp": "欲しいカードAと、渡せる候補カード（最大5種類・各1〜200枚）を指定。相手が候補から1種類選んで成立します",
-    "createRequestModeOpen": "相手に提案してもらう",
-    "createRequestModeOpenHelp": "欲しいカードAだけを募集。Aを持っている人から「Aの代わりにBが欲しい」という提案を受け取ります",
-    "createFlowStepGiveCandidates": "候補カードのコレクション",
+    "createKindRequestHelp": "欲しいカードだけを決めて、代わりに何が欲しいかを相手に提案してもらいます",
     "createFlowStepWantedCard": "欲しいカードのコレクション",
     "createRequestWantedCollectionTitle": "欲しいカードのコレクション",
     "createRequestWantedCardLabel": "{streamer} で欲しいカード",
     "createRequestWantedCardHelp": "この募集で受け取りたいカードを1枚選びます",
     "createRequestNoWantedCards": "このコレクションで選べる欲しいカードがありません",
     "createRequestSelectWantedCard": "欲しいカードを選択",
-    "createRequestCandidateLabel": "渡せる候補カード（{streamer}）",
-    "createRequestCandidateHelp": "候補は最大{max}種類まで。各候補は1〜200枚で指定でき、相手はこの中から1種類選んで応じます",
-    "createRequestCandidateQuantityLabel": "{name} の枚数",
-    "createRequestCandidateQuantityDecrease": "{name} の枚数を1枚減らす",
-    "createRequestCandidateQuantityIncrease": "{name} の枚数を1枚増やす",
-    "createRequestCandidateQuantityHint": "最大{max}枚",
-    "createRequestNoCandidates": "候補に出せるカードがありません（空きコピーがありません）",
-    "createRequestSameCard": "欲しいカードと同じです",
-    "createRequestCandidateSelected": "候補に選択中",
-    "createRequestChooseCandidate": "候補に選ぶ",
     "createRequestSubmit": "募集する",
     "createRequestSubmitting": "募集中...",
-    "requestModeChoiceBadge": "候補から選択",
     "requestModeOpenBadge": "提案受付中",
     "requestStatusOpen": "募集中",
     "requestStatusCompleted": "成立済み",
     "requestStatusCancelled": "キャンセル済み",
     "requestOwnBadge": "自分の募集",
     "requestWantedLabel": "欲しいカード",
-    "requestChoicesLabel": "渡せる候補",
+    "requestWantedOptionsTitle": "欲しいカード（この中から1種類）",
+    "requestWantedOptionsHelp": "応じる人は、この中から1種類を1枚渡します",
+    "requestWantedOptionSelectPrompt": "渡すカードを1種類選んでください",
     "requestDetailLink": "詳細を見る",
     "requestDetailTitle": "募集詳細",
     "requestBackToHub": "募集一覧に戻る",
@@ -1111,9 +1109,9 @@
     "requestCancelling": "キャンセル中...",
     "requestCancelConfirm": "この募集をキャンセルしますか？",
     "requestChoicesTitle": "候補から1種類選んで応じる",
-    "requestChoicesHelp": "欲しいカード1枚を渡して、選んだ候補を表示の枚数ぶん受け取ります",
-    "requestAcceptChoiceButton": "選んだ候補で応じる",
-    "requestWantedUnavailable": "この募集には現在応じられません",
+    "requestChoicesHelp": "欲しいカードのうち1枚を渡して、選んだ候補を表示の枚数ぶん受け取ります",
+    "requestAcceptChoiceButton": "選んだカードで応じる",
+    "requestWantedUnavailable": "現在は応じられません",
     "requestOpenProposalsTitle": "提案で応じる",
     "requestOpenProposalsHelp": "欲しいカードを出して、代わりに受け取りたいカードを提案できます",
     "requestProposalNeedCard": "この募集に提案するには、欲しいカードを1枚所持している必要があります",
@@ -1142,12 +1140,12 @@
     "requestProposalWithdrawButton": "提案を取り下げる",
     "requestProposalWithdrawing": "取り下げ中...",
     "requestProposalWithdrawConfirm": "この提案を取り下げますか？",
-    "errorTradeRequestNotFound": "募集が見つかりません",
-    "errorTradeRequestNotOpen": "この募集は終了しています",
-    "errorTradeRequestUnavailable": "この募集は現在応じられません",
-    "errorTradeRequestLimit": "進行中の募集とオファーの上限に達しています（合計で最大10件）",
+    "errorTradeRequestNotFound": "出品または募集が見つかりません",
+    "errorTradeRequestNotOpen": "この出品・募集は終了しています",
+    "errorTradeRequestUnavailable": "この出品・募集には現在応じられません",
+    "errorTradeRequestLimit": "進行中の取引の上限に達しています（候補が2種類以上の出品・募集・オファーの合計で最大10件）",
     "errorTradeRequestIdConflict": "操作が競合しました。再読み込みして再試行してください",
-    "errorTradeRequestSelfAction": "自分の募集には応じられません",
+    "errorTradeRequestSelfAction": "自分の出品・募集には応じられません",
     "errorTradeRequestBusy": "混雑しています。しばらくしてから再試行してください",
     "errorProposalNotFound": "提案が見つかりません",
     "errorProposalNotActive": "この提案は現在有効ではありません",
@@ -1164,7 +1162,7 @@
     "errorDirectOfferNotFound": "オファーが見つかりません",
     "errorDirectOfferNotOpen": "このオファーはすでに終了しています",
     "errorDirectOfferUnavailable": "このオファーは今は成立できません。別の候補を選ぶか、時間をおいてください",
-    "errorDirectOfferLimit": "進行中のオファーと募集の上限に達しています（合計で最大10件）",
+    "errorDirectOfferLimit": "進行中の取引の上限に達しています（候補が2種類以上の出品・募集・オファーの合計で最大10件）",
     "errorDirectOfferAlreadySent": "この相手には、同じカードのオファーをすでに送っています",
     "errorDirectOfferRecipientUnavailable": "この相手には今はオファーできません。相手を選び直してください",
     "errorDirectOfferConflict": "前の操作と内容が食い違っています。ページを読み込み直してください"
@@ -1894,7 +1892,7 @@
             "title": "カードの登録",
             "description": "画像（ファイルまたはURL）・カード名・説明・レアリティを指定してカードを作成します。Twitchエモートからまとめてカードを作ることもできます。",
             "where": "カード管理 →「新規カード追加」「エモートからインポート」",
-            "notes": "対応形式は JPEG・PNG・GIF・WebP です。エモートのインポートは、<b>Twitchアフィリエイト/パートナーで、エモートを登録している場合</b>に使えます。カードは「配布中」と「配布停止中」を切り替えられます。配布停止中のカードは<b>抽選に出ず、確率の計算にも含まれません</b>。"
+            "notes": "対応形式は JPEG・PNG・GIF・WebP です。エモートのインポートは、<b>Twitchアフィリエイト/パートナーで、エモートを登録している場合</b>に使えます。カードは「配布中」と「配布停止中」を切り替えられます。配布停止中のカードは<b>抽選に出ず、確率の計算にも含まれません</b>。Discordにある画像のリンクは<b>1日ほどで期限が切れ、画像が表示されなくなります</b>（保存する前に確認が出ます）。画像ファイルをアップロードしてください。"
           },
           "display": {
             "title": "画像の表示設定・図鑑番号",
@@ -1996,7 +1994,7 @@
             "title": "OBSオーバーレイ",
             "description": "OBSのブラウザソースにURLを設定すると、ガチャの結果がリアルタイムでオーバーレイに表示されます。画像のみの表示、レアリティ別のエフェクト（キラキラ・紙吹雪・花火など）、カードの表示時間、縦長画像の付帯情報（カード名・レアリティ・説明・ユーザー名）を調整でき、プレビューで確認できます。",
             "where": "配信設定 →「オーバーレイ」",
-            "notes": "「プレビューDEMO」は<b>管理画面の枠内だけに表示</b>されます。「OBS DEMO」は<b>OBSのオーバーレイにも表示される</b>ため、接続テストに使えます。表示の設定は、使っているブラウザに自動で保存され、生成されるURLにも反映されます。"
+            "notes": "「プレビューDEMO」は<b>管理画面の枠内だけに表示</b>されます。「OBS DEMO」は<b>OBSのオーバーレイにも表示される</b>ため、接続テストに使えます。表示の設定は、使っているブラウザに自動で保存され、生成されるURLにも反映されます。アップロードしたアニメーションGIFのカードは、1周し終わるまで表示時間が自動で延びます（<b>最長{gifMaxSeconds}秒</b>。設定した時間より短くはなりません）。以前に登録したGIFは、画像をアップロードし直すと対象になります。"
           },
           "customCss": {
             "title": "OBSのカスタムCSSでカード表示を加工する（裏技）",
@@ -2020,13 +2018,13 @@
             "title": "効果音の詳細設定",
             "description": "複数の効果音ルールを登録し、再生条件（すべてのガチャ・レアリティ別・チャネルポイント引き換え別）で出し分けられます。音源はルールごとにアップロードします。",
             "where": "配信設定 →「効果音」の「再生条件」",
-            "notes": "<b>助力・ご贔屓・Twitchサブスク特典のいずれかが必要です</b>。登録できるルールは最大{maxSoundRules}件です。特典がないときは、「すべてのガチャ」の効果音を1つだけ登録できます。"
+            "notes": "<b>助力・ご贔屓・Twitchサブスク特典のいずれかが必要です</b>。登録できるルールは最大{maxSoundRules}件です。特典がないときは、「すべてのガチャ」の効果音を1つだけ登録できます。もう一度アップロードすると、登録済みの効果音が新しいものに置き換わります。"
           },
           "chat": {
             "title": "Twitchチャット通知",
             "description": "ガチャの結果をTwitchチャットに自動で投稿します。単発用と複数連用のテンプレートをそれぞれ設定でき、ユーザー名・カード名・レアリティ・所持数・パック内の進捗などの値をテンプレートに差し込めます。複数連用では、抽選回数・レアリティ別の枚数・カード名の一覧・初めて獲得したカードなども使えます。",
             "where": "配信設定 →「チャット通知」",
-            "notes": "使うには、<b>Twitchアカウントの追加権限の再認証が必要です</b>。Twitchチャットでは改行できないため、改行を含むメッセージは1行にまとめて送られ、文字数の上限を超えた分は切り捨てられます。「チャットデモ」で送信内容を確認できます（<b>デモでは実際には送信されません</b>）。「送信アカウント」で別のTwitchアカウントを連携すると、そのアカウントから送信されます。未連携のときは配信者のアカウントから送信されます。"
+            "notes": "使うには、<b>Twitchアカウントの追加権限の再認証が必要です</b>。Twitchチャットでは改行できないため、改行を含むメッセージは1行にまとめて送られ、文字数の上限を超えた分は切り捨てられます。「チャットデモ」で送信内容を確認できます（<b>デモでは実際には送信されません</b>）。「送信アカウント」で別のTwitchアカウントを連携すると、そのアカウントから送信されます。未連携のときは配信者のアカウントから送信されます。画面の表示言語を英語に切り替えると、テンプレートを空欄にしているときの通知文も英語になります（自分で設定したテンプレートの文章はそのままです）。"
           }
         }
       },
@@ -2097,7 +2095,7 @@
         "items": {
           "overview": {
             "title": "トレードの概要",
-            "description": "視聴者どうしでカードを交換できます。出品して応じてもらう通常のトレード、入札の中から出品者が選ぶオークション、相手を選んで申し込むオファーがあります。通常のトレードとオークションでは、同じチャネルの中のほか、別のチャネルのカードとの交換（クロスチャネル）もできます。",
+            "description": "視聴者どうしでカードを交換できます。出品して応じてもらう通常のトレード（渡すカードと欲しいカードの候補をそれぞれ複数並べて、相手に選んでもらうこともできます）、入札の中から出品者が選ぶオークション、相手を選んで申し込むオファー、欲しいカードだけを決めて相手の提案を待つ募集があります。オファー以外では、同じチャネルの中のほか、別のチャネルのカードとの交換（クロスチャネル）もできます。",
             "where": "ダッシュボード →「トレード」、各チャネルのコレクションページの「トレード」",
             "notes": "操作の手順、出品数などの上限、うまくいかないときの対処は、図解ガイドで説明しています。"
           },
@@ -2106,6 +2104,12 @@
             "description": "欲しいカードを持っている人を探して、直接交換を申し込めます。相手は、送られた候補から1枚を選んで交換します。相手の名前は、本人が見せると選んだときだけ表示されます。",
             "where": "ダッシュボード →「トレード」→「オファー」 / 配信者の設定: ユーザー設定 →「配信者向け設定」の「オファー設定」",
             "notes": "<b>配信者が「オファーを許可する」をオンにしたコレクションだけで使えます</b>（はじめはオフ）。配信者は、持っていないカードを画像・テキスト・番号だけのどの範囲で見せるかと、視聴者の名前の表示を許可するかを選べます。"
+          },
+          "request": {
+            "title": "トレードの募集",
+            "description": "欲しいカードを1枚決めて募集すると、そのカードを持っている人から、代わりに欲しいカードを挙げた提案が届きます。届いた提案から1つを選ぶと交換が成立します。",
+            "where": "ダッシュボード →「トレード」→「募集」",
+            "notes": "提案に使ったカードは、結果が出るまで<b>ほかの出品や入札には使えません</b>。募集に期限はなく、いつでもキャンセルできます。渡せるカードが決まっているときは、通常の出品で「複数の候補から選んでもらう」を使えます。"
           },
           "settings": {
             "title": "配信者のトレード設定",
@@ -2736,7 +2740,7 @@
   },
   "tradeGuidePage": {
     "title": "カードトレードの使い方",
-    "metaDescription": "TwiCaのカードトレードの使い方ガイドです。出ている出品に応じる方法、欲しいカードを指定して出品する方法、オークションの流れ、相手を選んで申し込むオファー、配信者向けの設定を説明します。",
+    "metaDescription": "TwiCaのカードトレードの使い方ガイドです。出ている出品に応じる方法、欲しいカードを指定して出品する方法、オークションの流れ、相手を選んで申し込むオファー、欲しいカードの募集、配信者向けの設定を説明します。",
     "entryLink": "トレードの使い方",
     "lead": "持っているカードを、ほかの視聴者のカードと交換できます。",
     "streamerLink": "配信者の方は、先にトレードの設定が必要です",
@@ -2748,15 +2752,19 @@
       },
       "offer": {
         "title": "欲しいカードを指定して出品する",
-        "description": "「このカードを出すので、あのカードが欲しい」と募集します。だれかが応じた時点で交換されます。"
+        "description": "「このカードを出すので、あのカードが欲しい」と出品します。渡すカードや欲しいカードの候補を並べて、相手に選んでもらうこともできます。だれかが応じた時点で交換されます。"
       },
       "auction": {
         "title": "オークションに出品する",
-        "description": "カードを出して、交換相手を募集します。締切後、集まった入札から1つ選んで交換します。"
+        "description": "カードを出して、入札を集めます。締切後、集まった入札から1つ選んで交換します。"
       },
       "directOffer": {
         "title": "相手を選んでオファーを送る",
         "description": "欲しいカードを持っている人を探して、直接交換を申し込みます。相手は、あなたが出した候補から1枚を選びます。"
+      },
+      "request": {
+        "title": "欲しいカードを募集する",
+        "description": "欲しいカードだけを決めて募集します。代わりに何が欲しいかは、相手が提案します。"
       }
     },
     "start": {
@@ -2806,7 +2814,8 @@
           "title": "「交換する」を押す",
           "description": "その場で交換が完了します。取り消せません。"
         }
-      }
+      },
+      "candidates": "「候補から1種類選べる」と書かれた出品では、「候補を選んで応じる」を押し、次の画面で、もらいたい候補と渡す欲しいカードをそれぞれ1種類選んで「選んだカードで応じる」を押します。欲しいカードが1種類だけのときは、そのカードを渡します。"
     },
     "offer": {
       "title": "欲しいカードを指定して出品する（通常出品）",
@@ -2838,10 +2847,15 @@
           "description": "「3. 確認」で内容を見て「出品する」を押します。だれかが応じた時点で自動で交換され、結果は「マイトレード」で確認できます。"
         }
       },
+      "candidates": {
+        "title": "渡すカード・欲しいカードの候補を複数並べる",
+        "description": "「複数の候補から選んでもらう」をオンにすると、渡すカードと欲しいカードをそれぞれ最大{maxChoices}種類まで選べます。渡すカードの枚数は種類ごとに1〜{maxChoiceQuantity}枚です。欲しいカードは1種類につき1枚で、応じる人が渡すカードともらうカードをそれぞれ1種類選びます。どちらかが2種類以上のときは候補つき出品になり、欲しい枚数は1枚固定です。"
+      },
       "cancel": "成立する前なら、「マイトレード」の「出品中」から「キャンセル」できます。カードは手元に残ります。",
       "rules": {
         "summary": "くわしいルール",
         "limit": "出品は、通常出品とオークションの合計で同時に最大{max}件までです。成立やキャンセルのほか、オークションがだれとも交換されずに終了したときも枠が空きます。出品の上限は件数で数えます（何枚まとめて出品しても1件）。",
+        "candidates": "候補が2種類以上の出品は、上の件数には入りません。募集・返事を待っているオファーと合わせて、同時に最大{maxOpen}件までです。選ばれなかった候補は、成立したあとまた使えます。",
         "locked": "出品中のカードは、ほかの出品や入札に使えません。出品が終わるか取り消すと、また使えます。「応じられなくなった出品」も、キャンセルするまでカードは使えません。",
         "crossTitle": "ほかのチャネルのカードと交換するとき",
         "inChannelCaption": "同じコレクションを選んだとき（そのチャネルのカードどうし）",
@@ -2954,9 +2968,40 @@
         "summary": "くわしいルール",
         "names": "名前とアイコンは、はじめはおたがいに「匿名」です。「オファー」タブの「名前とアイコンを見せる」をオンにした人だけが、相手に名前で表示されます。配信者が名前の表示を許可していないコレクションでは、いつも匿名です。匿名でも、持っているカードは相手に表示されます。",
         "display": "持っていないカードの見え方は配信者が決めます。画像まで見えることも、番号だけのこともあります。",
-        "limit": "返事を待っているオファーは、募集と合わせて同時に最大{maxOpen}件までです。同じ相手に、同じカードのオファーを重ねて送ることはできません。",
+        "limit": "返事を待っているオファーは、募集、候補が2種類以上の出品と合わせて同時に最大{maxOpen}件までです。同じ相手に、同じカードのオファーを重ねて送ることはできません。",
         "locked": "候補に選んだカードは、返事を待つ間はほかの取引に使えません。成立して選ばれなかった候補や、断られたり取り消したりしたオファーの候補は、また使えます。",
         "scope": "交換できるのは、同じコレクションのカードどうしだけです。"
+      }
+    },
+    "request": {
+      "title": "欲しいカードを募集する（募集）",
+      "lead": "欲しいカードを1枚決めて、相手からの提案を待ちます。渡すカードを先に決めなくてよいのが、通常出品との違いです。",
+      "steps": {
+        "title": "募集するときの手順",
+        "open": {
+          "title": "「募集」タブを開く",
+          "description": "トレード画面の「募集」タブで「募集する」を押します。「出品する」から「募集」を選んでも始められます。"
+        },
+        "cards": {
+          "title": "欲しいカードを選んで募集する",
+          "description": "欲しいカードのコレクションとカードを1枚選び、「募集する」を押します。"
+        }
+      },
+      "answer": {
+        "title": "ほかの人の募集に応じる",
+        "description": "「詳細を見る」を開き、相手の欲しいカードを1枚渡す代わりに、もらいたいカードを1枚選んで「提案する」を押します。相手が採用するまで交換されず、それまでは提案を取り下げられます。"
+      },
+      "pick": {
+        "title": "提案が届いたら",
+        "description": "「募集」タブの「自分の募集・提案」から募集の詳細を開きます。届いた提案から1つ選んで「この提案を採用する」を押すと、その場で交換が完了します。取り消せません。"
+      },
+      "rules": {
+        "summary": "くわしいルール",
+        "limit": "進行中の募集は、返事を待っているオファー、候補が2種類以上の出品と合わせて同時に最大{maxOpen}件までです。募集に期限はなく、成立するか、自分でキャンセルするまで続きます。",
+        "proposals": "1つの募集に出せる提案は1人1件です。提案中にできるのは1人{maxProposals}件まで、1つの募集に集まる提案は{maxProposalsPerRequest}件までです。",
+        "locked": "提案で渡すカードは、結果が出るまでほかの取引に使えません。採用されなかった提案や、取り下げた提案のカードは、また使えます。",
+        "scope": "別のチャネルのカードとも交換できます。その場合は、両方の配信者がトレードとクロスチャネルトレードを許可している必要があります。",
+        "names": "オファーと違い、募集した人の名前は一覧に、提案した人の名前は募集した人に表示されます。"
       }
     },
     "faq": {

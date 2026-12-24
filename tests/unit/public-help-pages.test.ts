@@ -399,12 +399,14 @@ describe("trade guide page", () => {
     ["auctionRules", ["auction", "rules"], ["summary", "statusTitle", "status"]],
     ["directOfferSteps", ["directOffer", "steps"], ["title"]],
     ["directOfferRules", ["directOffer", "rules"], ["summary"]],
+    ["requestSteps", ["request", "steps"], ["title"]],
+    ["requestRules", ["request", "rules"], ["summary"]],
     ["phaseChips", ["auction", "rules", "status"], []],
     ["faqItems", ["faq"], ["title", "reasonLabel", "actionLabel"]],
   ] as const;
 
   // 本文のセクション（h2）。視聴者向けが先、配信者向けが最後（ページの並びはページテストが固定する）。
-  const sectionIds = ["choose", "start", "accept", "offer", "auction", "directOffer", "faq", "streamer"] as const;
+  const sectionIds = ["choose", "start", "accept", "offer", "auction", "directOffer", "request", "faq", "streamer"] as const;
 
   function at(root: Record<string, unknown>, path: readonly string[]) {
     return path.reduce<Record<string, unknown>>((node, key) => node[key] as Record<string, unknown>, root);
@@ -489,6 +491,9 @@ describe("trade guide page", () => {
       "EXAMPLE_COLLECTION_TOTAL",
       "TRADE_REQUEST_MAX_CHOICES",
       "TRADE_REQUEST_MAX_OPEN",
+      "TRADE_REQUEST_MAX_CHOICE_QUANTITY",
+      "TRADE_REQUEST_MAX_ACTIVE_PROPOSALS",
+      "TRADE_REQUEST_MAX_PROPOSALS_PER_REQUEST",
     ]) {
       expect(source, constant).toContain(constant);
     }
@@ -557,6 +562,18 @@ describe("trade guide page", () => {
         "directOffers.settings.enabled": messages.directOffers.settings.enabled,
         "directOffers.settings.cardDisplay": messages.directOffers.settings.cardDisplay,
         "directOffers.settings.namesAllowed": messages.directOffers.settings.namesAllowed,
+        // 候補つき出品: 作成フォームの切り替え、一覧の印、応じるボタン
+        "trade.createCandidatesToggle": trade.createCandidatesToggle,
+        "trade.candidatesBadge": trade.candidatesBadge,
+        "trade.acceptCandidatesButton": trade.acceptCandidatesButton,
+        // 募集: タブ名、提案する・採用するボタン
+        "trade.hubTabRequests": trade.hubTabRequests,
+        "trade.requestCreateButton": trade.requestCreateButton,
+        "trade.requestDetailLink": trade.requestDetailLink,
+        "trade.requestAcceptChoiceButton": trade.requestAcceptChoiceButton,
+        "trade.requestProposalSubmit": trade.requestProposalSubmit,
+        "trade.myRequestsTitle": trade.myRequestsTitle,
+        "trade.requestProposalAcceptButton": trade.requestProposalAcceptButton,
         "trade.myTradesLink": trade.myTradesLink,
         "trade.createSubmitButton": trade.createSubmitButton,
         "trade.acceptButton": trade.acceptButton,
@@ -732,7 +749,8 @@ describe("trade guide page", () => {
       ["ログインの説明は画面が案内するので書かない", /ログイン/],
     ];
     const bannedEn: [string, RegExp][] = [
-      ["the card you want, not \"requested\" (the streamer part may quote the checkbox)", /\brequest/i],
+      // "request" は募集の機能名になったので許可し、カードを指す "requested" だけを禁止する
+      ["the card you want, not \"requested\" (the streamer part may quote the checkbox)", /\brequested\b/i],
       ["\"no deal\" is the one word for an auction that ends without a trade", /\bexpire/i],
       ["cards are \"free to use again\", not \"returned\" / \"released\" (ownership never changes)", /\breturn|\breleas|\block(ed)?\b/i],
       ["\"give\" / \"get\", not \"hand over\"", /hand(s|ed|ing)? over|\breceive/i],

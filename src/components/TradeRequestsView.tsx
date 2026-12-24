@@ -48,6 +48,8 @@ function proposalStatusKey(status: TradeRequestProposalDto["status"]): string {
 
 /**
  * トレードハブの「募集」タブ。公開中の募集一覧と、自分の募集・提案を表示する。
+ * 渡されるのは提案を受け付ける募集（mode='open'）だけ。候補を並べる出品
+ * （mode='choice'）は通常出品と同じ一覧に出す（trade-listings.ts）。
  * キャンセル・取り下げはここから実行でき、成功後は router.refresh() で
  * サーバー描画の一覧を取り直す。
  */
@@ -95,7 +97,7 @@ export default function TradeRequestsView({
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
             <span className="rounded bg-gray-700 px-2 py-0.5 text-gray-200">
-              {t(request.mode === "choice" ? "requestModeChoiceBadge" : "requestModeOpenBadge")}
+              {t("requestModeOpenBadge")}
             </span>
             <span className="rounded border border-gray-600 px-2 py-0.5 text-gray-300">
               {t(requestStatusKey(request.status))}
@@ -112,18 +114,6 @@ export default function TradeRequestsView({
             streamer={request.wantedStreamer}
             ownedCount={!mine && !request.isOwnRequest ? request.wantedOwnedCount : undefined}
           />
-          {request.mode === "choice" && request.choices.length > 0 && (
-            <div className="mt-3">
-              <p className="mb-1 text-xs font-semibold text-gray-400">{t("requestChoicesLabel")}</p>
-              <ul className="flex flex-col gap-2">
-                {request.choices.map((choice) => (
-                  <li key={choice.position}>
-                    <TradeCardSummary card={choice.card} quantity={choice.quantity} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
           <p className="mt-3 text-xs text-gray-400">
             {t("offeredByLabel", { name: request.requester?.twitchDisplayName ?? t("unknownUser") })}
             {" · "}

@@ -16,9 +16,11 @@ import { useTradeList, type TradeListPage } from "@/lib/use-trade-list";
 import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
 import MyTradeAuctions from "./MyTradeAuctions";
 import TradeCancelModal from "./TradeCancelModal";
+import TradeCandidateList from "./TradeCandidateList";
 import TradeCardSummary from "./TradeCardSummary";
 import TradePager from "./TradePager";
 import TradeRefreshFailedNotice from "./TradeRefreshFailedNotice";
+import TradeWantedOptionList from "./TradeWantedOptionList";
 
 /**
  * "auction" (#1791) is a fourth tab whose panel is <MyTradeAuctions>, backed
@@ -120,7 +122,13 @@ export default function MyTrades({ initialOpen = null }: { initialOpen?: TradeLi
   const cancelOffer = async (offer: TradeOfferDto) => {
     setCancellingId(offer.id);
     setNotice(null);
-    const res = await postTradeJson(`/api/trades/${offer.id}/cancel`, {});
+    // 候補つき出品の保存先は trade_requests なので、取り消す API も募集側を使う。
+    const res = await postTradeJson(
+      offer.candidates
+        ? `/api/trades/requests/${offer.id}/cancel`
+        : `/api/trades/${offer.id}/cancel`,
+      {},
+    );
     setCancellingId(null);
     if (res.ok) {
       setNotice({ text: t("cancelOfferSuccess"), isError: false });
@@ -201,7 +209,11 @@ export default function MyTrades({ initialOpen = null }: { initialOpen?: TradeLi
           // `tradeable: false` (deleted/inactive card, trade setting off). The
           // deleted-card case gets its own copy, because its name is only a
           // listing-time snapshot.
-          const cardDeleted = give.deleted || get.deleted;
+          // 候補つき出品は、候補が1つでも欠けると全体が成立しない（API の tradeable と同じ）。
+          const cardDeleted =
+            give.deleted
+            || get.deleted
+            || (offer.candidates?.some((candidate) => candidate.cardId === null) ?? false);
           const unavailable = offer.status === "open" && (cardDeleted || offer.tradeable !== true);
           const dateText = isCompleted
             ? t("myTradesCompletedAt", { date: formatTradeDateTime(offer.completedAt ?? offer.updatedAt, locale) })
@@ -223,12 +235,16 @@ export default function MyTrades({ initialOpen = null }: { initialOpen?: TradeLi
               </div>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
-                  <TradeCardSummary
-                    card={give.card}
-                    deleted={give.deleted}
-                    quantity={give.quantity}
-                    label={isCompleted ? t("myTradesGave") : t("myTradesGive")}
-                  />
+                  {offer.candidates ? (
+                    <TradeCandidateList candidates={offer.candidates} label={t("myTradesGive")} />
+                  ) : (
+                    <TradeCardSummary
+                      card={give.card}
+                      deleted={give.deleted}
+                      quantity={give.quantity}
+                      label={isCompleted ? t("myTradesGave") : t("myTradesGive")}
+                    />
+                  )}
                 </div>
                 <span
                   role="img"
@@ -238,12 +254,19 @@ export default function MyTrades({ initialOpen = null }: { initialOpen?: TradeLi
                   ⇄
                 </span>
                 <div className="min-w-0 flex-1">
-                  <TradeCardSummary
-                    card={get.card}
-                    deleted={get.deleted}
-                    quantity={get.quantity}
-                    label={isCompleted ? t("myTradesReceived") : t("myTradesWant")}
-                  />
+                  {offer.wantedOptions ? (
+                    <TradeWantedOptionList
+                      options={offer.wantedOptions}
+                      label={isCompleted ? t("myTradesReceived") : t("myTradesWant")}
+                    />
+                  ) : (
+                    <TradeCardSummary
+                      card={get.card}
+                      deleted={get.deleted}
+                      quantity={get.quantity}
+                      label={isCompleted ? t("myTradesReceived") : t("myTradesWant")}
+                    />
+                  )}
                 </div>
               </div>
               {unavailable && (

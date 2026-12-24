@@ -4,8 +4,10 @@ import { useId, useRef } from "react";
 import { useTranslations } from "next-intl";
 import type { TradeOfferDto } from "@/lib/trade";
 import { viewerSides } from "@/lib/trade-client";
+import TradeCandidateList from "./TradeCandidateList";
 import TradeCardSummary from "./TradeCardSummary";
 import TradeDialog from "./TradeDialog";
+import TradeWantedOptionList from "./TradeWantedOptionList";
 
 interface TradeCancelModalProps {
   /** The viewer's own open offer (mineRole === "offerer"). */
@@ -48,12 +50,16 @@ export default function TradeCancelModal({ offer, onConfirm, onClose }: TradeCan
       </h2>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
-          <TradeCardSummary
-            card={give.card}
-            deleted={give.deleted}
-            quantity={give.quantity}
-            label={t("myTradesGive")}
-          />
+          {offer.candidates ? (
+            <TradeCandidateList candidates={offer.candidates} label={t("myTradesGive")} />
+          ) : (
+            <TradeCardSummary
+              card={give.card}
+              deleted={give.deleted}
+              quantity={give.quantity}
+              label={t("myTradesGive")}
+            />
+          )}
         </div>
         <span
           role="img"
@@ -63,12 +69,19 @@ export default function TradeCancelModal({ offer, onConfirm, onClose }: TradeCan
           ⇄
         </span>
         <div className="min-w-0 flex-1">
-          <TradeCardSummary
-            card={get.card}
-            deleted={get.deleted}
-            quantity={get.quantity}
-            label={t("myTradesWant")}
-          />
+          {offer.wantedOptions ? (
+            <TradeWantedOptionList
+              options={offer.wantedOptions}
+              label={t("myTradesWant")}
+            />
+          ) : (
+            <TradeCardSummary
+              card={get.card}
+              deleted={get.deleted}
+              quantity={get.quantity}
+              label={t("myTradesWant")}
+            />
+          )}
         </div>
       </div>
       <p id={warningId} className="mt-4 rounded-lg border border-yellow-600/60 bg-yellow-900/30 p-3 text-sm text-yellow-100">

@@ -161,4 +161,44 @@ describe("createTradeRequest post-commit masking", () => {
     expect(tooMany).toEqual({ kind: "error", code: "INVALID_REQUEST" });
     expect(getDb).not.toHaveBeenCalled();
   });
+
+  it("rejects invalid multi-wanted inputs before calling the RPC", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { createTradeRequest } = await import("@/lib/trade-requests");
+    const other = "77777777-7777-4777-8777-777777777777";
+    for (const input of [
+      {
+        wantedCardId: WANTED_CARD,
+        otherWantedCardIds: [WANTED_CARD],
+        choices: [{ cardId: CHOICE_B, quantity: 1 }],
+      },
+      {
+        wantedCardId: WANTED_CARD,
+        otherWantedCardIds: [other, other],
+        choices: [{ cardId: CHOICE_B, quantity: 1 }],
+      },
+      {
+        wantedCardId: WANTED_CARD,
+        otherWantedCardIds: Array.from(
+          { length: 5 },
+          (_, i) => `00000000-0000-4000-8000-00000000000${i}`,
+        ),
+        choices: [{ cardId: CHOICE_B, quantity: 1 }],
+      },
+      {
+        wantedCardId: WANTED_CARD,
+        otherWantedCardIds: [other],
+        choices: [],
+      },
+    ]) {
+      expect(
+        await createTradeRequest({
+          twitchUserId: "viewer-1",
+          ...input,
+          requestId: REQUEST_KEY,
+        }),
+      ).toEqual({ kind: "error", code: "INVALID_REQUEST" });
+    }
+    expect(getDb).not.toHaveBeenCalled();
+  });
 });

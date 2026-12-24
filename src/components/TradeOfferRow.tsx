@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import type { TradeOfferDto } from "@/lib/trade";
-import { formatTradeDateTime } from "@/lib/trade-client";
+import { formatTradeDateTime, tradeRequestDetailPath } from "@/lib/trade-client";
+import TradeCandidateList from "./TradeCandidateList";
 import TradeCardSummary from "./TradeCardSummary";
+import TradeWantedOptionList from "./TradeWantedOptionList";
 
 interface TradeOfferRowProps {
   offer: TradeOfferDto;
@@ -45,6 +47,9 @@ const INACTIVE_BUTTON =
  * how many copies of it the viewer owns (`wantedOwnedCount`), so the acceptor
  * does not have to open the confirmation dialog or the collection page to
  * check whether they have the card to give.
+ *
+ * 候補が複数ある出品（offer.candidates）は、応じる前にどれをもらうかを選ぶ必要が
+ * あるので、その場で確認ダイアログを開かず、候補を選べる詳細ページへ案内する。
  */
 export default function TradeOfferRow({
   offer,
@@ -78,6 +83,12 @@ export default function TradeOfferRow({
         <a href={loginHref} className={ACTIVE_BUTTON}>
           {t("acceptButtonLoginRequired")}
         </a>
+      );
+    } else if (offer.canAccept === "yes" && offer.candidates) {
+      button = (
+        <Link href={tradeRequestDetailPath(offer.id)} className={ACTIVE_BUTTON}>
+          {t("acceptCandidatesButton")}
+        </Link>
       );
     } else if (offer.canAccept === "yes") {
       button = (
@@ -120,12 +131,20 @@ export default function TradeOfferRow({
     <li className="rounded-xl bg-gray-800 p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
-          <TradeCardSummary
-            card={offer.offeredCard}
-            quantity={offer.offeredQuantity}
-            label={t(offer.isOwnOffer ? "myTradesGive" : "receiveLabel")}
-            streamer={showStreamers ? offer.offeredStreamer : null}
-          />
+          {offer.candidates ? (
+            <TradeCandidateList
+              candidates={offer.candidates}
+              label={t(offer.isOwnOffer ? "myTradesGive" : "receiveLabel")}
+              streamer={showStreamers ? offer.offeredStreamer : null}
+            />
+          ) : (
+            <TradeCardSummary
+              card={offer.offeredCard}
+              quantity={offer.offeredQuantity}
+              label={t(offer.isOwnOffer ? "myTradesGive" : "receiveLabel")}
+              streamer={showStreamers ? offer.offeredStreamer : null}
+            />
+          )}
         </div>
         <span
           role="img"
@@ -135,13 +154,22 @@ export default function TradeOfferRow({
           ⇄
         </span>
         <div className="min-w-0 flex-1">
-          <TradeCardSummary
-            card={offer.wantedCard}
-            quantity={offer.wantedQuantity}
-            label={t(offer.isOwnOffer ? "myTradesWant" : "giveLabel")}
-            streamer={showStreamers ? offer.wantedStreamer : null}
-            ownedCount={offer.isOwnOffer ? undefined : offer.wantedOwnedCount}
-          />
+          {offer.wantedOptions ? (
+            <TradeWantedOptionList
+              options={offer.wantedOptions}
+              label={t(offer.isOwnOffer ? "myTradesWant" : "giveLabel")}
+              streamer={showStreamers ? offer.wantedStreamer : null}
+              showOwnedCount={!offer.isOwnOffer}
+            />
+          ) : (
+            <TradeCardSummary
+              card={offer.wantedCard}
+              quantity={offer.wantedQuantity}
+              label={t(offer.isOwnOffer ? "myTradesWant" : "giveLabel")}
+              streamer={showStreamers ? offer.wantedStreamer : null}
+              ownedCount={offer.isOwnOffer ? undefined : offer.wantedOwnedCount}
+            />
+          )}
         </div>
       </div>
       <div className="mt-3 flex flex-col gap-3 border-t border-gray-700 pt-3 sm:flex-row sm:items-center sm:justify-between">

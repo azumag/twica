@@ -1,7 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getSession } from "@/lib/session";
-import { listMyTradeOffers, type TradeOfferStatus } from "@/lib/trade";
+import type { TradeOfferStatus } from "@/lib/trade";
+import { listMyTradeListings } from "@/lib/trade-listings";
 import {
   limitTradeRead,
   parseTradePage,
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
 
   try {
     return NextResponse.json(
-      await listMyTradeOffers(session.twitchUserId, {
+      await listMyTradeListings(session.twitchUserId, {
         status: (rawStatus ?? undefined) as TradeOfferStatus | undefined,
         page,
       }),

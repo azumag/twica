@@ -81,6 +81,85 @@ function renderRow(
 }
 
 describe("TradeOfferRow accept states (§11.3)", () => {
+  it("shows every candidate and links to the page where one is chosen instead of accepting in place", () => {
+    const candidate = (position: number, name: string) => ({
+      position,
+      cardId: `c-${position}`,
+      quantity: position,
+      card: { name, rarity: "rare", imageUrl: null, collectionNumber: position },
+    });
+    const offer = makeOffer({
+      id: "req-1",
+      candidates: [candidate(1, "Candidate One"), candidate(2, "Candidate Two")],
+    });
+    const { unmount } = render(
+      <NextIntlClientProvider locale="ja" messages={jaMessages}>
+        <ul>
+          <TradeOfferRow
+            offer={offer}
+            showStreamers={false}
+            isLoggedIn
+            loginHref={LOGIN_HREF}
+            writeBlocked={false}
+            onAccept={vi.fn()}
+          />
+        </ul>
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByText("Candidate One")).toBeInTheDocument();
+    expect(screen.getByText("Candidate Two")).toBeInTheDocument();
+    expect(screen.queryByText("Offered Dragon")).toBeNull();
+    expect(screen.getByText(ja.candidatesBadge)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: ja.acceptCandidatesButton })).toHaveAttribute(
+      "href",
+      "/trade/requests/req-1",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    unmount();
+
+    // 応じられない理由の表示は通常出品と同じ。
+    renderRow({ ...offer, canAccept: "not_owned" });
+    expect(screen.getByRole("button", { name: ja.acceptButtonNotOwned })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: ja.acceptCandidatesButton })).toBeNull();
+  });
+
+  it("shows every wanted card of a multi-wanted listing with owned counts", () => {
+    renderRow(
+      makeOffer({
+        id: "req-1",
+        candidates: [{
+          position: 1,
+          cardId: "card-offered",
+          quantity: 1,
+          card: { name: "Offered Dragon", rarity: "epic", imageUrl: null, collectionNumber: null },
+        }],
+        wantedOptions: [
+          {
+            cardId: "card-wanted",
+            card: { name: "Wanted Slime", rarity: "common", imageUrl: null, collectionNumber: null },
+            canAccept: "yes",
+            ownedCount: 2,
+          },
+          {
+            cardId: "card-wanted-2",
+            card: { name: "Wanted Bat", rarity: "rare", imageUrl: null, collectionNumber: null },
+            canAccept: "not_owned",
+            ownedCount: 0,
+          },
+        ],
+      }),
+    );
+    expect(screen.getByText("Wanted Slime")).toBeInTheDocument();
+    expect(screen.getByText("Wanted Bat")).toBeInTheDocument();
+    expect(screen.getByText(trJa("ownedCountBadge", { count: 2 }))).toBeInTheDocument();
+    expect(screen.getByText(trJa("ownedCountBadge", { count: 0 }))).toBeInTheDocument();
+    expect(screen.getAllByText(ja.candidatesBadge)).toHaveLength(2);
+    expect(screen.getByRole("link", { name: ja.acceptCandidatesButton })).toHaveAttribute(
+      "href",
+      "/trade/requests/req-1",
+    );
+  });
+
   it("yes → enabled purple accept button that opens the dialog", () => {
     const { onAccept } = renderRow(makeOffer({ canAccept: "yes" }));
     const button = screen.getByRole("button", { name: ja.acceptButton });

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
 import TradeCreateForm from "@/components/TradeCreateForm";
 import type { TradeableOwnedCopy, WantableCard } from "@/lib/trade";
+import { TRADE_REQUEST_MAX_WANTED } from "@/lib/trade-request-limits";
 import jaMessages from "../../../messages/ja.json";
 import enMessages from "../../../messages/en.json";
 
@@ -78,7 +79,11 @@ function step(name: string) {
 }
 
 function tile(region: HTMLElement, cardName: string) {
-  return within(region).getByRole("button", { name: new RegExp(cardName) });
+  // 選択中のカードには枚数の増減ボタンが付き、その aria-label にもカード名が入る。
+  // カード本体のタイルは aria-pressed を持つので、それで絞り込む。
+  return within(region)
+    .getAllByRole("button", { name: new RegExp(cardName) })
+    .find((element) => element.hasAttribute("aria-pressed"))!;
 }
 
 describe("TradeCreateForm (#727 §6.5)", () => {
@@ -793,5 +798,188 @@ describe("TradeCreateForm offered quantity (multi-copy listing)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(ja.errorTradeNotEnoughCards);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(input()).toHaveValue(1);
+  });
+});
+
+describe("several cards to pick from", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  const names = ["One", "Two", "Three", "Four", "Five", "Six"];
+  const owned = names.flatMap((name, index) =>
+    [1, 2].map((n) =>
+      copy({ userCardId: `uc-${index}-${n}`, cardId: `card-${index}`, name: `Give ${name}`, ownedCount: 2 })));
+  const wantable: WantableCard[] = [
+    { cardId: "card-1", name: "Give Two", rarity: "common", imageUrl: null, collectionNumber: 1, isOwned: true },
+    { cardId: "card-want", name: "Want Card", rarity: "epic", imageUrl: null, collectionNumber: 2, isOwned: false },
+    ...["Want Two", "Want Three", "Want Four", "Want Five", "Want Six"].map((name, index) => ({
+      cardId: `card-want-${index + 2}`,
+      name,
+      rarity: "rare" as const,
+      imageUrl: null,
+      collectionNumber: index + 3,
+      isOwned: index % 2 === 0,
+    })),
+  ];
+  const giveTile = (name: string) => tile(step(ja.createStep1Title), `Give ${name}`);
+  const wantTile = (name: string) => tile(step(ja.createStep2Title), name);
+  const submitButton = () => screen.getByRole("button", { name: ja.createSubmitButton });
+
+  beforeEach(() => {
+    push.mockReset();
+    refresh.mockReset();
+    clearTradeListCache.mockReset();
+    fetchMock = vi.fn(async () => jsonResponse(200, { success: true }));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function renderMulti(props: Partial<React.ComponentProps<typeof TradeCreateForm>> = {}) {
+    renderForm({ ownedCopies: owned, wantableCards: wantable, ...props });
+    fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(ja.createCandidatesToggle) }));
+  }
+
+  it("is off by default (choosing another card replaces the first) and absent for auctions", () => {
+    renderForm({ ownedCopies: owned, wantableCards: wantable });
+    fireEvent.click(giveTile("One"));
+    fireEvent.click(giveTile("Two"));
+    expect(giveTile("One")).toHaveAttribute("aria-pressed", "false");
+    expect(giveTile("Two")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("does not offer the option for auctions", () => {
+    renderForm({ kind: "auction", ownedCopies: owned, wantableCards: [] });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("posts the candidates with their quantities to the request API and lands on the listing notice", async () => {
+    renderMulti();
+    fireEvent.click(giveTile("One"));
+    fireEvent.click(giveTile("Three"));
+    fireEvent.change(screen.getByRole("spinbutton", { name: /Give Three/ }), { target: { value: "2" } });
+    fireEvent.click(wantTile("Want Card"));
+
+    // 候補が2種類以上なら欲しい枚数は1枚固定で、件数の上限の案内も変わる。
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(
+      screen.getByText(
+        ja.createCandidatesWantedNotice.replace("{max}", String(TRADE_REQUEST_MAX_WANTED)),
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(ja.createLimitNotice)).toBeNull();
+    expect(screen.getByText(/Give One \/ Give Three ×2/)).toBeInTheDocument();
+
+    fireEvent.click(submitButton());
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/trade?listed=offer"));
+    expect(clearTradeListCache).toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("/api/trades/requests");
+    expect(JSON.parse(init.body)).toEqual({
+      wantedCardId: "card-want",
+      choices: [{ cardId: "card-0", quantity: 1 }, { cardId: "card-2", quantity: 2 }],
+      requestId: expect.any(String),
+    });
+  });
+
+  it("stays a regular listing while only one card is chosen", async () => {
+    renderMulti();
+    fireEvent.click(giveTile("One"));
+    fireEvent.click(wantTile("Want Card"));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "3" } });
+    fireEvent.click(submitButton());
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0]![0]).toBe("/api/trades");
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toMatchObject({
+      offeredCardId: "card-0",
+      offeredQuantity: 1,
+      wantedCardId: "card-want",
+      wantedQuantity: 3,
+    });
+  });
+
+  it("lets the other person pick among several wanted cards", async () => {
+    renderMulti();
+    fireEvent.click(giveTile("One"));
+    fireEvent.click(wantTile("Want Card"));
+    fireEvent.click(wantTile("Want Two"));
+
+    // 欲しいカードが2種類以上でも候補つき出品になり、枚数は1枚固定。
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText(/Want Card \/ Want Two/)).toBeInTheDocument();
+    expect(screen.queryByText(ja.createLimitNotice)).toBeNull();
+
+    fireEvent.click(submitButton());
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/trade?listed=offer"));
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("/api/trades/requests");
+    expect(JSON.parse(init.body)).toEqual({
+      wantedCardId: "card-want",
+      otherWantedCardIds: ["card-want-2"],
+      choices: [{ cardId: "card-0", quantity: 1 }],
+      requestId: expect.any(String),
+    });
+  });
+
+  it("allows at most five wanted cards, toggles one off and keeps only the first when switched off", () => {
+    renderMulti();
+    fireEvent.click(giveTile("One"));
+    const wantedNames = ["Want Card", "Want Two", "Want Three", "Want Four", "Want Five"];
+    for (const name of wantedNames) fireEvent.click(wantTile(name));
+    expect(wantTile("Want Six")).toBeDisabled();
+    fireEvent.click(wantTile("Want Two"));
+    expect(wantTile("Want Two")).toHaveAttribute("aria-pressed", "false");
+    expect(wantTile("Want Six")).toBeEnabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(
+      wantedNames.filter((name) => wantTile(name).getAttribute("aria-pressed") === "true"),
+    ).toEqual(["Want Card"]);
+  });
+
+  it("allows at most five cards, removes one on a second click and keeps only the first when switched off", () => {
+    renderMulti();
+    for (const name of names.slice(0, 5)) fireEvent.click(giveTile(name));
+    expect(giveTile("Six")).toBeDisabled();
+    fireEvent.click(giveTile("Five"));
+    expect(giveTile("Five")).toHaveAttribute("aria-pressed", "false");
+    expect(giveTile("Six")).toBeEnabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(names.filter((name) => giveTile(name).getAttribute("aria-pressed") === "true")).toEqual(["One"]);
+  });
+
+  it("does not let a candidate be the wanted card", () => {
+    renderMulti();
+    fireEvent.click(giveTile("One"));
+    fireEvent.click(wantTile("Give Two"));
+    expect(submitButton()).toBeEnabled();
+    fireEvent.click(giveTile("Two"));
+    expect(wantTile("Give Two")).toBeDisabled();
+    expect(submitButton()).toBeDisabled();
+  });
+
+  it("offers only wanted cards that every candidate allows", () => {
+    renderMulti({ allowedWantedByOfferedCardId: { "card-0": ["card-1", "card-want"], "card-2": ["card-1"] } });
+    fireEvent.click(giveTile("One"));
+    expect(wantTile("Want Card")).toBeInTheDocument();
+    fireEvent.click(giveTile("Three"));
+    expect(within(step(ja.createStep2Title)).queryByRole("button", { name: /Want Card/ })).toBeNull();
+  });
+
+  it("reuses the requestId on a retry and renews it when a candidate quantity changes", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(409, { code: "TRADE_REQUEST_LIMIT" }));
+    renderMulti();
+    fireEvent.click(giveTile("One"));
+    fireEvent.click(giveTile("Three"));
+    fireEvent.click(wantTile("Want Card"));
+    fireEvent.click(submitButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(ja.errorTradeRequestLimit);
+    fireEvent.click(submitButton());
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await screen.findByRole("alert");
+    fireEvent.change(screen.getByRole("spinbutton", { name: /Give One/ }), { target: { value: "2" } });
+    fireEvent.click(submitButton());
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const ids = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).requestId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
   });
 });

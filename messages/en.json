@@ -889,6 +889,20 @@
     "createSubmitButton": "Create offer",
     "createSubmitting": "Creating...",
     "createLimitNotice": "You can have up to 10 open offers at a time.",
+    "createCandidatesToggle": "Let the other person pick from several cards",
+    "createCandidatesHelp": "Choose up to {max} cards to give and up to {max} cards to want. Whoever accepts picks one of each.",
+    "createCandidateQuantityLabel": "{name} copies",
+    "createCandidateQuantityDecrease": "Give one copy of {name} fewer",
+    "createCandidateQuantityIncrease": "Give one copy of {name} more",
+    "createCandidateQuantityMax": "Set {name} to the maximum",
+    "createCandidateWithQuantity": "{name}{count, plural, =1 {} other { ×#}}",
+    "createCandidatesWantedNotice": "You can also ask for up to {max} different cards. Whoever accepts gives 1 copy of one of them.",
+    "createCandidatesConfirmSummary": "Give one of: {candidates} ⇄ want one of: {wantedCards}",
+    "createWantedLimitReached": "You can choose up to {max} wanted cards",
+    "createCandidatesLimitNotice": "You can have up to {max} open listings with two or more candidates, requests and direct offers combined.",
+    "candidatesBadge": "Pick one of these",
+    "acceptCandidatesButton": "Choose a card and accept",
+    "candidatesDetailTitle": "Listing details",
     "myTradesTitle": "My trades",
     "myTradesTabOpen": "Open",
     "myTradesTabCompleted": "Completed",
@@ -1016,7 +1030,7 @@
     "auctionWithdrawConfirmButton": "Withdraw",
     "auctionWithdrawSuccess": "Your bid has been withdrawn",
     "createKindOffer": "Regular listing",
-    "createKindOfferHelp": "Name the card you want and trade instantly with whoever accepts",
+    "createKindOfferHelp": "Name the card you want and trade instantly with whoever accepts. You can also line up several cards to give and several cards to want, letting them pick one of each",
     "createKindAuction": "Auction",
     "createKindAuctionHelp": "Collect bids until a deadline, then pick one bid to trade with",
     "createAuctionStep1Title": "1. Choose the card to auction",
@@ -1063,47 +1077,31 @@
     "requestsPager": "Open request pages",
     "requestsPreviousPage": "Previous",
     "requestsNextPage": "Next",
-    "requestsHelp": "Request a card you want, or respond to someone else's request with a candidate or a proposal",
+    "requestsHelp": "Ask for a card you want and let others propose what they want for it. If you already know what you can give, use \"Create offer\" and make a regular listing instead",
     "requestCreateButton": "Create request",
     "myRequestsTitle": "Your requests and proposals",
     "myRequestsEmpty": "You have no requests or proposals yet",
     "myProposalsTitle": "Your proposals",
     "requestListedNotice": "Request created",
     "createKindRequest": "Request",
-    "createKindRequestHelp": "Name the card you want and either the candidates you can give or let others propose a trade",
-    "createRequestModeTitle": "How to request",
-    "createRequestModeLabel": "Not chosen",
-    "createRequestModeChoice": "Offer candidate cards",
-    "createRequestModeChoiceHelp": "Pick the card you want and up to 5 candidate cards (1–200 copies each); the other person chooses one candidate",
-    "createRequestModeOpen": "Let others propose",
-    "createRequestModeOpenHelp": "Ask for just the card you want; people who own it propose what they want in return",
-    "createFlowStepGiveCandidates": "Candidate-card collection",
+    "createKindRequestHelp": "Name only the card you want and let others propose what they want for it",
     "createFlowStepWantedCard": "Wanted-card collection",
     "createRequestWantedCollectionTitle": "Wanted-card collection",
     "createRequestWantedCardLabel": "Wanted card from {streamer}",
     "createRequestWantedCardHelp": "Choose the one card you want to receive with this request",
     "createRequestNoWantedCards": "No cards can be requested from this collection",
     "createRequestSelectWantedCard": "Choose a wanted card",
-    "createRequestCandidateLabel": "Candidate cards you can give ({streamer})",
-    "createRequestCandidateHelp": "Up to {max} candidates; set 1–200 copies for each. The other person picks one candidate and accepts",
-    "createRequestCandidateQuantityLabel": "{name} copies",
-    "createRequestCandidateQuantityDecrease": "Decrease {name} copies by 1",
-    "createRequestCandidateQuantityIncrease": "Increase {name} copies by 1",
-    "createRequestCandidateQuantityHint": "Up to {max} copies",
-    "createRequestNoCandidates": "No cards can be offered as candidates (no free copies)",
-    "createRequestSameCard": "Same as the wanted card",
-    "createRequestCandidateSelected": "Selected",
-    "createRequestChooseCandidate": "Add candidate",
     "createRequestSubmit": "Create request",
     "createRequestSubmitting": "Creating...",
-    "requestModeChoiceBadge": "Choose a candidate",
     "requestModeOpenBadge": "Accepting proposals",
     "requestStatusOpen": "Open",
     "requestStatusCompleted": "Completed",
     "requestStatusCancelled": "Cancelled",
     "requestOwnBadge": "Your request",
     "requestWantedLabel": "Wanted card",
-    "requestChoicesLabel": "Candidate cards",
+    "requestWantedOptionsTitle": "Wanted cards (pick one)",
+    "requestWantedOptionsHelp": "Whoever accepts gives 1 copy of one of these cards.",
+    "requestWantedOptionSelectPrompt": "Choose which card you will give.",
     "requestDetailLink": "View details",
     "requestDetailTitle": "Request details",
     "requestBackToHub": "Back to requests",
@@ -1111,9 +1109,9 @@
     "requestCancelling": "Cancelling...",
     "requestCancelConfirm": "Cancel this request?",
     "requestChoicesTitle": "Choose one candidate and accept",
-    "requestChoicesHelp": "You give 1 wanted card and receive the chosen candidate in the quantity shown",
-    "requestAcceptChoiceButton": "Accept with selected candidate",
-    "requestWantedUnavailable": "This request cannot be accepted right now",
+    "requestChoicesHelp": "You give 1 of the wanted cards and receive the chosen candidate in the quantity shown",
+    "requestAcceptChoiceButton": "Accept with selected cards",
+    "requestWantedUnavailable": "This cannot be accepted right now",
     "requestOpenProposalsTitle": "Respond with a proposal",
     "requestOpenProposalsHelp": "Offer the wanted card and propose which card you want in return",
     "requestProposalNeedCard": "To propose on this request, you need to own a copy of the wanted card",
@@ -1142,12 +1140,12 @@
     "requestProposalWithdrawButton": "Withdraw proposal",
     "requestProposalWithdrawing": "Withdrawing...",
     "requestProposalWithdrawConfirm": "Withdraw this proposal?",
-    "errorTradeRequestNotFound": "Trade request not found",
-    "errorTradeRequestNotOpen": "This trade request is no longer open",
-    "errorTradeRequestUnavailable": "This trade request is not currently available",
-    "errorTradeRequestLimit": "You have reached the limit of open trade requests and direct offers (max 10 combined).",
+    "errorTradeRequestNotFound": "Listing or request not found",
+    "errorTradeRequestNotOpen": "This listing or request is no longer open",
+    "errorTradeRequestUnavailable": "This listing or request is not currently available",
+    "errorTradeRequestLimit": "You have reached the limit of open trades (max 10 listings with two or more candidates, requests and direct offers combined).",
     "errorTradeRequestIdConflict": "This operation conflicted with another. Reload and try again",
-    "errorTradeRequestSelfAction": "You cannot respond to your own trade request",
+    "errorTradeRequestSelfAction": "You cannot respond to your own listing or request",
     "errorTradeRequestBusy": "Trade request processing is busy. Please try again",
     "errorProposalNotFound": "Proposal not found",
     "errorProposalNotActive": "This proposal is no longer active",
@@ -1164,7 +1162,7 @@
     "errorDirectOfferNotFound": "The direct offer could not be found.",
     "errorDirectOfferNotOpen": "This direct offer has already ended.",
     "errorDirectOfferUnavailable": "This direct offer cannot be completed right now. Choose another card or try again later.",
-    "errorDirectOfferLimit": "You have reached the limit of open direct offers and trade requests (max 10 combined).",
+    "errorDirectOfferLimit": "You have reached the limit of open trades (max 10 listings with two or more candidates, requests and direct offers combined).",
     "errorDirectOfferAlreadySent": "You already have an open direct offer to this person for the same card.",
     "errorDirectOfferRecipientUnavailable": "You cannot send an offer to this person right now. Please choose someone else.",
     "errorDirectOfferConflict": "This conflicts with an earlier action. Please reload the page."
@@ -1894,7 +1892,7 @@
             "title": "Registering cards",
             "description": "Create a card from an image (file or URL), a name, a description and a rarity. You can also create cards in bulk from your Twitch emotes.",
             "where": "Card Management → “Add New Card” and “Import from Emotes”",
-            "notes": "Supported formats are JPEG, PNG, GIF and WebP. Emote import works <b>when you are a Twitch Affiliate or Partner with emotes set up</b>. Each card can be switched between Active and Paused; paused cards <b>are not drawn and are left out of probability calculations</b>."
+            "notes": "Supported formats are JPEG, PNG, GIF and WebP. Emote import works <b>when you are a Twitch Affiliate or Partner with emotes set up</b>. Each card can be switched between Active and Paused; paused cards <b>are not drawn and are left out of probability calculations</b>. Links to images on Discord <b>expire after about a day and the image stops showing</b> (you are asked to confirm before saving), so upload the image file instead."
           },
           "display": {
             "title": "Image display and card numbers",
@@ -1996,7 +1994,7 @@
             "title": "OBS overlay",
             "description": "Add the URL as a browser source in OBS and gacha results appear on the overlay in real time. You can adjust image-only display, effects per rarity (sparkles, confetti, fireworks and more), how long a card stays on screen and the extra information for portrait images (name, rarity, description, user name), and check it in a preview.",
             "where": "Stream Settings → “Overlay”",
-            "notes": "“Preview DEMO” <b>appears only inside the frame of the admin screen</b>. “OBS DEMO” <b>also appears on the overlay set up in OBS</b>, so use it as a connection test. Display settings are saved automatically in this browser and are reflected in the generated URL."
+            "notes": "“Preview DEMO” <b>appears only inside the frame of the admin screen</b>. “OBS DEMO” <b>also appears on the overlay set up in OBS</b>, so use it as a connection test. Display settings are saved automatically in this browser and are reflected in the generated URL. Cards with an uploaded animated GIF stay on screen until the animation has played once (<b>up to {gifMaxSeconds} seconds</b>, and never shorter than the time you set). For GIFs registered earlier, upload the image again to apply this."
           },
           "customCss": {
             "title": "Customize the card display with OBS custom CSS (a power-user trick)",
@@ -2020,13 +2018,13 @@
             "title": "Advanced sound settings",
             "description": "Register several sound rules and choose when each plays: all gacha draws, by rarity or by channel point redemption. You upload a sound for each rule.",
             "where": "Stream Settings → “Sound” → “Playback condition”",
-            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. You can register up to {maxSoundRules} rules. Without a benefit you can register one sound for “All gacha draws”."
+            "notes": "<b>A Josuke, Gohiiki or Twitch subscription benefit is required</b>. You can register up to {maxSoundRules} rules. Without a benefit you can register one sound for “All gacha draws”. Uploading again replaces the registered sound with the new one."
           },
           "chat": {
             "title": "Twitch chat alerts",
             "description": "Post gacha results to Twitch chat automatically. You can set one template for single draws and another for multi-draws, and insert values such as the user name, card name, rarity, owned count and progress in the pack. Multi-draw templates can also use the number of draws, counts per rarity, the list of card names and newly obtained cards.",
             "where": "Stream Settings → “Chat alert”",
-            "notes": "You need to <b>re-authorize additional permissions on your Twitch account</b> to use it. Twitch chat has no line breaks, so a message with line breaks is sent on one line, and anything over the character limit is cut off. “Chat Demo” previews what will be sent (<b>nothing is actually sent in the demo</b>). Connecting another Twitch account under “Sender Account” sends alerts from that account; otherwise they are sent from the streamer account."
+            "notes": "You need to <b>re-authorize additional permissions on your Twitch account</b> to use it. Twitch chat has no line breaks, so a message with line breaks is sent on one line, and anything over the character limit is cut off. “Chat Demo” previews what will be sent (<b>nothing is actually sent in the demo</b>). Connecting another Twitch account under “Sender Account” sends alerts from that account; otherwise they are sent from the streamer account. When you switch the display language to English, alerts are also sent in English while the template is left blank (templates you wrote yourself stay as they are)."
           }
         }
       },
@@ -2097,7 +2095,7 @@
         "items": {
           "overview": {
             "title": "Trading overview",
-            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card and another viewer accepts, auctions, where the seller picks from the bids, and direct offers, where you propose a trade to a person you choose. Regular trades and auctions can happen within one channel, or across channels with cards from another channel.",
+            "description": "Viewers can exchange cards with each other. There are regular trades, where someone lists a card (or several cards to give and several cards to want, letting another viewer pick one of each) and someone accepts, auctions, where the seller picks from the bids, direct offers, where you propose a trade to a person you choose, and requests, where you name only the card you want and wait for proposals. All of them except direct offers can happen within one channel, or across channels with cards from another channel.",
             "where": "Dashboard → “Trade”, and the “Trade” button on each channel’s collection page",
             "notes": "Steps, limits such as the number of listings, and what to do when something does not work are explained in the illustrated guide."
           },
@@ -2106,6 +2104,12 @@
             "description": "Find someone who owns the card you want and propose a trade directly. They pick one of the cards you offer. A person’s name is shown only if they chose to show it.",
             "where": "Dashboard → “Trade” → “Direct offers” / For streamers: User Settings → “Streamer settings” → “Direct offer settings”",
             "notes": "<b>Works only in collections whose streamer has turned on “Allow direct offers”</b> (off by default). Streamers choose whether cards a viewer does not own are shown as image, text or number only, and whether viewer names may be shown."
+          },
+          "request": {
+            "title": "Trade requests",
+            "description": "Name one card you want, and people who own it propose the card they want in return. Pick one of the proposals to complete the trade.",
+            "where": "Dashboard → “Trade” → “Requests”",
+            "notes": "A card used in a proposal <b>cannot be used in other listings or bids</b> until there is a result. Requests have no deadline and can be cancelled at any time. If you already know what you can give, make a regular listing with “Let the other person pick from several cards”."
           },
           "settings": {
             "title": "Streamer trade settings",
@@ -2736,7 +2740,7 @@
   },
   "tradeGuidePage": {
     "title": "How to Use Card Trading",
-    "metaDescription": "A guide to TwiCa card trading: how to accept a listing, how to list the card you want, how auctions work, how to send a direct offer to someone, and the streamer settings.",
+    "metaDescription": "A guide to TwiCa card trading: how to accept a listing, how to list the card you want, how auctions work, how to send a direct offer to someone, how to request a card, and the streamer settings.",
     "entryLink": "How trading works",
     "lead": "You can trade the cards you own with other viewers.",
     "streamerLink": "Streamers need to set up trading first",
@@ -2748,7 +2752,7 @@
       },
       "offer": {
         "title": "List the card you want",
-        "description": "Say \"I'll give this card, I want that one.\" The trade happens as soon as someone accepts."
+        "description": "Say \"I'll give this card, I want that one.\" You can also line up several cards to give and several cards to want, letting them pick one of each. The trade happens as soon as someone accepts."
       },
       "auction": {
         "title": "Start an auction",
@@ -2757,6 +2761,10 @@
       "directOffer": {
         "title": "Send a direct offer to someone",
         "description": "Find someone who owns the card you want and propose a trade directly. They pick one card from the ones you offer."
+      },
+      "request": {
+        "title": "Post a request for a card",
+        "description": "Name only the card you want. Others propose which card they want for it."
       }
     },
     "start": {
@@ -2806,7 +2814,8 @@
           "title": "Press \"Trade\"",
           "description": "The trade is completed on the spot and cannot be undone."
         }
-      }
+      },
+      "candidates": "On a listing marked \"Pick one of these\", press \"Choose a card and accept\", then on the next screen choose one candidate to get and one wanted card to give, and press \"Accept with selected cards\". If only one wanted card is listed, you give that card."
     },
     "offer": {
       "title": "List the card you want (regular listing)",
@@ -2838,10 +2847,15 @@
           "description": "Review \"3. Confirm\" and press \"Create offer\". The trade happens automatically when someone accepts; check the result in \"My trades\"."
         }
       },
+      "candidates": {
+        "title": "Line up several cards to give and to want",
+        "description": "Turn on \"Let the other person pick from several cards\" to choose up to {maxChoices} cards to give and up to {maxChoices} cards to want. You can give 1 to {maxChoiceQuantity} copies of each offered card; each wanted card is 1 copy. Whoever accepts picks one card to give and one card to get. If either side has two or more cards, it becomes a candidate listing and the wanted quantity is fixed at 1."
+      },
       "cancel": "Before it is accepted, you can cancel it with \"Cancel\" under \"Open\" in \"My trades\". The card stays with you.",
       "rules": {
         "summary": "Details",
         "limit": "You can have up to {max} listings at a time, regular listings and auctions combined. A slot frees up when one is completed or cancelled, and also when an auction ends without a trade. The limit counts listings, so a listing of several copies counts as one.",
+        "candidates": "Listings with two or more candidates are not part of the count above. You can have up to {maxOpen} of them at a time, combined with requests and direct offers waiting for an answer. Cards that were not picked are free to use again once the trade is done.",
         "locked": "A card in a listing cannot be used for another listing or a bid. It is free to use again when the listing ends or is cancelled. A listing that can no longer be accepted also keeps its card until you cancel it.",
         "crossTitle": "To trade with cards of other channels",
         "inChannelCaption": "Same collection picked (cards of that channel)",
@@ -2954,9 +2968,40 @@
         "summary": "Details",
         "names": "Both sides start out as \"Anonymous\". Only people who turn on \"Show my name and icon\" in the \"Direct offers\" tab are shown by name. In collections whose streamer does not allow names, everyone stays anonymous. Your cards are visible to others even while you are anonymous.",
         "display": "The streamer decides how cards you do not own appear: anything from the full image to only the number.",
-        "limit": "You can have up to {maxOpen} open direct offers at a time, including the ones you posted in the \"Requests\" tab. You cannot send the same person a second offer for the same card.",
+        "limit": "You can have up to {maxOpen} open direct offers at a time, combined with your requests and listings with two or more candidates. You cannot send the same person a second offer for the same card.",
         "locked": "Cards you choose cannot be used in other trades while you wait for an answer. Cards that were not picked, and cards in an offer that was declined or cancelled, are free to use again.",
         "scope": "Only cards from the same collection can be traded for each other."
+      }
+    },
+    "request": {
+      "title": "Ask for the card you want (requests)",
+      "lead": "Name one card you want and wait for proposals. Unlike a regular listing, you do not have to decide what to give first.",
+      "steps": {
+        "title": "How to post one",
+        "open": {
+          "title": "Open the \"Requests\" tab",
+          "description": "Press \"Create request\" in the \"Requests\" tab on the trade hub. You can also start from \"Create offer\" by choosing \"Request\"."
+        },
+        "cards": {
+          "title": "Choose the card you want and post",
+          "description": "Choose the collection and the one card you want, then press \"Create request\"."
+        }
+      },
+      "answer": {
+        "title": "Answering someone else's request",
+        "description": "Open \"View details\", choose the one card you want to get for 1 copy of the card they want, then press \"Submit proposal\". Nothing is traded until they accept it, and you can withdraw it until then."
+      },
+      "pick": {
+        "title": "When proposals arrive",
+        "description": "Open the details from \"Your requests and proposals\" in the \"Requests\" tab. Choose a proposal and press \"Accept this proposal\": the trade completes on the spot and cannot be undone."
+      },
+      "rules": {
+        "summary": "Details",
+        "limit": "You can have up to {maxOpen} open requests at a time, combined with direct offers waiting for an answer and listings with two or more candidates. There is no deadline: a request stays open until it is completed or you cancel it.",
+        "proposals": "You can make one proposal per request and have up to {maxProposals} active proposals. A request can collect up to {maxProposalsPerRequest} proposals.",
+        "locked": "The card you would give in a proposal cannot be used in other trades until there is a result. Cards in proposals that were not picked, or that you withdrew, are free to use again.",
+        "scope": "You can also trade with cards from another channel. Both streamers must allow trading and cross-channel trading.",
+        "names": "Unlike direct offers, the name of the person asking is shown in the list, and the name of the person proposing is shown to the person asking."
       }
     },
     "faq": {

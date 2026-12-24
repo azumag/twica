@@ -12,6 +12,12 @@ import {
   type TradeCreateKind,
 } from "@/lib/trade-client";
 import { useTradeCardLabel } from "@/lib/trade-card-label";
+import {
+  TRADE_REQUEST_MAX_CHOICE_QUANTITY,
+  TRADE_REQUEST_MAX_CHOICES,
+  TRADE_REQUEST_MAX_OPEN,
+  TRADE_REQUEST_MAX_WANTED,
+} from "@/lib/trade-request-limits";
 import { clearTradeListCache } from "@/lib/use-trade-list";
 import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
 import TradeCardChoiceList from "./TradeCardChoiceList";
@@ -153,6 +159,9 @@ function groupOwnedCopies(copies: TradeableOwnedCopy[]): OwnedCardGroup[] {
   return list.sort((a, b) => recommended(a) - recommended(b));
 }
 
+/** Step 1 で選んだ1種類と、その枚数欄に入力中の文字列（空にして打ち直せるように）。 */
+type OfferedSelection = { cardId: string; draft: string };
+
 /**
  * Normalizes the typed offered quantity into 1..max. The input keeps the raw
  * text while the viewer types (so it can be emptied and retyped); this value is
@@ -178,6 +187,12 @@ function clampOfferedQuantity(draft: string, max: number): number {
  * same lock rule applies: `isListed` covers offers, auctions and bids), Step 2 is the
  * deadline (24 hours / 3 days / 7 days) instead of a wanted card, and the
  * POST goes to /api/trades/auctions.
+ *
+ * 候補つき出品: 通常出品では「複数の候補から選んでもらう」をオンにすると、渡すカードと
+ * 欲しいカードをそれぞれ最大5種類まで選べる。どちらかが2種類以上なら、応じる人が
+ * それぞれの中から1種類を選ぶ「候補つき出品」になる。保存先は trade_requests
+ * （mode='choice'）で、欲しいカードは1種類につき1枚、件数の上限は募集・オファーと
+ * 合算される。どちらも1種類だけなら従来の出品のまま。
  */
 export default function TradeCreateForm({
   kind,
@@ -197,50 +212,120 @@ export default function TradeCreateForm({
   const { mode: maintenanceMode } = useMaintenanceStatus();
   const writeBlocked = maintenanceMode !== "off";
   const groups = useMemo(() => groupOwnedCopies(ownedCopies), [ownedCopies]);
-  const [offeredCardId, setOfferedCardId] = useState<string | null>(() =>
+  const [selection, setSelection] = useState<OfferedSelection[]>(() =>
     groups.some((group) => group.cardId === initialOfferedCardId && group.freeCount > 0)
-      ? initialOfferedCardId
-      : null,
+      ? [{ cardId: initialOfferedCardId!, draft: "1" }]
+      : [],
   );
-  const [offeredQuantityDraft, setOfferedQuantityDraft] = useState("1");
+  const [allowsCandidates, setAllowsCandidates] = useState(false);
   const offeredQuantityId = useId();
   // No default deadline: the viewer picks one explicitly, because it decides
   // how long the card (and every bid) stays locked.
   const [durationHours, setDurationHours] = useState<AuctionDurationHours | null>(null);
   const durationName = useId();
-  const [wantedCardId, setWantedCardId] = useState<string | null>(null);
+  const [wantedCardIds, setWantedCardIds] = useState<string[]>([]);
   const [wantedQuantity, setWantedQuantity] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
-  // requestId is bound to the exact selection (offered card + quantity +
+  // requestId is bound to the exact selection (offered card(s) + quantity +
   // wanted card + quantity). Retrying the same selection reuses it (idempotent
   // replay of a create the server may already have committed); changing any of
   // them creates a new key, because replaying an old key would return the OLD
   // offer instead of creating the newly selected one.
   const requestIdRef = useRef<{ selection: string; id: string } | null>(null);
 
-  const offered = groups.find((group) => group.cardId === offeredCardId) ?? null;
+  // 再読み込みで空きコピーが無くなったカードは、選択に残っていても対象から外す。
+  const chosen = selection.flatMap(({ cardId, draft }) => {
+    const group = groups.find((item) => item.cardId === cardId && item.freeCount > 0);
+    if (!group) return [];
+    const max = Math.min(
+      group.freeCount,
+      allowsCandidates
+        ? Math.min(maxOfferedQuantity, TRADE_REQUEST_MAX_CHOICE_QUANTITY)
+        : maxOfferedQuantity,
+    );
+    return [{ group, draft, max, quantity: clampOfferedQuantity(draft, max) }];
+  });
+  const offered = chosen[0] ?? null;
+  const isChosen = (cardId: string) => selection.some((item) => item.cardId === cardId);
   // 選んだ出品カードの配信者にルールがあれば、選択肢を許可カードだけに絞る(サーバー順は維持)。
+  // 候補が複数あるときは、どの候補とも交換できるカードだけを残す。
   // 出品カードを変えて許可外になった選択は、`wanted` が null になり送信できない。
-  const allowedForOffered = offeredCardId
-    ? allowedWantedByOfferedCardId?.[offeredCardId]
-    : undefined;
-  const isRestricted = allowedForOffered !== undefined;
-  const choiceCards = useMemo(
-    () =>
-      allowedForOffered === undefined
-        ? wantableCards
-        : wantableCards.filter((card) => allowedForOffered.includes(card.cardId)),
-    [wantableCards, allowedForOffered],
-  );
-  const wanted = choiceCards.find((card) => card.cardId === wantedCardId) ?? null;
+  const allowedLists = selection.flatMap(({ cardId }) => {
+    const allowed = allowedWantedByOfferedCardId?.[cardId];
+    return allowed ? [allowed] : [];
+  });
+  const isRestricted = allowedLists.length > 0;
+  const choiceCards = wantableCards.filter((card) =>
+    allowedLists.every((allowed) => allowed.includes(card.cardId)));
+  // 候補つき出品では欲しいカードも複数並べる。選べる候補から消えたカード（出品カードと
+  // 同じになった・制限で絞られた）は自動的に選択から外す。
+  const selectedWanted = wantedCardIds.flatMap((cardId) => {
+    const card = choiceCards.find((item) => item.cardId === cardId && !isChosen(cardId));
+    return card ? [card] : [];
+  });
+  const wanted = selectedWanted[0] ?? null;
+  const hasCandidates = chosen.length > 1 || selectedWanted.length > 1;
   // False also when a refresh left the chosen card without a free copy.
-  const canOffer = offered !== null && offered.freeCount > 0;
-  const offeredMax = Math.max(1, Math.min(offered?.freeCount ?? 1, maxOfferedQuantity));
-  const offeredQuantity = clampOfferedQuantity(offeredQuantityDraft, offeredMax);
-  const chooseOfferedQuantity = (value: number) => {
-    setOfferedQuantityDraft(String(value));
+  const canOffer = offered !== null;
+  const setDraft = (cardId: string, draft: string) => {
+    setSelection((current) =>
+      current.map((item) => (item.cardId === cardId ? { ...item, draft } : item)));
+  };
+  const chooseOfferedQuantity = (cardId: string, value: number) => {
+    setDraft(cardId, String(value));
     setErrorText(null);
+  };
+  /** 確定した枚数を入力欄へ書き戻す（送信する値と表示をそろえる）。 */
+  const commitDrafts = () =>
+    setSelection(chosen.map(({ group, quantity }) => ({
+      cardId: group.cardId,
+      draft: String(quantity),
+    })));
+  const chooseOffered = (cardId: string) => {
+    setErrorText(null);
+    const normalized = chosen.map(({ group, draft }) => ({ cardId: group.cardId, draft }));
+    let nextSelection: OfferedSelection[];
+    if (allowsCandidates) {
+      nextSelection = isChosen(cardId)
+        ? normalized.filter((item) => item.cardId !== cardId)
+        : [...normalized, { cardId, draft: "1" }].slice(0, TRADE_REQUEST_MAX_CHOICES);
+    } else if (!isChosen(cardId)) {
+      // The quantity belongs to the card: start over at 1 when another card is
+      // chosen, keep it on a repeated click.
+      nextSelection = [{ cardId, draft: "1" }];
+    } else {
+      nextSelection = normalized;
+    }
+    setSelection(nextSelection);
+    // 出品カードと同じカード・制限で選べなくなったカードは欲しい選択からも外す。
+    const nextAllowedLists = nextSelection.flatMap(({ cardId: offeredId }) => {
+      const allowed = allowedWantedByOfferedCardId?.[offeredId];
+      return allowed ? [allowed] : [];
+    });
+    setWantedCardIds((current) =>
+      current.filter(
+        (id) =>
+          id !== cardId
+          && wantableCards.some((card) => card.cardId === id)
+          && nextAllowedLists.every((allowed) => allowed.includes(id)),
+      ),
+    );
+  };
+  const chooseWanted = (cardId: string) => {
+    setErrorText(null);
+    if (allowsCandidates) {
+      setWantedCardIds((current) => {
+        // 制限や出品カードの変更で選べなくなった id は先に落とし、上限も有効な選択だけで数える。
+        const valid = current.filter(
+          (id) => !isChosen(id) && choiceCards.some((card) => card.cardId === id),
+        );
+        if (valid.includes(cardId)) return valid.filter((id) => id !== cardId);
+        return [...valid, cardId].slice(0, TRADE_REQUEST_MAX_WANTED);
+      });
+    } else {
+      setWantedCardIds([cardId]);
+    }
   };
   // 未所持カードが選択肢に含まれるか。名前が非公開でも未所持カードは
   // #N で選べる（C3a）ため、「全候補が所持済み」のときに #N の案内を出さない
@@ -268,7 +353,7 @@ export default function TradeCreateForm({
    */
   const reloadIfNotEnoughCards = (code: string | undefined) => {
     if (code !== "TRADE_NOT_ENOUGH_CARDS") return;
-    setOfferedQuantityDraft("1");
+    setSelection((current) => current.map((item) => ({ ...item, draft: "1" })));
     router.refresh();
   };
 
@@ -279,18 +364,18 @@ export default function TradeCreateForm({
    * choice never replays the old auction.
    */
   const submitAuction = async () => {
-    if (!offered || !canOffer || durationHours === null || submitting) return;
+    if (!offered || durationHours === null || submitting) return;
     if (writeBlocked) {
       setErrorText(tMaintenance("writeDisabled"));
       return;
     }
     setSubmitting(true);
     setErrorText(null);
-    setOfferedQuantityDraft(String(offeredQuantity));
-    const requestId = requestIdFor(`auction:${offered.cardId}:${offeredQuantity}:${durationHours}`);
+    commitDrafts();
+    const requestId = requestIdFor(`auction:${offered.group.cardId}:${offered.quantity}:${durationHours}`);
     const result = await postTradeJson("/api/trades/auctions", {
-      offeredCardId: offered.cardId,
-      offeredQuantity,
+      offeredCardId: offered.group.cardId,
+      offeredQuantity: offered.quantity,
       durationHours,
       requestId,
     });
@@ -313,29 +398,70 @@ export default function TradeCreateForm({
     reloadIfNotEnoughCards(result.code);
   };
 
+  /**
+   * 候補つき出品（POST /api/trades/requests の choices）。冪等キーは候補の並び順に
+   * よらず「欲しいカードの集合＋候補と枚数」に結び付ける。
+   */
+  const submitCandidates = async (wantedIds: string[]) => {
+    if (submitting) return;
+    if (writeBlocked) {
+      setErrorText(tMaintenance("writeDisabled"));
+      return;
+    }
+    const [primaryWantedId, ...otherWantedCardIds] = wantedIds;
+    if (!primaryWantedId) return;
+    setSubmitting(true);
+    setErrorText(null);
+    commitDrafts();
+    const choices = chosen.map(({ group, quantity }) => ({ cardId: group.cardId, quantity }));
+    const key = choices.map(({ cardId, quantity }) => `${cardId}x${quantity}`).sort().join(",");
+    const wantedKey = [...wantedIds].sort().join(",");
+    const result = await postTradeJson("/api/trades/requests", {
+      wantedCardId: primaryWantedId,
+      ...(otherWantedCardIds.length > 0 ? { otherWantedCardIds } : {}),
+      choices,
+      requestId: requestIdFor(`candidates:${wantedKey}:${key}`),
+    });
+    if (result.ok) {
+      clearTradeListCache();
+      router.push(TRADE_HUB_LISTED_PATH.offer);
+      return;
+    }
+    setErrorText(
+      result.maintenanceMessage
+        ?? t(result.networkError ? "errorNetwork" : tradeErrorMessageKey(result.code)),
+    );
+    setSubmitting(false);
+    reloadIfNotEnoughCards(result.code);
+  };
+
   const submit = async () => {
     if (isAuction) {
       await submitAuction();
       return;
     }
-    if (!offered || !canOffer || !wanted || submitting) return;
+    if (!offered || !wanted || submitting) return;
+    if (hasCandidates) {
+      await submitCandidates(selectedWanted.map((card) => card.cardId));
+      return;
+    }
     if (writeBlocked) {
       setErrorText(tMaintenance("writeDisabled"));
       return;
     }
     setSubmitting(true);
     setErrorText(null);
-    setOfferedQuantityDraft(String(offeredQuantity));
+    commitDrafts();
     const requestId = requestIdFor(
-      `${offered.cardId}:${offeredQuantity}:${wanted.cardId}:${wantedQuantity}`,
+      `${offered.group.cardId}:${offered.quantity}:${wanted.cardId}:${wantedQuantity}`,
     );
     // The card form (offeredCardId + offeredQuantity): the server picks which
     // copies to list. There is no response check for the offered quantity,
     // because a server that predates it rejects this body with 400 instead of
     // listing a different number.
     const result = await postTradeJson<{ tradeOffer?: { wantedQuantity?: unknown } }>("/api/trades", {
-      offeredCardId: offered.cardId,
-      offeredQuantity,
+      offeredCardId: offered.group.cardId,
+      offeredQuantity: offered.quantity,
       wantedCardId: wanted.cardId,
       wantedQuantity,
       requestId,
@@ -394,28 +520,49 @@ export default function TradeCreateForm({
         <h2 id="trade-step1" className="mb-3 text-lg font-semibold text-white">
           {t(isAuction ? "createAuctionStep1Title" : "createStep1Title")}
         </h2>
+        {!isAuction && groups.length > 0 && (
+          <label className="mb-3 flex cursor-pointer items-start gap-3 rounded-xl border border-gray-700 bg-gray-800 p-3 text-sm">
+            <input
+              type="checkbox"
+              checked={allowsCandidates}
+              disabled={submitting}
+              onChange={(event) => {
+                setAllowsCandidates(event.target.checked);
+                // オフに戻したら、渡す・欲しいとも最初に選んだ1種類だけを残す。
+                if (!event.target.checked) {
+                  setSelection(
+                    chosen.slice(0, 1).map(({ group, draft }) => ({ cardId: group.cardId, draft })),
+                  );
+                  setWantedCardIds(selectedWanted.slice(0, 1).map((card) => card.cardId));
+                }
+                setErrorText(null);
+              }}
+              className="mt-1 accent-purple-500"
+            />
+            <span className="min-w-0">
+              <span className="block font-semibold text-white">{t("createCandidatesToggle")}</span>
+              <span className="mt-1 block text-xs text-gray-400">
+                {t("createCandidatesHelp", { max: TRADE_REQUEST_MAX_CHOICES })}
+              </span>
+            </span>
+          </label>
+        )}
         {groups.length === 0 ? (
           <p className="rounded-xl bg-gray-800 p-4 text-gray-400">{t("createStep1Empty")}</p>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {groups.map((group) => {
               const selectable = group.freeCount > 0;
-              const selected = group.cardId === offeredCardId;
+              const selected = isChosen(group.cardId);
+              const limitReached =
+                allowsCandidates && !selected && chosen.length >= TRADE_REQUEST_MAX_CHOICES;
               return (
                 <li key={group.cardId}>
                   <button
                     type="button"
-                    disabled={!selectable || submitting}
+                    disabled={!selectable || limitReached || submitting}
                     aria-pressed={selected}
-                    onClick={() => {
-                      // The quantity belongs to the card: start over at 1 when
-                      // another card is chosen, keep it on a repeated click.
-                      if (group.cardId !== offeredCardId) setOfferedQuantityDraft("1");
-                      setOfferedCardId(group.cardId);
-                      // The same card cannot be wanted (TRADE_SAME_CARD).
-                      if (wantedCardId === group.cardId) setWantedCardId(null);
-                      setErrorText(null);
-                    }}
+                    onClick={() => chooseOffered(group.cardId)}
                     className={`${tileBase} ${
                       selected
                         ? "border-purple-400 bg-purple-900/40"
@@ -449,63 +596,69 @@ export default function TradeCreateForm({
             })}
           </ul>
         )}
-        {canOffer && (
-          // A number input (not a <select> like the wanted quantity below):
-          // up to maxOfferedQuantity (200) options would be unusable. The
-          // wanted quantity stays a select because it is at most 10.
-          <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2 text-sm text-gray-200">
-            <label htmlFor={offeredQuantityId} className="shrink-0 whitespace-nowrap">
-              {t("createStep1QuantityLabel")}
-            </label>
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                aria-label={t("createStep1QuantityDecrease")}
-                disabled={submitting || offeredQuantity <= 1}
-                onClick={() => chooseOfferedQuantity(offeredQuantity - 1)}
-                className={stepperButtonClass}
-              >
-                −
-              </button>
-              <input
-                id={offeredQuantityId}
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={offeredMax}
-                step={1}
-                value={offeredQuantityDraft}
-                disabled={submitting}
-                onChange={(event) => {
-                  setOfferedQuantityDraft(event.target.value);
-                  setErrorText(null);
-                }}
-                onBlur={() => setOfferedQuantityDraft(String(offeredQuantity))}
-                className="w-20 shrink-0 rounded-lg border border-gray-600 bg-gray-800 px-3 py-2 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
-              />
-              <button
-                type="button"
-                aria-label={t("createStep1QuantityIncrease")}
-                disabled={submitting || offeredQuantity >= offeredMax}
-                onClick={() => chooseOfferedQuantity(offeredQuantity + 1)}
-                className={stepperButtonClass}
-              >
-                +
-              </button>
-              <button
-                type="button"
-                disabled={submitting || offeredQuantity >= offeredMax}
-                onClick={() => chooseOfferedQuantity(offeredMax)}
-                className={stepperButtonClass}
-              >
-                {t("createStep1QuantityMax")}
-              </button>
+        {chosen.map(({ group, draft, max, quantity }) => {
+          // 候補を並べるモードでは枚数欄が複数になるので、名前で区別する。
+          const name = cardLabel(group);
+          const quantityId = `${offeredQuantityId}-${group.cardId}`;
+          return (
+            // A number input (not a <select> like the wanted quantity below):
+            // up to maxOfferedQuantity (200) options would be unusable. The
+            // wanted quantity stays a select because it is at most 10.
+            <div key={group.cardId} className="mt-4 flex min-w-0 flex-wrap items-center gap-2 text-sm text-gray-200">
+              <label htmlFor={quantityId} className="min-w-0">
+                {allowsCandidates ? t("createCandidateQuantityLabel", { name }) : t("createStep1QuantityLabel")}
+              </label>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  aria-label={allowsCandidates ? t("createCandidateQuantityDecrease", { name }) : t("createStep1QuantityDecrease")}
+                  disabled={submitting || quantity <= 1}
+                  onClick={() => chooseOfferedQuantity(group.cardId, quantity - 1)}
+                  className={stepperButtonClass}
+                >
+                  −
+                </button>
+                <input
+                  id={quantityId}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={max}
+                  step={1}
+                  value={draft}
+                  disabled={submitting}
+                  onChange={(event) => {
+                    setDraft(group.cardId, event.target.value);
+                    setErrorText(null);
+                  }}
+                  onBlur={() => setDraft(group.cardId, String(quantity))}
+                  className="w-20 shrink-0 rounded-lg border border-gray-600 bg-gray-800 px-3 py-2 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                />
+                <button
+                  type="button"
+                  aria-label={allowsCandidates ? t("createCandidateQuantityIncrease", { name }) : t("createStep1QuantityIncrease")}
+                  disabled={submitting || quantity >= max}
+                  onClick={() => chooseOfferedQuantity(group.cardId, quantity + 1)}
+                  className={stepperButtonClass}
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  aria-label={allowsCandidates ? t("createCandidateQuantityMax", { name }) : undefined}
+                  disabled={submitting || quantity >= max}
+                  onClick={() => chooseOfferedQuantity(group.cardId, max)}
+                  className={stepperButtonClass}
+                >
+                  {t("createStep1QuantityMax")}
+                </button>
+              </div>
+              <span className="whitespace-nowrap text-gray-400">
+                {t("createStep1QuantityHint", { max })}
+              </span>
             </div>
-            <span className="whitespace-nowrap text-gray-400">
-              {t("createStep1QuantityHint", { max: offeredMax })}
-            </span>
-          </div>
-        )}
+          );
+        })}
       </section>
 
       {isAuction ? (
@@ -560,6 +713,11 @@ export default function TradeCreateForm({
               {t("createStep2RestrictedNotice")}
             </p>
           )}
+          {allowsCandidates && choiceCards.length > 0 && (
+            <p className="mb-3 rounded-xl border border-gray-600 bg-gray-800 p-3 text-sm text-gray-300">
+              {t("createCandidatesWantedNotice", { max: TRADE_REQUEST_MAX_WANTED })}
+            </p>
+          )}
           {choiceCards.length === 0 ? (
             <p className="rounded-xl bg-gray-800 p-4 text-gray-400">
               {isRestricted ? t("createStep2RestrictedEmpty") : t("createStep2Empty")}
@@ -570,12 +728,21 @@ export default function TradeCreateForm({
             // 名前非公開カードの名前の大小関係を漏らす side channel になる。
             <TradeCardChoiceList
               choices={choiceCards.map((card) => {
-                const sameAsOffered = card.cardId === offeredCardId;
+                const sameAsOffered = isChosen(card.cardId);
+                const selected = selectedWanted.some((item) => item.cardId === card.cardId);
+                const limitReached =
+                  allowsCandidates
+                  && !selected
+                  && selectedWanted.length >= TRADE_REQUEST_MAX_WANTED;
                 return {
                   cardId: card.cardId,
                   card,
-                  disabled: sameAsOffered,
-                  title: sameAsOffered ? t("createStep2SameCard") : undefined,
+                  disabled: sameAsOffered || limitReached,
+                  title: sameAsOffered
+                    ? t("createStep2SameCard")
+                    : limitReached
+                      ? t("createWantedLimitReached", { max: TRADE_REQUEST_MAX_WANTED })
+                      : undefined,
                   // Unowned cards are highlighted: they are what the
                   // collector is missing (§6.5).
                   highlighted: !card.isOwned,
@@ -586,15 +753,14 @@ export default function TradeCreateForm({
                   ) : undefined,
                 };
               })}
-              selectedCardId={wantedCardId}
-              onSelect={(cardId) => {
-                setWantedCardId(cardId);
-                setErrorText(null);
-              }}
+              {...(allowsCandidates
+                ? { selectedCardIds: selectedWanted.map((card) => card.cardId) }
+                : { selectedCardId: wanted?.cardId ?? null })}
+              onSelect={chooseWanted}
               disabled={submitting}
             />
           )}
-          {choiceCards.length > 0 && (
+          {choiceCards.length > 0 && !hasCandidates && (
             // The wanted quantity (at most 10) is a native <select>: no
             // parsing/clamping of typed text, and every value offered is one
             // the API accepts. (The offered quantity above goes up to 200, so
@@ -632,23 +798,39 @@ export default function TradeCreateForm({
           {/* 確認文へ名前を埋め込む箇所は共通ヘルパーを通す。欲しいカードは名前が
               非公開だと name が "" で来るため、そのまま埋め込むと空欄になる。 */}
           {isAuction
-            ? offered && canOffer && durationHours !== null
+            ? offered && durationHours !== null
               ? t("createAuctionConfirmSummary", {
-                  offeredCard: cardLabel(offered),
-                  count: offeredQuantity,
+                  offeredCard: cardLabel(offered.group),
+                  count: offered.quantity,
                   duration: t(DURATION_LABEL_KEYS[durationHours]),
                 })
               : t("createAuctionConfirmPending")
-            : offered && canOffer && wanted
-            ? t("createConfirmSummary", {
-                offeredCard: cardLabel(offered),
-                offeredCount: offeredQuantity,
-                wantedCard: cardLabel(wanted),
-                wantedCount: wantedQuantity,
-              })
-            : t("createConfirmPending")}
+            : !offered || !wanted
+              ? t("createConfirmPending")
+              : hasCandidates
+                ? t("createCandidatesConfirmSummary", {
+                    candidates: chosen
+                      .map(({ group, quantity }) =>
+                        t("createCandidateWithQuantity", {
+                          name: cardLabel(group),
+                          count: quantity,
+                        }))
+                      .join(" / "),
+                    wantedCards: selectedWanted.map((card) => cardLabel(card)).join(" / "),
+                  })
+                : t("createConfirmSummary", {
+                    offeredCard: cardLabel(offered.group),
+                    offeredCount: offered.quantity,
+                    wantedCard: cardLabel(wanted),
+                    wantedCount: wantedQuantity,
+                  })}
         </p>
-        <p className="mt-2 text-xs text-gray-400">{t("createLimitNotice")}</p>
+        <p className="mt-2 text-xs text-gray-400">
+          {/* 候補つき出品は、保存先が同じ募集・オファーと件数の上限を共有する。 */}
+          {hasCandidates
+            ? t("createCandidatesLimitNotice", { max: TRADE_REQUEST_MAX_OPEN })
+            : t("createLimitNotice")}
+        </p>
         {errorText && (
           <p role="alert" className="mt-3 rounded-lg bg-red-900/40 p-3 text-sm text-red-200">
             {errorText}

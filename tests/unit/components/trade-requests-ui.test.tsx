@@ -6,7 +6,7 @@ import TradeRequestCreateForm from "@/components/TradeRequestCreateForm";
 import TradeRequestsView from "@/components/TradeRequestsView";
 import TradeRequestDetailView from "@/components/TradeRequestDetailView";
 import type { TradeRequestDto, TradeRequestProposalDto } from "@/lib/trade-requests";
-import type { TradeableOwnedCopy, WantableCard } from "@/lib/trade";
+import type { WantableCard } from "@/lib/trade";
 import jaMessages from "../../../messages/ja.json";
 import enMessages from "../../../messages/en.json";
 
@@ -41,6 +41,7 @@ function wrap(element: React.ReactNode, locale: "ja" | "en" = "ja") {
 const CARD_A = { name: "Wanted Dragon", rarity: "epic", imageUrl: null, collectionNumber: 1 };
 const CARD_B = { name: "Slime B", rarity: "common", imageUrl: null, collectionNumber: 2 };
 const CARD_C = { name: "Goblin C", rarity: "rare", imageUrl: null, collectionNumber: 3 };
+const CARD_E = { name: "Second Wanted", rarity: "rare", imageUrl: null, collectionNumber: 5 };
 const STREAMER = { twitchDisplayName: "Chan", twitchProfileImageUrl: null };
 
 function request(overrides: Partial<TradeRequestDto> = {}): TradeRequestDto {
@@ -92,29 +93,6 @@ function proposal(overrides: Partial<TradeRequestProposalDto> = {}): TradeReques
   };
 }
 
-const OWNED: TradeableOwnedCopy[] = [
-  {
-    userCardId: "uc-b1",
-    cardId: "card-b",
-    name: "Slime B",
-    rarity: "common",
-    imageUrl: null,
-    obtainedAt: "2026-01-01T00:00:00.000Z",
-    isListed: false,
-    ownedCount: 1,
-  },
-  {
-    userCardId: "uc-c1",
-    cardId: "card-c",
-    name: "Goblin C",
-    rarity: "rare",
-    imageUrl: null,
-    obtainedAt: "2026-01-01T00:00:00.000Z",
-    isListed: false,
-    ownedCount: 1,
-  },
-];
-
 const WANTABLE: WantableCard[] = [
   { cardId: "card-a", name: "Wanted Dragon", rarity: "epic", imageUrl: null, collectionNumber: 1, isOwned: false },
 ];
@@ -133,93 +111,12 @@ describe("TradeRequestCreateForm", () => {
     vi.unstubAllGlobals();
   });
 
-  it("choice: chooses wanted card and candidates, then posts the ordered choices", async () => {
+  it("posts only wantedCardId and no choices", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { success: true }));
     wrap(
       <TradeRequestCreateForm
-        mode="choice"
-        wantedStreamerName="Chan"
-        candidateStreamerName="Chan"
-        wantableCards={WANTABLE}
-        ownedCopies={OWNED}
-      />,
-    );
-    const submit = screen.getByRole("button", { name: ja.createRequestSubmit });
-    expect(submit).toBeDisabled();
-
-    fireEvent.change(screen.getByLabelText(trJa("createRequestWantedCardLabel", { streamer: "Chan" })), { target: { value: "card-a" } });
-    fireEvent.click(screen.getByRole("button", { name: "Slime B" }));
-    fireEvent.click(screen.getByRole("button", { name: "Goblin C" }));
-    expect(screen.getByRole("button", { name: "Slime B" })).toHaveAttribute("aria-pressed", "true");
-    expect(submit).toBeEnabled();
-
-    fireEvent.click(submit);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("/api/trades/requests");
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toMatchObject({
-      wantedCardId: "card-a",
-      choices: [
-        { cardId: "card-b", quantity: 1 },
-        { cardId: "card-c", quantity: 1 },
-      ],
-    });
-    expect(typeof JSON.parse(init.body).requestId).toBe("string");
-    await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/trade?tab=requests&listed=request"),
-    );
-  });
-
-  it("choice: lets the viewer set copies per candidate and sends the chosen quantity", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(200, { success: true }));
-    const multiOwned: TradeableOwnedCopy[] = [
-      OWNED[0]!,
-      { ...OWNED[0]!, userCardId: "uc-b2" },
-      { ...OWNED[0]!, userCardId: "uc-b3" },
-    ];
-    wrap(
-      <TradeRequestCreateForm
-        mode="choice"
-        wantedStreamerName="Chan"
-        candidateStreamerName="Chan"
-        wantableCards={WANTABLE}
-        ownedCopies={multiOwned}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText(trJa("createRequestWantedCardLabel", { streamer: "Chan" })), {
-      target: { value: "card-a" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Slime B" }));
-    const qtyInput = screen.getByLabelText(
-      trJa("createRequestCandidateQuantityLabel", { name: "Slime B" }),
-    );
-    expect(qtyInput).toHaveValue(1);
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: trJa("createRequestCandidateQuantityIncrease", { name: "Slime B" }),
-      }),
-    );
-    expect(qtyInput).toHaveValue(2);
-    fireEvent.change(qtyInput, { target: { value: "99" } });
-    // 空きコピー数（3枚）を超えない。
-    expect(qtyInput).toHaveValue(3);
-    fireEvent.change(qtyInput, { target: { value: "2" } });
-    expect(qtyInput).toHaveValue(2);
-    fireEvent.click(screen.getByRole("button", { name: ja.createRequestSubmit }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const body = JSON.parse(fetchMock.mock.calls[0]![1].body);
-    expect(body.choices).toEqual([{ cardId: "card-b", quantity: 2 }]);
-  });
-
-  it("open: posts only wantedCardId and no choices", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(200, { success: true }));
-    wrap(
-      <TradeRequestCreateForm
-        mode="open"
         wantedStreamerName="Chan"
         wantableCards={WANTABLE}
-        ownedCopies={[]}
       />,
     );
     fireEvent.change(screen.getByLabelText(trJa("createRequestWantedCardLabel", { streamer: "Chan" })), { target: { value: "card-a" } });
@@ -230,56 +127,18 @@ describe("TradeRequestCreateForm", () => {
     expect(body).not.toHaveProperty("choices");
   });
 
-  it("respects the allowlist and disables a candidate equal to the wanted card", () => {
-    const ownedWithSame: TradeableOwnedCopy[] = [
-      ...OWNED,
-      {
-        userCardId: "uc-a1",
-        cardId: "card-a",
-        name: "Wanted Dragon",
-        rarity: "epic",
-        imageUrl: null,
-        obtainedAt: "2026-01-01T00:00:00.000Z",
-        isListed: false,
-        ownedCount: 1,
-      },
-    ];
-    wrap(
-      <TradeRequestCreateForm
-        mode="choice"
-        wantedStreamerName="Chan"
-        wantableCards={WANTABLE}
-        ownedCopies={ownedWithSame}
-        allowedWantedCardIds={["card-a"]}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText(trJa("createRequestWantedCardLabel", { streamer: "Chan" })), { target: { value: "card-a" } });
-    const same = screen.getByRole("button", { name: /Wanted Dragon/ });
-    expect(same).toBeDisabled();
-    expect(same).toHaveTextContent(ja.createRequestSameCard);
-  });
-
-  it("restricts selectable wanted cards to allowedWantedCardIds", () => {
-    wrap(
-      <TradeRequestCreateForm
-        mode="choice"
-        wantedStreamerName="Chan"
-        wantableCards={WANTABLE}
-        ownedCopies={OWNED}
-        allowedWantedCardIds={[]}
-      />,
-    );
+  it("explains when the collection has no card to ask for", () => {
+    wrap(<TradeRequestCreateForm wantedStreamerName="Chan" wantableCards={[]} />);
     expect(screen.getByText(ja.createRequestNoWantedCards)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: ja.createRequestSubmit })).toBeDisabled();
   });
 
   it("shows localized API error copy from the error code", async () => {
     fetchMock.mockResolvedValue(jsonResponse(409, { code: "TRADE_REQUEST_LIMIT" }));
     wrap(
       <TradeRequestCreateForm
-        mode="open"
         wantedStreamerName="Chan"
         wantableCards={WANTABLE}
-        ownedCopies={[]}
       />,
     );
     fireEvent.change(screen.getByLabelText(trJa("createRequestWantedCardLabel", { streamer: "Chan" })), { target: { value: "card-a" } });
@@ -290,10 +149,8 @@ describe("TradeRequestCreateForm", () => {
   it("shows English wording in en locale", () => {
     wrap(
       <TradeRequestCreateForm
-        mode="open"
         wantedStreamerName="Chan"
         wantableCards={WANTABLE}
-        ownedCopies={[]}
       />,
       "en",
     );
@@ -317,12 +174,12 @@ describe("TradeRequestsView", () => {
     vi.unstubAllGlobals();
   });
 
-  it("lists open requests, candidates, owned counts, and my requests/proposals", () => {
+  it("lists open requests, owned counts, and my requests/proposals", () => {
     wrap(
       <TradeRequestsView
         page={1}
         hasMore={false}
-        openRequests={[request()]}
+        openRequests={[request({ mode: "open", choices: [] })]}
         myRequests={[request({ id: "req-mine", isOwnRequest: true, offeredStreamerId: null, offeredStreamer: null, mode: "open", choices: [] })]}
         myProposals={[proposal({ isOwnProposal: true })]}
       />,
@@ -334,12 +191,8 @@ describe("TradeRequestsView", () => {
       "/trade/new?kind=request",
     );
     expect(screen.getAllByText("Wanted Dragon").length).toBeGreaterThan(0);
-    expect(screen.getByText("Slime B")).toBeInTheDocument();
-    expect(screen.getByText("Goblin C")).toBeInTheDocument();
-    expect(screen.getByText(trJa("quantityBadge", { count: 2 }))).toBeInTheDocument();
     expect(screen.getByText(trJa("ownedCountBadge", { count: 2 }))).toBeInTheDocument();
-    expect(screen.getByText(ja.requestModeChoiceBadge)).toBeInTheDocument();
-    expect(screen.getByText(ja.requestModeOpenBadge)).toBeInTheDocument();
+    expect(screen.getAllByText(ja.requestModeOpenBadge)).toHaveLength(2);
     expect(screen.getByText(ja.requestOwnBadge)).toBeInTheDocument();
     expect(screen.getByText(ja.myProposalsTitle)).toBeInTheDocument();
     expect(screen.getByText("Card D")).toBeInTheDocument();
@@ -472,8 +325,105 @@ describe("TradeRequestDetailView", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("/api/trades/requests/req-1/accept");
-    expect(JSON.parse(init.body)).toMatchObject({ chosenPosition: 2 });
+    expect(JSON.parse(init.body)).toMatchObject({
+      chosenPosition: 2,
+      givenCardId: "card-a",
+    });
     expect(await screen.findByText(ja.confirmModalSuccess)).toBeInTheDocument();
+  });
+
+  it("choice: makes the acceptor pick which wanted card to give when several are offered", async () => {
+    const wantedOptions = [
+      { cardId: "card-a", card: CARD_A, canAccept: "yes" as const, ownedCount: 2 },
+      { cardId: "card-e", card: CARD_E, canAccept: "yes" as const, ownedCount: 1 },
+    ];
+    wrap(
+      <TradeRequestDetailView
+        detail={{
+          request: request({ wantedOptions, wantedOwnedCount: 2 }),
+          proposals: [],
+        }}
+        isLoggedIn
+        loginHref="/login"
+        proposalCatalog={null}
+      />,
+    );
+    // 複数渡せる場合は取り違えないよう、明示的に選ぶまで応じられない。
+    const acceptButton = screen.getByRole("button", { name: ja.requestAcceptChoiceButton });
+    expect(acceptButton).toBeDisabled();
+    expect(screen.getByText(ja.requestWantedOptionSelectPrompt)).toBeInTheDocument();
+
+    const wantedButton = screen.getByRole("button", { name: /Second Wanted/ });
+    fireEvent.click(wantedButton);
+    expect(wantedButton).toHaveAttribute("aria-pressed", "true");
+    expect(acceptButton).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Goblin C/ }));
+    fireEvent.click(acceptButton);
+    const dialog = await screen.findByRole("dialog", { name: ja.confirmModalTitle });
+    expect(within(dialog).getByText("Second Wanted")).toBeInTheDocument();
+    expect(within(dialog).getByText("Goblin C")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: ja.confirmModalSubmitButton }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toMatchObject({
+      chosenPosition: 2,
+      givenCardId: "card-e",
+    });
+  });
+
+  it("choice: preselects the only wanted card the acceptor can give", async () => {
+    const wantedOptions = [
+      { cardId: "card-a", card: CARD_A, canAccept: "not_owned" as const, ownedCount: 0 },
+      { cardId: "card-e", card: CARD_E, canAccept: "yes" as const, ownedCount: 1 },
+    ];
+    wrap(
+      <TradeRequestDetailView
+        detail={{
+          request: request({
+            wantedOptions,
+            wantedCardId: "card-e",
+            wantedCard: CARD_E,
+            wantedOwnedCount: 1,
+          }),
+          proposals: [],
+        }}
+        isLoggedIn
+        loginHref="/login"
+        proposalCatalog={null}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Second Wanted/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: ja.requestAcceptChoiceButton })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: ja.requestAcceptChoiceButton }));
+    const dialog = await screen.findByRole("dialog", { name: ja.confirmModalTitle });
+    expect(within(dialog).getByText("Second Wanted")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: ja.confirmModalSubmitButton }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toMatchObject({
+      chosenPosition: 1,
+      givenCardId: "card-e",
+    });
+  });
+
+  it("choice: is presented as a listing (title, back link, status and cancel wording)", async () => {
+    wrap(
+      <TradeRequestDetailView
+        detail={{ request: request({ isOwnRequest: true, canAccept: undefined }), proposals: [] }}
+        isLoggedIn
+        loginHref="/login"
+        proposalCatalog={null}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: ja.candidatesDetailTitle })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: new RegExp(ja.createFlowBackToHub) })).toHaveAttribute("href", "/trade");
+    expect(screen.getByText(ja.myTradesTabOpen)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: ja.cancelOfferModalConfirmButton }));
+    expect(window.confirm).toHaveBeenCalledWith(ja.cancelOfferConfirm);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls[0]![0]).toBe("/api/trades/requests/req-1/cancel");
   });
 
   it("choice: disables accept when not owned", () => {
