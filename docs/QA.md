@@ -16,6 +16,18 @@ npm run check:supabase-shutdown -- --require-open-next --require-aux-workers
 analysis dashboard は `analysis/` で `npm ci`, `npx tsc --noEmit`, `npm run build` を実行し、
 生成 bundle に旧 provider が含まれないことを CI で確認します。
 
+### 同じ内容への CI の省略
+
+`ci.yml` は、同じ git tree で過去7日以内に成功した test・build・PostgreSQL 17・i18n lint を
+省略します。省略された job は GitHub 上で skipped と表示されます。
+
+- 昇格PRや main への push で skipped になった job は、`Detect changed paths` のログにある
+  `already verified for tree <tree> = true` で、検証済みによる省略かどうかを確認します。
+  `false` で skipped なら、変更ファイルの判定による従来の skip です。
+- 昇格PR専用の `lint` と、base と比較する migration 順序チェックは省略しません。
+- 全 job をやり直すときは、run の「Re-run all jobs」を使います。再実行では記録を参照しません。
+- この省略は CI だけの扱いです。累積変更テストや実経路ゲートの省略根拠にはなりません。
+
 ## Preview 実経路ゲート
 
 下記の対応表のいずれかの行に該当する変更は preview へ配備し、対応表で決まる**すべての確認必須項目**を実行します。複数の経路にまたがる変更は項目番号の和集合とし、共有 DB/OAuth/Worker/queue の影響経路を特定できない場合は 1-7 をすべて対象にします。
