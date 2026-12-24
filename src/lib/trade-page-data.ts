@@ -1,5 +1,6 @@
 import { logger } from "@/lib/logger";
-import { listMyTradeOffers, type TradeCollectionSort } from "@/lib/trade";
+import type { TradeCollectionSort } from "@/lib/trade";
+import { listMyTradeListings } from "@/lib/trade-listings";
 import {
   listTradeCollections,
   type TradeCollectionSection,
@@ -46,7 +47,7 @@ export async function loadInitialOpenTradePage(
   twitchUserId: string,
 ): Promise<TradeListPage | null> {
   try {
-    const { offers, hasMore } = await listMyTradeOffers(twitchUserId, {
+    const { offers, hasMore } = await listMyTradeListings(twitchUserId, {
       status: "open",
       page: 1,
     });
@@ -84,7 +85,9 @@ export async function loadInitialTradeCollections(
 }
 
 /**
- * Server prefetch of the hub's trade-request tab: open requests visible to the
+ * Server prefetch of the hub's trade-request tab. 候補を並べる募集（choice）は
+ * 出品の一種としてトレードタブとマイトレードに出すので、ここでは提案を受け付ける
+ * 募集（open）だけを読む: open requests visible to the
  * viewer plus their own requests/proposals. On failure returns null so the tab
  * shows an error with a retry link instead of failing the whole hub page.
  */
@@ -100,8 +103,8 @@ export async function loadInitialTradeRequests(
 } | null> {
   try {
     const [open, mine] = await Promise.all([
-      listTradeRequests({ twitchUserId, page }),
-      listMyTradeRequests(twitchUserId),
+      listTradeRequests({ twitchUserId, page, mode: "open" }),
+      listMyTradeRequests(twitchUserId, "open"),
     ]);
     return {
       openRequests: open.requests,

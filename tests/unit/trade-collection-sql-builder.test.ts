@@ -83,4 +83,34 @@ describe("collection list SQL builder (#2079)", () => {
     expect(sql).toContain('"rn" <= $');
     expect(sql).toContain('"trade_auctions"."id" = "ranked_collection_auctions"."id"');
   });
+
+  it("merges regular and multi-candidate listings in SQL before paging", async () => {
+    const statements = primeRealBuilder();
+    const { listMyTradeListings, listTradeBoardListings, listTradeListingsByCollection } =
+      await import("@/lib/trade-listings");
+    const streamerId = "11111111-1111-4111-8111-111111111111";
+
+    const expectMerged = (count: number) => {
+      expect(statements).toHaveLength(count);
+      for (const sql of statements) {
+        expect(sql).toContain("union all");
+        expect(sql).toContain('from "trade_offers"');
+        expect(sql).toContain('from "trade_requests"');
+      }
+      statements.length = 0;
+    };
+
+    // 通常出品の行と候補つき出品の id を、同じページ範囲の SQL から1文ずつ読む。
+    await listTradeBoardListings({ streamerId, scope: "in_channel", page: 2, twitchUserId: "viewer-1" });
+    expectMerged(2);
+    await listMyTradeListings("viewer-1", { status: "open", page: 1 });
+    expectMerged(2);
+    await listTradeListingsByCollection({ twitchUserId: "viewer-1" });
+    expectMerged(2);
+
+    // 成立した候補つき出品は trade_offers の履歴行にあるので、合成しない。
+    await listMyTradeListings("viewer-1", { status: "completed", page: 1 });
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).not.toContain('from "trade_requests"');
+  });
 });

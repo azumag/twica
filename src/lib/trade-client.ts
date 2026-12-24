@@ -346,14 +346,11 @@ export function tradeCreateFlowPath(input: {
   give?: string | null;
   want?: string | null;
   offered?: string | null;
-  /** Request flow only: choice (pick candidates) / open (accept proposals). */
-  mode?: "choice" | "open" | null;
 }): string {
   const params = new URLSearchParams({ kind: input.kind });
   if (input.give) params.set("give", input.give);
   if (input.want) params.set("want", input.want);
   if (input.offered) params.set("offered", input.offered);
-  if (input.mode) params.set("mode", input.mode);
   return `/trade/new?${params.toString()}`;
 }
 

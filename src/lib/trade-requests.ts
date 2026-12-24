@@ -406,7 +406,37 @@ function cardVisibleSql(cardIdExpr: SQL, viewerUserId: SQL | null): SQL {
  * status = 'open' はここに含めない（詳細は当事者に終了済みも見せるため、呼び出し側で扱う）。
  */
 function requestPublicConditions(viewerUserId: SQL | null, withoutWantable: boolean): SQL[] {
-  const choiceGate = sql<boolean>`(
+  const choiceVisible = sql<boolean>`NOT EXISTS (
+    SELECT 1
+    FROM ${tradeRequestChoicesTable} AS req_choice_visible
+    WHERE req_choice_visible.request_id = ${qualifiedColumn(tradeRequestsTable.id)}
+      AND (
+        req_choice_visible.card_id IS NULL
+        OR NOT ${cardVisibleSql(sql`req_choice_visible.card_id`, viewerUserId)}
+      )
+  )`;
+  return [
+    ...wantedCardGates(withoutWantable),
+    cardVisibleSql(qualifiedColumn(tradeRequestsTable.wanted_card_id), viewerUserId),
+    or(
+      eq(tradeRequestsTable.mode, "open"),
+      and(eq(tradeRequestsTable.mode, "choice"), choiceGate(), choiceVisible)!,
+    )!,
+  ];
+}
+
+/** 求めるカード側の、閲覧者に依存しない条件。 */
+function wantedCardGates(withoutWantable: boolean): SQL[] {
+  return [
+    tradeEnabledGate(tradeRequestsTable.wanted_streamer_id),
+    cardIsActive(tradeRequestsTable.wanted_card_id),
+    cardIsWantable(tradeRequestsTable.wanted_card_id, withoutWantable),
+  ];
+}
+
+/** 候補側の、閲覧者に依存しない条件（候補の存在・トレード設定・交換対象の制限）。 */
+function choiceGate(): SQL {
+  return sql<boolean>`(
     EXISTS (
       SELECT 1
       FROM ${tradeRequestChoicesTable} AS req_choice_exists
@@ -450,24 +480,35 @@ function requestPublicConditions(viewerUserId: SQL | null, withoutWantable: bool
       )
     )
   )`;
-  const choiceVisible = sql<boolean>`NOT EXISTS (
-    SELECT 1
-    FROM ${tradeRequestChoicesTable} AS req_choice_visible
-    WHERE req_choice_visible.request_id = ${qualifiedColumn(tradeRequestsTable.id)}
-      AND (
-        req_choice_visible.card_id IS NULL
-        OR NOT ${cardVisibleSql(sql`req_choice_visible.card_id`, viewerUserId)}
-      )
-  )`;
+}
+
+/**
+ * 出品ボード・ハブのコレクション別一覧に並べる候補つき出品の条件。
+ * 募集一覧と同じ公開条件を使い、一覧に出たものは必ず詳細でも応じられるようにする。
+ */
+export function openChoiceListingConditions(
+  viewerUserId: SQL | null,
+  withoutWantable: boolean,
+): SQL[] {
   return [
-    tradeEnabledGate(tradeRequestsTable.wanted_streamer_id),
-    cardIsActive(tradeRequestsTable.wanted_card_id),
-    cardIsWantable(tradeRequestsTable.wanted_card_id, withoutWantable),
-    cardVisibleSql(qualifiedColumn(tradeRequestsTable.wanted_card_id), viewerUserId),
-    or(
-      eq(tradeRequestsTable.mode, "open"),
-      and(eq(tradeRequestsTable.mode, "choice"), choiceGate, choiceVisible)!,
-    )!,
+    eq(tradeRequestsTable.status, "open"),
+    eq(tradeRequestsTable.mode, "choice"),
+    ...requestPublicConditions(viewerUserId, withoutWantable),
+  ];
+}
+
+/**
+ * マイトレードに並べる、自分の候補つき出品の条件。成立したものは成立時に
+ * trade_offers へ履歴行が作られるので、二重に出ないよう除く。
+ */
+export function myChoiceListingConditions(
+  viewerUserId: SQL,
+  status?: TradeRequestStatus,
+): SQL[] {
+  return [
+    eq(tradeRequestsTable.requester_user_id, viewerUserId),
+    eq(tradeRequestsTable.mode, "choice"),
+    inArray(tradeRequestsTable.status, status ? [status] : ["open", "cancelled"]),
   ];
 }
 
@@ -657,9 +698,90 @@ function choiceDtoFromRow(row: TradeRequestChoiceRow): TradeRequestChoiceDto {
   };
 }
 
+function toRequestItem(
+  row: RequestListRow,
+  choicesByRequest: Map<string, TradeRequestChoiceRow[]>,
+) {
+  const dto = toRequestDtoBase(row, "list");
+  const choiceRows = choicesByRequest.get(row.request.id) ?? [];
+  const choices = choiceRows.map((choiceRow) => ({
+    row: choiceRow,
+    dto: choiceDtoFromRow(choiceRow),
+  }));
+  dto.choices = choices.map(({ dto: choice }) => choice);
+  return { dto, choices };
+}
+
 // -----------------------------------------------------------------------------
 // 一覧
 // -----------------------------------------------------------------------------
+
+/**
+ * 指定した id の候補つき出品を、出品一覧の行に必要な項目つきで返す。どの id を
+ * 出してよいかは、id を選んだ側の SQL（openChoiceListingConditions /
+ * myChoiceListingConditions）が既に判定している。
+ *
+ * tradeable はマイトレードの「応じられなくなった出品」の判定で、通常出品の
+ * tradeableStateFor と同じく、閲覧者に依存する可視性は含めない。
+ */
+export async function loadChoiceListings(
+  ids: readonly string[],
+  twitchUserId?: string,
+): Promise<Array<TradeRequestDto & { tradeable: boolean }>> {
+  if (ids.length === 0) return [];
+  const viewerUserId = twitchUserId ? viewerUserIdOf(twitchUserId) : null;
+  const [rows, choicesByRequest] = await Promise.all([
+    withTradeWantableColumnFallback((withoutWantable) =>
+      withDbRetry(
+        async () => {
+          const { db } = await getDb();
+          return db
+            .select({
+              ...requestListFields(viewerUserId),
+              acceptCounts: viewerUserId
+                ? copyCountsForCardSql(
+                    viewerUserId,
+                    qualifiedColumn(tradeRequestsTable.wanted_card_id),
+                  )
+                : sql<unknown>`NULL`,
+              tradeable: sql<boolean>`(
+                ${qualifiedColumn(tradeRequestsTable.status)} = 'open'
+                AND ${and(...wantedCardGates(withoutWantable), choiceGate())!}
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM ${tradeRequestChoicesTable} AS req_choice_active
+                  LEFT JOIN ${cardsTable} AS req_choice_card
+                    ON req_choice_card.id = req_choice_active.card_id
+                  WHERE req_choice_active.request_id = ${qualifiedColumn(tradeRequestsTable.id)}
+                    AND req_choice_card.is_active IS NOT TRUE
+                )
+              )`,
+            })
+            .from(tradeRequestsTable)
+            .leftJoin(requesterMeta, eq(requesterMeta.id, tradeRequestsTable.requester_user_id))
+            .leftJoin(acceptorMeta, eq(acceptorMeta.id, tradeRequestsTable.accepted_by_user_id))
+            .leftJoin(
+              wantedStreamerMeta,
+              eq(wantedStreamerMeta.id, tradeRequestsTable.wanted_streamer_id),
+            )
+            .leftJoin(
+              offeredStreamerMeta,
+              eq(offeredStreamerMeta.id, tradeRequestsTable.offered_streamer_id),
+            )
+            .where(inArray(tradeRequestsTable.id, [...ids]));
+        },
+        "trade-requests:choice-listings",
+        { idempotent: true },
+      ),
+    ),
+    loadChoicesByRequestIds(ids),
+  ]);
+  const masked = await maskRequestDtos(
+    rows.map((row) => toRequestItem(row, choicesByRequest)),
+    rows[0]?.viewerUserId ?? null,
+  );
+  return masked.map((dto, index) => ({ ...dto, tradeable: rows[index]!.tradeable === true }));
+}
 
 /**
  * 公開中の募集一覧（閲覧者が所持するコレクションを求めるもの）。
@@ -669,6 +791,8 @@ function choiceDtoFromRow(row: TradeRequestChoiceRow): TradeRequestChoiceDto {
 export async function listTradeRequests(input: {
   twitchUserId: string;
   streamerId?: string;
+  /** 指定した種類だけに絞る。募集タブは提案募集（open）だけを出す。 */
+  mode?: TradeRequestMode;
   page: number;
 }): Promise<{
   requests: TradeRequestDto[];
@@ -696,6 +820,7 @@ export async function listTradeRequests(input: {
         if (input.streamerId) {
           conditions.push(eq(tradeRequestsTable.wanted_streamer_id, input.streamerId));
         }
+        if (input.mode) conditions.push(eq(tradeRequestsTable.mode, input.mode));
         return db
           .select({
             ...requestListFields(viewerUserId),
@@ -731,16 +856,7 @@ export async function listTradeRequests(input: {
   const pageRows = hasMore ? rows.slice(0, TRADE_PAGE_SIZE) : rows;
   const viewerResolved = rows[0]?.viewerUserId ?? null;
   const choicesByRequest = await loadChoicesByRequestIds(pageRows.map((row) => row.request.id));
-  const items = pageRows.map((row) => {
-    const dto = toRequestDtoBase(row, "list");
-    const choiceRows = choicesByRequest.get(row.request.id) ?? [];
-    const choices = choiceRows.map((choiceRow) => ({
-      row: choiceRow,
-      dto: choiceDtoFromRow(choiceRow),
-    }));
-    dto.choices = choices.map(({ dto: choice }) => choice);
-    return { dto, choices };
-  });
+  const items = pageRows.map((row) => toRequestItem(row, choicesByRequest));
   const masked = await maskRequestDtos(items, viewerResolved);
   return { requests: masked, page: input.page, pageSize: TRADE_PAGE_SIZE, hasMore };
 }
@@ -749,7 +865,11 @@ export async function listTradeRequests(input: {
  * 閲覧者自身の募集（全 status・ゲートで絞らない）と、閲覧者が提案した
  * 提案一覧。キャンセル・提案取り下げの導線に使う。
  */
-export async function listMyTradeRequests(twitchUserId: string): Promise<{
+export async function listMyTradeRequests(
+  twitchUserId: string,
+  /** 指定した種類の募集だけに絞る。提案一覧には影響しない。 */
+  mode?: TradeRequestMode,
+): Promise<{
   requests: TradeRequestDto[];
   proposals: TradeRequestProposalDto[];
 }> {
@@ -772,7 +892,10 @@ export async function listMyTradeRequests(twitchUserId: string): Promise<{
           eq(offeredStreamerMeta.id, tradeRequestsTable.offered_streamer_id),
         )
         // オファー（mode='offer'）は同じ表に入るが、専用の画面で扱う。
-        .where(and(eq(tradeRequestsTable.requester_user_id, viewerUserId), notDirectOffer))
+        .where(and(
+          eq(tradeRequestsTable.requester_user_id, viewerUserId),
+          mode ? eq(tradeRequestsTable.mode, mode) : notDirectOffer,
+        ))
         // 進行中（open）を必ず先頭に残す。終了済みが50件を超えても
         // キャンセルが必要な自分の募集が一覧から押し出されないようにする。
         .orderBy(
@@ -790,16 +913,7 @@ export async function listMyTradeRequests(twitchUserId: string): Promise<{
   const resolvedViewer =
     requestRows[0]?.viewerUserId ?? (await resolveTradeUserId(twitchUserId));
   const choicesByRequest = await loadChoicesByRequestIds(requestRows.map((row) => row.request.id));
-  const requestItems = requestRows.map((row) => {
-    const dto = toRequestDtoBase(row, "list");
-    const choiceRows = choicesByRequest.get(row.request.id) ?? [];
-    const choices = choiceRows.map((choiceRow) => ({
-      row: choiceRow,
-      dto: choiceDtoFromRow(choiceRow),
-    }));
-    dto.choices = choices.map(({ dto: choice }) => choice);
-    return { dto, choices };
-  });
+  const requestItems = requestRows.map((row) => toRequestItem(row, choicesByRequest));
   const requests = await maskRequestDtos(requestItems, resolvedViewer);
 
   const proposalData = await loadProposalRows({

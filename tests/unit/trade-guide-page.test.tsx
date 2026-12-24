@@ -193,11 +193,12 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
     );
     expect(text).toContain(fill(page.directOffer.rules.limit, { maxOpen: TRADE_REQUEST_MAX_OPEN }));
     expect(text).toContain(
-      fill(page.request.steps.cards.description, {
+      fill(page.offer.candidates.description, {
         maxChoices: TRADE_REQUEST_MAX_CHOICES,
         maxChoiceQuantity: TRADE_REQUEST_MAX_CHOICE_QUANTITY,
       }),
     );
+    expect(text).toContain(fill(page.offer.rules.candidates, { maxOpen: TRADE_REQUEST_MAX_OPEN }));
     expect(text).toContain(fill(page.request.rules.limit, { maxOpen: TRADE_REQUEST_MAX_OPEN }));
     expect(text).toContain(
       fill(page.request.rules.proposals, {
@@ -347,8 +348,8 @@ describe.each(["ja", "en"] as const)("/guide/trade (%s)", (locale) => {
     expect(numberOf(container.querySelector("section#offer ol")!)).toEqual(["1", "2", "3", "4"]);
     // direct offer: collection → wanted card → partner → candidates
     expect(numberOf(container.querySelector("section#directOffer ol")!)).toEqual(["1", "2", "3", "4"]);
-    // request: open the tab → how to ask → cards
-    expect(numberOf(container.querySelector("section#request ol")!)).toEqual(["1", "2", "3"]);
+    // request: open the tab → wanted card
+    expect(numberOf(container.querySelector("section#request ol")!)).toEqual(["1", "2"]);
     // auction: [0] is the timeline (no number badges), then the seller and bidder flows
     const auctionLists = [...container.querySelectorAll("section#auction ol")];
     expect(auctionLists).toHaveLength(3);

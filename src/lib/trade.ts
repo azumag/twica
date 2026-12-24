@@ -22,6 +22,7 @@ import {
   cardTradeSettings as cardTradeSettingsTable,
   streamers as streamersTable,
   tradeOffers as tradeOffersTable,
+  tradeRequests as tradeRequestsTable,
   tradeWantedAllowlistItems as tradeWantedAllowlistItemsTable,
   tradeWantedAllowlistRules as tradeWantedAllowlistRulesTable,
   userCards as userCardsTable,
@@ -915,6 +916,14 @@ export type TradeUserSummary = {
 
 type TradeOfferRow = typeof tradeOffersTable.$inferSelect;
 
+/** 候補つき出品の候補1種類。cardId が null なら、カードの定義が削除されている。 */
+export type TradeListingCandidate = {
+  position: number;
+  cardId: string | null;
+  quantity: number;
+  card: TradeCardSnapshot;
+};
+
 export type TradeOfferDto = {
   id: string;
   /**
@@ -930,6 +939,14 @@ export type TradeOfferDto = {
   wantedStreamerId: string;
   offeredCard: TradeCardSnapshot;
   wantedCard: TradeCardSnapshot;
+  /**
+   * 渡すカードの候補が2種類以上ある出品（候補つき出品）だけに付く。応じる人は
+   * この中から1種類を選ぶ。保存先は trade_offers ではなく trade_requests
+   * （mode='choice'）なので、id は募集の id であり、応じる・取り消す API も
+   * /api/trades/requests/[id] 側を使う。offeredCard / offeredQuantity には
+   * 先頭の候補が入る（この項目を知らない古い画面でも行を描けるようにするため）。
+   */
+  candidates?: TradeListingCandidate[];
   isCrossChannel: boolean;
   /** Copies of the offered card the acceptor receives (1..TRADE_MAX_OFFERED_QUANTITY). */
   offeredQuantity: number;
@@ -2060,52 +2077,130 @@ function openOfferConditions(
   ];
 }
 
-export async function listTradeOffers(input: {
+// -----------------------------------------------------------------------------
+// 候補つき出品（trade_requests の mode='choice'）を通常出品と同じ一覧に並べる
+//
+// 利用者から見れば、候補が複数ある出品も「出品」の一種なので、1つの一覧に新着順で
+// 混ぜて出す。保存先の表が違うため、まず両方の表の (id, created_at) を UNION ALL して
+// 1ページ分の id を SQL で決め（下の *ListingPage / rankTradePlacements）、行の中身は
+// それぞれの既存の読み取り（条件・マスクを含む）で取る。片方ずつページ分けしてから
+// 混ぜると、件数・hasMore・並びがページをまたいでずれるため。
+//
+// trade-requests.ts はこのモジュールを import しているので、循環 import を避けるため
+// 候補つき出品側の条件は引数（ChoiceListingConditions）で受け取る。両方を組み合わせる
+// のは trade-listings.ts。引数を渡さない呼び出しは通常出品だけを返す（従来と同じ SQL）。
+// -----------------------------------------------------------------------------
+
+type TradeDb = Awaited<ReturnType<typeof getDb>>["db"];
+
+/** 一覧に出す候補つき出品（trade_requests の行）の WHERE 条件を組み立てる関数。 */
+export type ChoiceListingConditions = (withoutWantable: boolean) => SQL[];
+
+export type TradeBoardListInput = {
   streamerId: string;
   scope: TradeScope;
   wantedCardId?: string;
   offeredCardId?: string;
   page: number;
   twitchUserId?: string;
-}) {
+};
+
+function boardOfferConditions(input: TradeBoardListInput, withoutWantable: boolean): SQL[] {
+  const viewerUserId = input.twitchUserId ? viewerUserIdOf(input.twitchUserId) : null;
+  const conditions: SQL[] = [...openOfferConditions(viewerUserId, withoutWantable)];
+
+  if (input.scope === "cross_channel") {
+    conditions.push(
+      eq(tradeOffersTable.is_cross_channel, true),
+      or(
+        eq(tradeOffersTable.offered_streamer_id, input.streamerId),
+        eq(tradeOffersTable.wanted_streamer_id, input.streamerId),
+      )!,
+    );
+  } else {
+    conditions.push(
+      eq(tradeOffersTable.is_cross_channel, false),
+      eq(tradeOffersTable.offered_streamer_id, input.streamerId),
+    );
+  }
+
+  if (input.wantedCardId) {
+    conditions.push(eq(tradeOffersTable.wanted_card_id, input.wantedCardId));
+  }
+  if (input.offeredCardId) {
+    conditions.push(eq(tradeOffersTable.offered_card_id, input.offeredCardId));
+  }
+  return conditions;
+}
+
+/**
+ * 通常出品と候補つき出品を合わせた1ページ分の id（hasMore 判定用に1件多い）。
+ * どちらの id も uuid なので、表の区別は持たず、読む側が自分の表と突き合わせる。
+ */
+function mergedListingPage(
+  db: TradeDb,
+  offerWhere: SQL,
+  choiceWhere: SQL,
+  page: number,
+) {
+  const listings = db
+    .select({ id: tradeOffersTable.id, createdAt: tradeOffersTable.created_at })
+    .from(tradeOffersTable)
+    .where(offerWhere)
+    .unionAll(
+      db
+        .select({ id: tradeRequestsTable.id, createdAt: tradeRequestsTable.created_at })
+        .from(tradeRequestsTable)
+        .where(choiceWhere),
+    )
+    .as("merged_listings");
+  return db
+    .select({ id: listings.id, createdAt: listings.createdAt })
+    .from(listings)
+    .orderBy(desc(listings.createdAt), desc(listings.id))
+    .limit(TRADE_PAGE_SIZE + 1)
+    .offset((page - 1) * TRADE_PAGE_SIZE)
+    .as("listing_page");
+}
+
+export function boardListingPage(
+  db: TradeDb,
+  input: TradeBoardListInput,
+  withoutWantable: boolean,
+  choiceConditions: ChoiceListingConditions,
+) {
+  return mergedListingPage(
+    db,
+    and(...boardOfferConditions(input, withoutWantable))!,
+    and(...choiceConditions(withoutWantable))!,
+    input.page,
+  );
+}
+
+/**
+ * 出品ボードの1ページ。choiceConditions を渡すと、候補つき出品と合わせた1ページの
+ * うち通常出品の行だけを、切り詰めずに返す（合成と hasMore の判定は trade-listings.ts）。
+ */
+export async function listTradeOffers(
+  input: TradeBoardListInput,
+  choiceConditions?: ChoiceListingConditions,
+) {
   const viewerUserId = input.twitchUserId ? viewerUserIdOf(input.twitchUserId) : null;
 
   // The shared conditions are rebuilt inside the deploy-window closures so
   // that one request keeps a single fallback decision (cardIsWantable reads
   // cards.trade_wantable). The item columns are only read by the mask below,
   // which owns its own fallback (C3b).
-  const conditionsFor = (withoutWantable: boolean) => {
-    const conditions = [
-      ...openOfferConditions(viewerUserId, withoutWantable),
-    ];
-
-    if (input.scope === "cross_channel") {
-      conditions.push(
-        eq(tradeOffersTable.is_cross_channel, true),
-        or(
-          eq(tradeOffersTable.offered_streamer_id, input.streamerId),
-          eq(tradeOffersTable.wanted_streamer_id, input.streamerId),
-        )!,
-      );
-    } else {
-      conditions.push(
-        eq(tradeOffersTable.is_cross_channel, false),
-        eq(tradeOffersTable.offered_streamer_id, input.streamerId),
-      );
-    }
-
-    if (input.wantedCardId) {
-      conditions.push(eq(tradeOffersTable.wanted_card_id, input.wantedCardId));
-    }
-    if (input.offeredCardId) {
-      conditions.push(eq(tradeOffersTable.offered_card_id, input.offeredCardId));
-    }
-    return conditions;
+  const conditionsFor = (db: TradeDb, withoutWantable: boolean): SQL[] => {
+    if (!choiceConditions) return boardOfferConditions(input, withoutWantable);
+    const listingPage = boardListingPage(db, input, withoutWantable, choiceConditions);
+    return [inArray(tradeOffersTable.id, db.select({ id: listingPage.id }).from(listingPage))];
   };
 
   // Single statement (previously user lookup → page → metadata → canAccept,
   // i.e. 4 sequential round trips for a logged-in viewer).
-  const offset = (input.page - 1) * TRADE_PAGE_SIZE;
+  // 合成した一覧では、ページの範囲は listing_page が既に決めている。
+  const offset = choiceConditions ? 0 : (input.page - 1) * TRADE_PAGE_SIZE;
   // #1791: canAccept reads the copy locks (copyCountsFor), hence the
   // outermost auction-schema fallback (only reachable for a logged-in viewer).
   const rows: OfferListRow[] = await withTradeAuctionSchemaFallback((withoutAuctions) =>
@@ -2124,7 +2219,7 @@ export async function listTradeOffers(input: {
         .leftJoin(wantedStreamerMeta, eq(wantedStreamerMeta.id, tradeOffersTable.wanted_streamer_id))
         .leftJoin(offererMeta, eq(offererMeta.id, tradeOffersTable.offerer_user_id))
         .leftJoin(acceptorMeta, eq(acceptorMeta.id, tradeOffersTable.accepted_by_user_id))
-        .where(and(...conditionsFor(withoutWantable)))
+        .where(and(...conditionsFor(db, withoutWantable)))
         .orderBy(desc(tradeOffersTable.created_at), desc(tradeOffersTable.id))
         .limit(TRADE_PAGE_SIZE + 1)
         .offset(offset);
@@ -2133,7 +2228,7 @@ export async function listTradeOffers(input: {
     { idempotent: true },
   )));
 
-  const hasMore = rows.length > TRADE_PAGE_SIZE;
+  const hasMore = !choiceConditions && rows.length > TRADE_PAGE_SIZE;
   const pageRows = hasMore ? rows.slice(0, TRADE_PAGE_SIZE) : rows;
   return {
     offers: await maskOfferListCards(
@@ -2163,6 +2258,133 @@ type CollectionOfferRow = OfferListRow & {
   /** MAX(timestamptz): raw SQL bypasses the column decoder (see toIsoTimestamp). */
   latestCreatedAt: string | Date;
 };
+
+type TradeCollectionListInput = {
+  twitchUserId: string;
+  /** undefined: 所持する全コレクションの先頭 TRADE_COLLECTION_PREVIEW_SIZE 件。 */
+  streamerId?: string;
+  /** streamerId 指定時のみ使う（1始まり）。 */
+  page?: number;
+};
+
+/**
+ * 配置先（コレクション）ごとの順位と件数。listTradeOffersByCollection と、
+ * 候補つき出品の行を読む trade-listings.ts が同じものを使う（順位・total の一致のため）。
+ */
+export function rankTradePlacements(
+  db: TradeDb,
+  input: TradeCollectionListInput,
+  withoutWantable: boolean,
+  choiceConditions?: ChoiceListingConditions,
+) {
+  const page = input.page ?? 1;
+  const offset = (page - 1) * TRADE_PAGE_SIZE;
+  const conditions = openOfferConditions(viewerUserIdOf(input.twitchUserId), withoutWantable);
+  const choicePlacement = (
+    streamerColumn:
+      | typeof tradeRequestsTable.offered_streamer_id
+      | typeof tradeRequestsTable.wanted_streamer_id,
+    extra: SQL[],
+  ) =>
+    db
+      .select({
+        offerId: tradeRequestsTable.id,
+        // offered_streamer_id は提案募集のために NULL を許すが、候補つき出品では必ず入る
+        // （trade_requests_mode_streamer 制約）。
+        placementStreamerId: sql<string>`${qualifiedColumn(streamerColumn)}`.as("placement_streamer_id"),
+        createdAt: tradeRequestsTable.created_at,
+      })
+      .from(tradeRequestsTable)
+      .where(and(
+        ...(choiceConditions?.(withoutWantable) ?? []),
+        ...extra,
+        placementIsCollected(streamerColumn, input.twitchUserId),
+        ...(input.streamerId ? [eq(streamerColumn, input.streamerId)] : []),
+      ));
+
+  // 分岐1: offered 側が所持コレクション（in-channel も cross も含む）。
+  const offeredPlacement = db
+    .select({
+      offerId: tradeOffersTable.id,
+      placementStreamerId: tradeOffersTable.offered_streamer_id,
+      createdAt: tradeOffersTable.created_at,
+    })
+    .from(tradeOffersTable)
+    .where(and(
+      ...conditions,
+      placementIsCollected(tradeOffersTable.offered_streamer_id, input.twitchUserId),
+      // Push the single-collection filter below the window so expanding
+      // one collection does not rank every collection first.
+      ...(input.streamerId
+        ? [eq(tradeOffersTable.offered_streamer_id, input.streamerId)]
+        : []),
+    ));
+
+  // 分岐2: cross の wanted 側が所持コレクション。offered 側も所持して
+  // いる場合は分岐1と両方に出る（要件どおり両方の下に表示）。
+  const wantedPlacement = db
+    .select({
+      offerId: tradeOffersTable.id,
+      placementStreamerId: tradeOffersTable.wanted_streamer_id,
+      createdAt: tradeOffersTable.created_at,
+    })
+    .from(tradeOffersTable)
+    .where(and(
+      ...conditions,
+      eq(tradeOffersTable.is_cross_channel, true),
+      ne(tradeOffersTable.wanted_streamer_id, tradeOffersTable.offered_streamer_id),
+      placementIsCollected(tradeOffersTable.wanted_streamer_id, input.twitchUserId),
+      ...(input.streamerId
+        ? [eq(tradeOffersTable.wanted_streamer_id, input.streamerId)]
+        : []),
+    ));
+
+  // 候補つき出品も同じ規則（渡す側＋クロスの求める側）で配置する。
+  const placed = (
+    choiceConditions
+      ? offeredPlacement.unionAll(wantedPlacement).unionAll(
+          choicePlacement(tradeRequestsTable.offered_streamer_id, []),
+        ).unionAll(
+          choicePlacement(tradeRequestsTable.wanted_streamer_id, [
+            ne(tradeRequestsTable.wanted_streamer_id, tradeRequestsTable.offered_streamer_id),
+          ]),
+        )
+      : offeredPlacement.unionAll(wantedPlacement)
+  ).as("placed_collection_offers");
+
+  // 分岐をまたいだ後に順位と件数を付ける。ORDER BY の第2キー id で
+  // 同時刻でも順位が決定的になる。
+  const ranked = db
+    .select({
+      offerId: placed.offerId,
+      placementStreamerId: placed.placementStreamerId,
+      rn: sql<number>`row_number() OVER (
+        PARTITION BY ${placed.placementStreamerId}
+        ORDER BY ${placed.createdAt} DESC, ${placed.offerId} DESC
+      )`.mapWith(Number).as("rn"),
+      total: sql<number>`count(*) OVER (
+        PARTITION BY ${placed.placementStreamerId}
+      )`.mapWith(Number).as("total"),
+      // 生 SQL は Drizzle の列デコーダを通らない。実値は Date になりうる
+      // ため string | Date とし、DTO へ渡す前に toIsoTimestamp でそろえる。
+      latestCreatedAt: sql<string | Date>`max(${placed.createdAt}) OVER (
+        PARTITION BY ${placed.placementStreamerId}
+      )`.as("latestCreatedAt"),
+    })
+    .from(placed)
+    .as("ranked_collection_offers");
+
+  const rankedConditions = input.streamerId
+    ? [
+      eq(ranked.placementStreamerId, input.streamerId),
+      // 2ページ目以降は rn をページ範囲に絞る。
+      ...(page > 1 ? [gt(ranked.rn, offset)] : []),
+      lte(ranked.rn, offset + TRADE_PAGE_SIZE),
+    ]
+    : [lte(ranked.rn, TRADE_COLLECTION_PREVIEW_SIZE)];
+
+  return { ranked, rankedConditions };
+}
 
 /**
  * ハブのコレクション別出品一覧 (#2079)。
@@ -2199,94 +2421,22 @@ type CollectionOfferRow = OfferListRow & {
  * ending_soon は無視する）。レアリティ順はカスタムレアリティ (#2029) に
  * 全体共通の順序が無いため作らない。
  */
-export async function listTradeOffersByCollection(input: {
-  twitchUserId: string;
-  /** undefined: 所持する全コレクションの先頭 TRADE_COLLECTION_PREVIEW_SIZE 件。 */
-  streamerId?: string;
-  /** streamerId 指定時のみ使う（1始まり）。 */
-  page?: number;
-}): Promise<TradeCollectionOfferGroup[]> {
+export async function listTradeOffersByCollection(
+  input: TradeCollectionListInput,
+  choiceConditions?: ChoiceListingConditions,
+): Promise<TradeCollectionOfferGroup[]> {
   const viewerUserId = viewerUserIdOf(input.twitchUserId);
-  const page = input.page ?? 1;
-  const offset = (page - 1) * TRADE_PAGE_SIZE;
 
   const rows: CollectionOfferRow[] = await withTradeAuctionSchemaFallback((withoutAuctions) =>
     withTradeWantableColumnFallback((withoutWantable) => withDbRetry(
     async () => {
       const { db } = await getDb();
-      const conditions = openOfferConditions(viewerUserId, withoutWantable);
-
-      // 分岐1: offered 側が所持コレクション（in-channel も cross も含む）。
-      const offeredPlacement = db
-        .select({
-          offerId: tradeOffersTable.id,
-          placementStreamerId: tradeOffersTable.offered_streamer_id,
-          createdAt: tradeOffersTable.created_at,
-        })
-        .from(tradeOffersTable)
-        .where(and(
-          ...conditions,
-          placementIsCollected(tradeOffersTable.offered_streamer_id, input.twitchUserId),
-          // Push the single-collection filter below the window so expanding
-          // one collection does not rank every collection first.
-          ...(input.streamerId
-            ? [eq(tradeOffersTable.offered_streamer_id, input.streamerId)]
-            : []),
-        ));
-
-      // 分岐2: cross の wanted 側が所持コレクション。offered 側も所持して
-      // いる場合は分岐1と両方に出る（要件どおり両方の下に表示）。
-      const wantedPlacement = db
-        .select({
-          offerId: tradeOffersTable.id,
-          placementStreamerId: tradeOffersTable.wanted_streamer_id,
-          createdAt: tradeOffersTable.created_at,
-        })
-        .from(tradeOffersTable)
-        .where(and(
-          ...conditions,
-          eq(tradeOffersTable.is_cross_channel, true),
-          ne(tradeOffersTable.wanted_streamer_id, tradeOffersTable.offered_streamer_id),
-          placementIsCollected(tradeOffersTable.wanted_streamer_id, input.twitchUserId),
-          ...(input.streamerId
-            ? [eq(tradeOffersTable.wanted_streamer_id, input.streamerId)]
-            : []),
-        ));
-
-      const placed = offeredPlacement
-        .unionAll(wantedPlacement)
-        .as("placed_collection_offers");
-
-      // 分岐をまたいだ後に順位と件数を付ける。ORDER BY の第2キー id で
-      // 同時刻でも順位が決定的になる。
-      const ranked = db
-        .select({
-          offerId: placed.offerId,
-          placementStreamerId: placed.placementStreamerId,
-          rn: sql<number>`row_number() OVER (
-            PARTITION BY ${placed.placementStreamerId}
-            ORDER BY ${placed.createdAt} DESC, ${placed.offerId} DESC
-          )`.mapWith(Number).as("rn"),
-          total: sql<number>`count(*) OVER (
-            PARTITION BY ${placed.placementStreamerId}
-          )`.mapWith(Number).as("total"),
-          // 生 SQL は Drizzle の列デコーダを通らない。実値は Date になりうる
-          // ため string | Date とし、DTO へ渡す前に toIsoTimestamp でそろえる。
-          latestCreatedAt: sql<string | Date>`max(${placed.createdAt}) OVER (
-            PARTITION BY ${placed.placementStreamerId}
-          )`.as("latestCreatedAt"),
-        })
-        .from(placed)
-        .as("ranked_collection_offers");
-
-      const rankedConditions = input.streamerId
-        ? [
-          eq(ranked.placementStreamerId, input.streamerId),
-          // 2ページ目以降は rn をページ範囲に絞る。
-          ...(page > 1 ? [gt(ranked.rn, offset)] : []),
-          lte(ranked.rn, offset + TRADE_PAGE_SIZE),
-        ]
-        : [lte(ranked.rn, TRADE_COLLECTION_PREVIEW_SIZE)];
+      const { ranked, rankedConditions } = rankTradePlacements(
+        db,
+        input,
+        withoutWantable,
+        choiceConditions,
+      );
 
       return db
         .select({
@@ -2344,6 +2494,34 @@ export async function listTradeOffersByCollection(input: {
   return [...groups.values()];
 }
 
+function myOfferCondition(twitchUserId: string, status?: TradeOfferStatus): SQL {
+  const viewerUserId = viewerUserIdOf(twitchUserId);
+  // An unknown user resolves to NULL and therefore matches no row (the
+  // previous explicit "user not found → empty page" branch).
+  const participantCondition = or(
+    eq(tradeOffersTable.offerer_user_id, viewerUserId),
+    eq(tradeOffersTable.accepted_by_user_id, viewerUserId),
+  )!;
+  return status
+    ? and(participantCondition, eq(tradeOffersTable.status, status))!
+    : participantCondition;
+}
+
+export function myListingPage(
+  db: TradeDb,
+  twitchUserId: string,
+  options: { status?: TradeOfferStatus; page?: number },
+  withoutWantable: boolean,
+  choiceConditions: ChoiceListingConditions,
+) {
+  return mergedListingPage(
+    db,
+    myOfferCondition(twitchUserId, options.status),
+    and(...choiceConditions(withoutWantable))!,
+    options.page ?? 1,
+  );
+}
+
 /**
  * The viewer's own trade history: offers they listed plus offers they
  * accepted. Unlike the public board this is NOT filtered by visibility,
@@ -2353,19 +2531,11 @@ export async function listTradeOffersByCollection(input: {
 export async function listMyTradeOffers(
   twitchUserId: string,
   options: { status?: TradeOfferStatus; page?: number } = {},
+  /** listTradeOffers と同じ。渡すと、合成した1ページのうち通常出品の行だけを返す。 */
+  choiceConditions?: ChoiceListingConditions,
 ) {
   const page = options.page ?? 1;
   const viewerUserId = viewerUserIdOf(twitchUserId);
-
-  // An unknown user resolves to NULL and therefore matches no row (the
-  // previous explicit "user not found → empty page" branch).
-  const participantCondition = or(
-    eq(tradeOffersTable.offerer_user_id, viewerUserId),
-    eq(tradeOffersTable.accepted_by_user_id, viewerUserId),
-  )!;
-  const where = options.status
-    ? and(participantCondition, eq(tradeOffersTable.status, options.status))
-    : participantCondition;
 
   // Bounded page (LIMIT pageSize+1 for hasMore). History grows without bound
   // for active traders, so an unpaged SELECT would eventually exceed Worker
@@ -2373,11 +2543,16 @@ export async function listMyTradeOffers(
   // metadata, 3 sequential round trips); `tradeableState` rides along in the
   // same SELECT list as one boolean expression, so the flag costs no extra
   // round trip.
-  const offset = (page - 1) * TRADE_PAGE_SIZE;
+  const offset = choiceConditions ? 0 : (page - 1) * TRADE_PAGE_SIZE;
   const rows: OfferListRow[] = await withTradeWantableColumnFallback((withoutWantable) =>
     withDbRetry(
     async () => {
       const { db } = await getDb();
+      let where = myOfferCondition(twitchUserId, options.status);
+      if (choiceConditions) {
+        const listingPage = myListingPage(db, twitchUserId, options, withoutWantable, choiceConditions);
+        where = inArray(tradeOffersTable.id, db.select({ id: listingPage.id }).from(listingPage));
+      }
       return db
         .select({
           ...offerListFields(viewerUserId),
@@ -2397,7 +2572,7 @@ export async function listMyTradeOffers(
     { idempotent: true },
   ));
 
-  const hasMore = rows.length > TRADE_PAGE_SIZE;
+  const hasMore = !choiceConditions && rows.length > TRADE_PAGE_SIZE;
   const pageRows = hasMore ? rows.slice(0, TRADE_PAGE_SIZE) : rows;
   // /mine is not exempt from the item mask. The row exemption below (the viewer
   // chose/received these cards, so no visibility WHERE) is about which offers

@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => {
     // src/lib/trade.ts
     acceptTradeOffer: vi.fn(),
     getTradeOfferAuditParticipants: vi.fn(),
-    listTradeOffers: vi.fn(),
+    listTradeBoardListings: vi.fn(),
     createTradeOffer: vi.fn(),
     cancelTradeOffer: vi.fn(),
     // src/lib/trade-auction.ts
@@ -43,9 +43,11 @@ vi.mock("@/lib/trade", () => ({
   TRADE_MAX_OFFERED_QUANTITY: 200,
   acceptTradeOffer: mocks.acceptTradeOffer,
   getTradeOfferAuditParticipants: mocks.getTradeOfferAuditParticipants,
-  listTradeOffers: mocks.listTradeOffers,
   createTradeOffer: mocks.createTradeOffer,
   cancelTradeOffer: mocks.cancelTradeOffer,
+}));
+vi.mock("@/lib/trade-listings", () => ({
+  listTradeBoardListings: mocks.listTradeBoardListings,
 }));
 vi.mock("@/lib/trade-auction", () => ({
   TRADE_AUCTION_DURATIONS_HOURS: [24, 72, 168],
@@ -141,7 +143,7 @@ beforeEach(() => {
     givenUserCardId: USER_CARD_ID,
     idempotentReplay: false,
   });
-  mocks.listTradeOffers.mockResolvedValue({ offers: [], page: 1, pageSize: 20, hasMore: false });
+  mocks.listTradeBoardListings.mockResolvedValue({ offers: [], page: 1, pageSize: 20, hasMore: false });
   mocks.createTradeOffer.mockResolvedValue({
     kind: "ok",
     offer: createOfferRow(),
@@ -249,7 +251,7 @@ describe("GET /api/trades (#2061)", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.listTradeOffers).toHaveBeenCalledWith({
+    expect(mocks.listTradeBoardListings).toHaveBeenCalledWith({
       streamerId: STREAMER_ID,
       scope: "cross_channel",
       wantedCardId: WANTED_CARD_ID,

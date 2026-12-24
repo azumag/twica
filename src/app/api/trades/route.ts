@@ -3,11 +3,11 @@ import { type NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import {
   createTradeOffer,
-  listTradeOffers,
   TRADE_MAX_WANTED_QUANTITY,
   type TradeCreateErrorCode,
   type TradeScope,
 } from "@/lib/trade";
+import { listTradeBoardListings } from "@/lib/trade-listings";
 import {
   authorizeTradeWrite,
   limitTradeRead,
@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json(
-      await listTradeOffers({
+      await listTradeBoardListings({
         streamerId,
         scope,
         wantedCardId,

@@ -4,6 +4,7 @@ import { useId, useRef } from "react";
 import { useTranslations } from "next-intl";
 import type { TradeOfferDto } from "@/lib/trade";
 import { viewerSides } from "@/lib/trade-client";
+import TradeCandidateList from "./TradeCandidateList";
 import TradeCardSummary from "./TradeCardSummary";
 import TradeDialog from "./TradeDialog";
 
@@ -48,12 +49,16 @@ export default function TradeCancelModal({ offer, onConfirm, onClose }: TradeCan
       </h2>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
-          <TradeCardSummary
-            card={give.card}
-            deleted={give.deleted}
-            quantity={give.quantity}
-            label={t("myTradesGive")}
-          />
+          {offer.candidates ? (
+            <TradeCandidateList candidates={offer.candidates} label={t("myTradesGive")} />
+          ) : (
+            <TradeCardSummary
+              card={give.card}
+              deleted={give.deleted}
+              quantity={give.quantity}
+              label={t("myTradesGive")}
+            />
+          )}
         </div>
         <span
           role="img"

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   listWantableCards: vi.fn(),
   listTradeableOwnedCopies: vi.fn(),
   listCrossTradePartnerStreamers: vi.fn(),
-  listMyTradeOffers: vi.fn(),
+  listMyTradeListings: vi.fn(),
   listTradeRequests: vi.fn(),
   listMyTradeRequests: vi.fn(),
   countPendingDirectOffers: vi.fn(),
@@ -62,13 +62,13 @@ vi.mock("@/lib/trade", () => ({
   listWantableCards: mocks.listWantableCards,
   listTradeableOwnedCopies: mocks.listTradeableOwnedCopies,
   listCrossTradePartnerStreamers: mocks.listCrossTradePartnerStreamers,
-  listMyTradeOffers: mocks.listMyTradeOffers,
   // The hub parses ?sort= before loading the collection section (#2079).
   parseTradeCollectionSort: (value: string | string[] | undefined) =>
     value === "ending_soon" ? "ending_soon" : "newest",
 }));
 // The detail page passes TRADE_MAX_BID_QUANTITY (#1791); the real module
 // pulls in the DB layer, so the value is mirrored here.
+vi.mock("@/lib/trade-listings", () => ({ listMyTradeListings: mocks.listMyTradeListings }));
 vi.mock("@/lib/trade-auction", () => ({ TRADE_MAX_BID_QUANTITY: 10 }));
 // The detail page loads the exchange-target restriction map (the offered card's streamer's list).
 vi.mock("@/lib/trade-wanted-restrictions", () => ({
@@ -246,7 +246,7 @@ beforeEach(() => {
   ]);
   mocks.listTradeableOwnedCopies.mockResolvedValue([]);
   mocks.listCrossTradePartnerStreamers.mockResolvedValue([]);
-  mocks.listMyTradeOffers.mockResolvedValue({ offers: [], page: 1, pageSize: 20, hasMore: false });
+  mocks.listMyTradeListings.mockResolvedValue({ offers: [], page: 1, pageSize: 20, hasMore: false });
   mocks.listTradeRequests.mockResolvedValue({
     requests: [],
     page: 1,
@@ -691,13 +691,13 @@ describe("/trade hub page (#2078)", () => {
       "REDIRECT:/api/auth/twitch/login?redirect=true&returnTo=%2Ftrade",
     );
     // The hub is login-only: no per-viewer list is loaded before the redirect.
-    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listMyTradeListings).not.toHaveBeenCalled();
   });
 
   it("renders the heading, the create link to the unified flow and the viewer's trades", async () => {
     mocks.getSession.mockResolvedValue(SESSION);
     const offer = { id: "o-1", status: "open", mineRole: "offerer" };
-    mocks.listMyTradeOffers.mockResolvedValue({ offers: [offer], page: 1, pageSize: 20, hasMore: true });
+    mocks.listMyTradeListings.mockResolvedValue({ offers: [offer], page: 1, pageSize: 20, hasMore: true });
     render(await TradeHubPage({ searchParams: Promise.resolve({}) }));
 
     expect(screen.getByRole("heading", { name: "hubTitle" })).toHaveClass("lg:sr-only");
@@ -784,12 +784,12 @@ describe("/trade hub page (#2078)", () => {
   it("prefetches the open tab's first page for logged-in users", async () => {
     mocks.getSession.mockResolvedValue(SESSION);
     render(await TradeHubPage({ searchParams: Promise.resolve({}) }));
-    expect(mocks.listMyTradeOffers).toHaveBeenCalledWith("viewer-1", { status: "open", page: 1 });
+    expect(mocks.listMyTradeListings).toHaveBeenCalledWith("viewer-1", { status: "open", page: 1 });
   });
 
   it("falls back to the client fetch when the prefetch fails", async () => {
     mocks.getSession.mockResolvedValue(SESSION);
-    mocks.listMyTradeOffers.mockRejectedValue(new Error("db down"));
+    mocks.listMyTradeListings.mockRejectedValue(new Error("db down"));
     render(await TradeHubPage({ searchParams: Promise.resolve({}) }));
     expect(props("my-trades")).toEqual({ initialOpen: null });
     expect(mocks.loggerWarn).toHaveBeenCalledTimes(1);
@@ -837,7 +837,7 @@ describe("/trade hub exchange shop tab", () => {
     // The trade tab's panels are neither rendered nor loaded.
     expect(screen.queryByTestId("my-trades")).toBeNull();
     expect(screen.queryByTestId("trade-collections")).toBeNull();
-    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listMyTradeListings).not.toHaveBeenCalled();
   });
 
   it("explains the empty state when no owned collection has an exchange shop", async () => {
@@ -893,9 +893,13 @@ describe("/trade hub requests tab (20261222120000)", () => {
     });
     render(await TradeHubPage({ searchParams: Promise.resolve({ tab: "requests" }) }));
 
-    expect(mocks.listTradeRequests).toHaveBeenCalledWith({ twitchUserId: "viewer-1", page: 1 });
-    expect(mocks.listMyTradeRequests).toHaveBeenCalledWith("viewer-1");
-    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listTradeRequests).toHaveBeenCalledWith({
+      twitchUserId: "viewer-1",
+      page: 1,
+      mode: "open",
+    });
+    expect(mocks.listMyTradeRequests).toHaveBeenCalledWith("viewer-1", "open");
+    expect(mocks.listMyTradeListings).not.toHaveBeenCalled();
     expect(mocks.listViewerExchangeShopStreamers).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: "hubTabRequests" })).toHaveAttribute(
       "aria-current",
@@ -961,13 +965,13 @@ describe("/trade/mine page", () => {
     await expect(MyTradesPage()).rejects.toThrow("REDIRECT:/trade");
     // The alias must not perform the SSR prefetch itself any more.
     expect(mocks.getSession).not.toHaveBeenCalled();
-    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listMyTradeListings).not.toHaveBeenCalled();
   });
 
   it("redirects anonymous visitors to /trade as well", async () => {
     mocks.getSession.mockResolvedValue(null);
     await expect(MyTradesPage()).rejects.toThrow("REDIRECT:/trade");
-    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listMyTradeListings).not.toHaveBeenCalled();
   });
 });
 
@@ -1004,7 +1008,7 @@ describe("direct offers (20261224010000)", () => {
     expect(props("trade-listed-notice").kind).toBe("direct-offer");
     expect(screen.getByRole("link", { name: "hubTabOffers" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "hubTabTrade" })).not.toHaveAttribute("aria-current");
-    expect(mocks.listMyTradeOffers).not.toHaveBeenCalled();
+    expect(mocks.listMyTradeListings).not.toHaveBeenCalled();
     expect(mocks.listTradeRequests).not.toHaveBeenCalled();
   });
 
