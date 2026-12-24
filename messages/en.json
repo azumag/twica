@@ -1894,7 +1894,7 @@
             "title": "Registering cards",
             "description": "Create a card from an image (file or URL), a name, a description and a rarity. You can also create cards in bulk from your Twitch emotes.",
             "where": "Card Management → “Add New Card” and “Import from Emotes”",
-            "notes": "Supported formats are JPEG, PNG, GIF and WebP. Emote import works <b>when you are a Twitch Affiliate or Partner with emotes set up</b>. Each card can be switched between Active and Paused; paused cards <b>are not drawn and are left out of probability calculations</b>. Links to images on Discord <b>expire after about 24 hours and the image stops showing</b> (you are asked to confirm before saving), so upload the image file instead."
+            "notes": "Supported formats are JPEG, PNG, GIF and WebP. Emote import works <b>when you are a Twitch Affiliate or Partner with emotes set up</b>. Each card can be switched between Active and Paused; paused cards <b>are not drawn and are left out of probability calculations</b>. Links to images on Discord <b>expire after about a day and the image stops showing</b> (you are asked to confirm before saving), so upload the image file instead."
           },
           "display": {
             "title": "Image display and card numbers",
