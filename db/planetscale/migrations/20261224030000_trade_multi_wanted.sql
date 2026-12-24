@@ -199,6 +199,7 @@ DECLARE
   v_user_id uuid;
   v_request public.trade_requests%ROWTYPE;
   v_option public.trade_request_wanted_options%ROWTYPE;
+  v_has_options boolean;
   v_result jsonb;
 BEGIN
   IF p_given_card_id IS NULL THEN
@@ -231,19 +232,21 @@ BEGIN
     );
   END IF;
 
-  -- 欲しいカードを複数挙げた出品（option 行がある）でだけ、指定カードの選択可否を
-  -- option の所属と独立に検証する。option 外・非表示・未所持・wantable/allowlist/
-  -- ゲート不適合をすべて同じ REQUEST_INVALID にそろえ、応答差から option の有無を
-  -- 探れないようにする。1種類だけの募集は従来の4引数応諾のまま。
-  IF NOT EXISTS (
+  v_has_options := EXISTS (
     SELECT 1 FROM public.trade_request_wanted_options o
     WHERE o.request_id = v_request.id
-  ) THEN
+  );
+  -- 単一募集で位置1のカードが削除済みの場合は、従来の4引数版のキャンセル挙動に任せる。
+  IF NOT v_has_options AND v_request.wanted_card_id IS NULL THEN
     RETURN public.accept_trade_request_choice(
       p_twitch_user_id, p_trade_request_id, p_request_id, p_chosen_position
     );
   END IF;
 
+  -- 5引数経路では、単一・複数どちらの募集でも、指定カードの選択可否を option の
+  -- 所属と独立に検証する。option 外・非表示・未所持・wantable/allowlist/ゲート
+  -- 不適合をすべて同じ REQUEST_INVALID にそろえ、応答差から option の有無を
+  -- 探れないようにする。
   IF NOT public.trade_request_card_visible(v_user_id, p_given_card_id)
      OR NOT EXISTS (
        SELECT 1
@@ -282,6 +285,16 @@ BEGIN
      )
   THEN
     RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
+  END IF;
+
+  -- 単一募集は、指定カードが位置1と一致しなければならない（4引数版は指定値を見ない）。
+  IF NOT v_has_options THEN
+    IF v_request.wanted_card_id IS DISTINCT FROM p_given_card_id THEN
+      RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
+    END IF;
+    RETURN public.accept_trade_request_choice(
+      p_twitch_user_id, p_trade_request_id, p_request_id, p_chosen_position
+    );
   END IF;
 
   -- 1種類目（trade_requests.wanted_card_id）を指定した場合は既存の応諾のまま。

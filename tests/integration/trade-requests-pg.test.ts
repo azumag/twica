@@ -738,6 +738,57 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     }
   });
 
+  it("choice: rejects an explicit givenCardId that is not the single wanted card", async () => {
+    const seller = await newUser("mw-single-seller");
+    const buyer = await newUser("mw-single-buyer");
+    const stranger = await newUser("mw-single-stranger");
+    await giveCopies(seller, B, 2);
+    await giveCopies(buyer, A, 1);
+    await giveCopies(buyer, E, 1);
+    const { createTradeRequest, acceptTradeRequestChoice } = await import("@/lib/trade-requests");
+    const created = await createTradeRequest({
+      twitchUserId: seller.twitch,
+      wantedCardId: A,
+      choices: [{ cardId: B, quantity: 1 }],
+      requestId: randomUUID(),
+    });
+    if (created.kind !== "ok") throw new Error("create failed");
+    const requestId = created.request.id;
+
+    // 5引数経路でも、単一募集で位置1以外のカードを指定すれば拒否される。
+    expect(
+      await acceptTradeRequestChoice({
+        twitchUserId: buyer.twitch,
+        requestId,
+        chosenPosition: 1,
+        givenCardId: E,
+        requestIdempotency: randomUUID(),
+      }),
+    ).toEqual({ kind: "error", code: "TRADE_REQUEST_UNAVAILABLE" });
+    // 未所持の指定も同じ拒否コードにそろう。
+    expect(
+      await acceptTradeRequestChoice({
+        twitchUserId: stranger.twitch,
+        requestId,
+        chosenPosition: 1,
+        givenCardId: A,
+        requestIdempotency: randomUUID(),
+      }),
+    ).toEqual({ kind: "error", code: "TRADE_REQUEST_UNAVAILABLE" });
+    const stillOpen = await sql!`
+      SELECT status, wanted_card_id FROM trade_requests WHERE id = ${requestId}::uuid`;
+    expect(stillOpen[0]).toMatchObject({ status: "open", wanted_card_id: A });
+
+    const accepted = await acceptTradeRequestChoice({
+      twitchUserId: buyer.twitch,
+      requestId,
+      chosenPosition: 1,
+      givenCardId: A,
+      requestIdempotency: randomUUID(),
+    });
+    expect(accepted.kind).toBe("ok");
+  });
+
   it("choice: keeps a multi-wanted listing open when its first wanted card is deleted", async () => {
     const seller = await newUser("mw-deleted-seller");
     const buyer = await newUser("mw-deleted-buyer");

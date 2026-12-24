@@ -80,6 +80,7 @@ describe("trade multi-wanted migration", () => {
     expect(sql).toContain(
       "WHERE request_id = v_request.id AND card_id = p_given_card_id\n  FOR UPDATE;",
     );
+    expect(sql).toContain("IF v_request.wanted_card_id IS DISTINCT FROM p_given_card_id THEN");
   });
 
   it("grants the new table and RPCs only to service_role", () => {
