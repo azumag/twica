@@ -320,6 +320,8 @@ describe("TradeRequestsView", () => {
   it("lists open requests, candidates, owned counts, and my requests/proposals", () => {
     wrap(
       <TradeRequestsView
+        page={1}
+        hasMore={false}
         openRequests={[request()]}
         myRequests={[request({ id: "req-mine", isOwnRequest: true, offeredStreamerId: null, offeredStreamer: null, mode: "open", choices: [] })]}
         myProposals={[proposal({ isOwnProposal: true })]}
@@ -343,9 +345,44 @@ describe("TradeRequestsView", () => {
     expect(screen.getByText("Card D")).toBeInTheDocument();
   });
 
+  it("ページが複数あるときだけ、前後のページへのリンクを出す", () => {
+    const view = (page: number, hasMore: boolean, openRequests = [request()]) => (
+      <TradeRequestsView
+        page={page}
+        hasMore={hasMore}
+        openRequests={openRequests}
+        myRequests={[]}
+        myProposals={[]}
+      />
+    );
+    const { unmount } = wrap(view(1, false));
+    expect(screen.queryByRole("navigation", { name: ja.requestsPager })).toBeNull();
+    unmount();
+
+    const second = wrap(view(2, true));
+    const previous = new RegExp(ja.requestsPreviousPage);
+    const next = new RegExp(ja.requestsNextPage);
+    expect(screen.getByRole("link", { name: previous })).toHaveAttribute(
+      "href",
+      "/trade?tab=requests&page=1",
+    );
+    expect(screen.getByRole("link", { name: next })).toHaveAttribute(
+      "href",
+      "/trade?tab=requests&page=3",
+    );
+    second.unmount();
+
+    // 表示中に募集が減って空になったページからも戻れる。
+    wrap(view(2, false, []));
+    expect(screen.getByRole("link", { name: previous })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: next })).toBeNull();
+  });
+
   it("cancels an own open request after confirm and refreshes", async () => {
     wrap(
       <TradeRequestsView
+        page={1}
+        hasMore={false}
         openRequests={[]}
         myRequests={[request({ isOwnRequest: true })]}
         myProposals={[]}
@@ -363,6 +400,8 @@ describe("TradeRequestsView", () => {
     vi.stubGlobal("confirm", vi.fn(() => false));
     wrap(
       <TradeRequestsView
+        page={1}
+        hasMore={false}
         openRequests={[]}
         myRequests={[request({ isOwnRequest: true })]}
         myProposals={[]}
@@ -376,6 +415,8 @@ describe("TradeRequestsView", () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(409, { code: "PROPOSAL_NOT_ACTIVE" }));
     wrap(
       <TradeRequestsView
+        page={1}
+        hasMore={false}
         openRequests={[]}
         myRequests={[]}
         myProposals={[proposal({ isOwnProposal: true })]}
@@ -388,7 +429,7 @@ describe("TradeRequestsView", () => {
   });
 
   it("shows empty states", () => {
-    wrap(<TradeRequestsView openRequests={[]} myRequests={[]} myProposals={[]} />);
+    wrap(<TradeRequestsView page={1} hasMore={false} openRequests={[]} myRequests={[]} myProposals={[]} />);
     expect(screen.getByText(ja.requestsEmpty)).toBeInTheDocument();
     expect(screen.getByText(ja.myRequestsEmpty)).toBeInTheDocument();
   });

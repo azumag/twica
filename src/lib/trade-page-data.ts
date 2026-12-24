@@ -88,18 +88,25 @@ export async function loadInitialTradeCollections(
  * viewer plus their own requests/proposals. On failure returns null so the tab
  * shows an error with a retry link instead of failing the whole hub page.
  */
-export async function loadInitialTradeRequests(twitchUserId: string): Promise<{
+export async function loadInitialTradeRequests(
+  twitchUserId: string,
+  page: number,
+): Promise<{
   openRequests: TradeRequestDto[];
+  page: number;
+  hasMore: boolean;
   myRequests: TradeRequestDto[];
   myProposals: TradeRequestProposalDto[];
 } | null> {
   try {
     const [open, mine] = await Promise.all([
-      listTradeRequests({ twitchUserId, page: 1 }),
+      listTradeRequests({ twitchUserId, page }),
       listMyTradeRequests(twitchUserId),
     ]);
     return {
       openRequests: open.requests,
+      page: open.page,
+      hasMore: open.hasMore,
       myRequests: mine.requests,
       myProposals: mine.proposals,
     };

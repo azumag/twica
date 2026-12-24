@@ -840,6 +840,18 @@ describe('Upload API - GIF animation duration (#1025)', () => {
     expect(body.animationDurationMs).toBe(1500)
   })
 
+  it('保存上限（5分）を超えるGIFでは animationDurationMs が null になる', async () => {
+    authedSession()
+    // 生値を返すとカード保存 API が 400 で拒否し、長い GIF のカードを保存できない。
+    const imageFile = new File([createAnimatedGifBuffer([20000, 20000])], 'long.gif', {
+      type: 'image/gif',
+    })
+    const response = await uploadFile(imageFile)
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.animationDurationMs).toBeNull()
+  })
+
   it('静止GIF（単一フレーム）では animationDurationMs が null になる', async () => {
     authedSession()
     const imageFile = new File([createAnimatedGifBuffer([50])], 'static.gif', {

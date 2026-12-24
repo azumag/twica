@@ -1836,7 +1836,6 @@ export async function POST(request: NextRequest) {
     let rarityStylesWriteSkipped = false;
     // Issue #1994: メイン報酬の複数パック割り当てがデプロイ窓で先頭1件へ縮退した場合。
     let channelPointPackNamesWriteSkipped = false;
-    // #2070 フォローアップ (C4b): 未所持カード項目別公開列のデプロイ窓 skip。
 
     // #2130: customRarities の保存で一覧から外れた（削除・改名）レアリティ名を
     // 確定枠へ伝播するため、更新前の custom_rarities を読んで差分を取る。

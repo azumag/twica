@@ -215,12 +215,7 @@ export function parseCardExchangeRulesBody(body: unknown): CardExchangeRulesPars
       return { ok: false, code: "EXCHANGE_RULE_SELF_LOOP", ruleIndex };
     }
     // (入力, 受け取り) の組は種類ごとに1本(DB の partial UNIQUE 2本と同じ)。
-    // 区切り文字の衝突を避けるため JSON でキーを作る。
-    const pair = JSON.stringify([
-      terms.ruleType,
-      terms.ruleType === "rarity" ? terms.inputRarity : terms.inputCardId,
-      terms.outputCardId,
-    ]);
+    const pair = rulePairKey(terms);
     if (seenPairs.has(pair)) {
       return { ok: false, code: "EXCHANGE_RULE_DUPLICATE", ruleIndex };
     }
@@ -249,6 +244,20 @@ export function parseCardExchangeRulesBody(body: unknown): CardExchangeRulesPars
   }
 
   return { ok: true, rules, deleteRuleIds };
+}
+
+/**
+ * ルールの一意性のキー: 種類・入力・受け取り(DB の partial UNIQUE 2本と同じ列)。
+ * 区切り文字の衝突を避けるため JSON で作る。
+ */
+function rulePairKey(
+  rule: Pick<CardExchangeStoredRule, "ruleType" | "inputRarity" | "inputCardId" | "outputCardId">,
+): string {
+  return JSON.stringify([
+    rule.ruleType,
+    rule.ruleType === "rarity" ? rule.inputRarity : rule.inputCardId,
+    rule.outputCardId,
+  ]);
 }
 
 /** 保存の検証に使う、DB の現状。呼び出し側が保存トランザクションの中で読んで渡す。 */
@@ -311,6 +320,13 @@ export function planCardExchangeRulesSave(
   deleteRuleIds: readonly string[],
 ): CardExchangeSavePlanResult {
   const existingById = new Map(snapshot.existingRules.map((rule) => [rule.id, rule]));
+  // この保存の後も残る保存済みルールの組。body に無い行(他のタブで追加された行)も残るので、
+  // 新規行はこれとも比べる。比べないと INSERT が DB の partial UNIQUE(23505)で失敗し、
+  // 何度保存しても直らない原因不明の 500 になる。削除する行の組は、追加し直せるように外す。
+  const deleteIdSet = new Set(deleteRuleIds);
+  const remainingPairs = new Set(
+    snapshot.existingRules.filter((rule) => !deleteIdSet.has(rule.id)).map(rulePairKey),
+  );
   const updates: CardExchangeSavePlan["updates"] = [];
   const inserts: CardExchangeRuleDraft[] = [];
 
@@ -362,6 +378,9 @@ export function planCardExchangeRulesSave(
         });
       }
     } else {
+      if (remainingPairs.has(rulePairKey(rule))) {
+        return { ok: false, code: "EXCHANGE_RULE_DUPLICATE", ruleIndex };
+      }
       // 新規行で省略された場合は DB の DEFAULT と同じ false を明示して入れる。
       // レアリティ別ルールの mosaicInput は常に false にする。
       inserts.push({
@@ -392,7 +411,9 @@ export function planCardExchangeRulesSave(
     }
   }
 
-  // 保存後のカード個別ルールの全体(= body)が非循環であること。無効のルールも辺に数える。
+  // body のカード個別ルールが非循環であること。無効のルールも辺に数える。
+  // body に無い保存済みルールとの循環は画面に印を付ける行が無いため、ここでは調べず
+  // COMMIT 時の遅延トリガー(P0753 → 409 EXCHANGE_RULE_CYCLE)に任せる。総数の上限も同じ(P0752)。
   const cycle = findCardExchangeCycle(
     rules.flatMap((rule, ruleIndex) =>
       rule.ruleType === "card"

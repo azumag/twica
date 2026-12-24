@@ -3,6 +3,9 @@
 import { useTranslations, useLocale } from 'next-intl'
 import { locales, LOCALE_COOKIE_NAME, LOCALE_COOKIE_MAX_AGE, type Locale } from '@/i18n/config'
 
+/** 言語の保存を待つ上限。応答が無くても、この時間で諦めて表示言語を切り替える。 */
+const PERSIST_LOCALE_TIMEOUT_MS = 3000
+
 /**
  * Persist the locale preference on the server for streamers.
  * チャット通知は EventSub / Queue Worker がブラウザーCookieを読めず生成するため、
@@ -11,7 +14,12 @@ import { locales, LOCALE_COOKIE_NAME, LOCALE_COOKIE_MAX_AGE, type Locale } from 
  */
 async function persistLocalePreference(newLocale: Locale): Promise<void> {
   const body = JSON.stringify({ locale: newLocale })
+  // 再読み込みで送信が中断されないよう完了を待つが、サーバーが応答しないときに
+  // 言語切り替えまで止まらないよう、再試行も含めた全体に上限を付ける。
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), PERSIST_LOCALE_TIMEOUT_MS)
   const send = () => fetch('/api/account/locale', {
+    signal: controller.signal,
     method: 'PUT',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -21,11 +29,17 @@ async function persistLocalePreference(newLocale: Locale): Promise<void> {
     let response = await send()
     if (response.status === 403) {
       // CSRF Cookie が未発行のセッションでは /api/session で遅延発行して1度だけ再試行する。
-      await fetch('/api/session', { credentials: 'include', cache: 'no-store' })
+      await fetch('/api/session', {
+        credentials: 'include',
+        cache: 'no-store',
+        signal: controller.signal,
+      })
       response = await send()
     }
   } catch {
     // 永続化は best-effort。Cookie はこの後に必ず更新する。
+  } finally {
+    clearTimeout(timer)
   }
 }
 
