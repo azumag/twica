@@ -893,6 +893,26 @@ export const twitchBotAccounts = pgTable('twitch_bot_accounts', {
 })
 
 // -----------------------------------------------------------------------------
+// bot_link_requests（送信アカウントを別ブラウザから連携するための一時的な依頼）
+// 根拠: db/planetscale/migrations/20261225000000_bot_link_requests.sql
+// -----------------------------------------------------------------------------
+export const botLinkRequests = pgTable('bot_link_requests', {
+  // 配信者あたり1件（再発行で上書き）
+  streamer_id: uuid('streamer_id').primaryKey(),
+  token_hash: text('token_hash').notNull().unique(),
+  expires_at: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+  // 以下は別ブラウザで許可が終わるまで NULL
+  twitch_user_id: text('twitch_user_id'),
+  twitch_username: text('twitch_username'),
+  twitch_display_name: text('twitch_display_name'),
+  twitch_access_token: text('twitch_access_token'),
+  twitch_refresh_token: text('twitch_refresh_token'),
+  twitch_token_expires_at: timestamp('twitch_token_expires_at', { withTimezone: true, mode: 'string' }),
+  scopes: text('scopes').array(),
+  created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().default(sql`now()`),
+})
+
+// -----------------------------------------------------------------------------
 // streamer_chat_sender_settings（配信者ごとのチャット送信者設定）
 // 根拠: 00040 初版
 // -----------------------------------------------------------------------------

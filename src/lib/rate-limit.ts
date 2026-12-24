@@ -636,6 +636,8 @@ export const rateLimits = {
   // Issue #836: 利用規約同意（一度きりの操作）。誤発火・連打対策に authLogout と同水準。
   tosAccept: createRatelimit("tosAccept", 10, 60 * 1000),
   authReauth: createRatelimit("authReauth", 3, 60 * 1000),
+  // 別ブラウザ用の連携リンク。元の画面が許可待ちの間5秒ごと（12回/分）に状態を読むため余裕を持たせる
+  authBotLink: createRatelimit("authBotLink", 30, 60 * 1000),
   // スコープ確認は読み取り専用の低リスク操作なので、authReauthより緩い制限を設定
   // check-scope is a read-only low-risk operation, so use a more generous limit than authReauth
   authCheckScope: createRatelimit("authCheckScope", 20, 60 * 1000),

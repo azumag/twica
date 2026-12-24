@@ -27,6 +27,8 @@ export const COOKIE_NAMES = {
   // BOTアカウント連携フロー判定用Cookie（値はOAuth state）
   // BOT account OAuth flow marker (value is OAuth state)
   BOT_AUTH_STATE: 'twica_bot_auth_state',
+  // 別ブラウザ用の連携リンクの判定用Cookie（値は `OAuth state.リンクのトークン`）
+  BOT_LINK_STATE: 'twica_bot_link_state',
   // ログアウト後のスコープ復元用最小Cookie（twitchUserIdのみ格納）
   // 全セッションデータの代わりにtwitchUserIdだけを保持し、
   // loginルートが追加スコープ復元に使用する
