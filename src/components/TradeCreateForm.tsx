@@ -284,20 +284,33 @@ export default function TradeCreateForm({
     })));
   const chooseOffered = (cardId: string) => {
     setErrorText(null);
+    const normalized = chosen.map(({ group, draft }) => ({ cardId: group.cardId, draft }));
+    let nextSelection: OfferedSelection[];
     if (allowsCandidates) {
-      const kept = chosen.map(({ group, draft }) => ({ cardId: group.cardId, draft }));
-      setSelection(
-        isChosen(cardId)
-          ? kept.filter((item) => item.cardId !== cardId)
-          : [...kept, { cardId, draft: "1" }].slice(0, TRADE_REQUEST_MAX_CHOICES),
-      );
+      nextSelection = isChosen(cardId)
+        ? normalized.filter((item) => item.cardId !== cardId)
+        : [...normalized, { cardId, draft: "1" }].slice(0, TRADE_REQUEST_MAX_CHOICES);
     } else if (!isChosen(cardId)) {
       // The quantity belongs to the card: start over at 1 when another card is
       // chosen, keep it on a repeated click.
-      setSelection([{ cardId, draft: "1" }]);
+      nextSelection = [{ cardId, draft: "1" }];
+    } else {
+      nextSelection = normalized;
     }
-    // The same card cannot be wanted (TRADE_SAME_CARD).
-    setWantedCardIds((current) => current.filter((id) => id !== cardId));
+    setSelection(nextSelection);
+    // 出品カードと同じカード・制限で選べなくなったカードは欲しい選択からも外す。
+    const nextAllowedLists = nextSelection.flatMap(({ cardId: offeredId }) => {
+      const allowed = allowedWantedByOfferedCardId?.[offeredId];
+      return allowed ? [allowed] : [];
+    });
+    setWantedCardIds((current) =>
+      current.filter(
+        (id) =>
+          id !== cardId
+          && wantableCards.some((card) => card.cardId === id)
+          && nextAllowedLists.every((allowed) => allowed.includes(id)),
+      ),
+    );
   };
   const chooseWanted = (cardId: string) => {
     setErrorText(null);
@@ -517,8 +530,10 @@ export default function TradeCreateForm({
                 setAllowsCandidates(event.target.checked);
                 // オフに戻したら、渡す・欲しいとも最初に選んだ1種類だけを残す。
                 if (!event.target.checked) {
-                  setSelection((current) => current.slice(0, 1));
-                  setWantedCardIds((current) => current.slice(0, 1));
+                  setSelection(
+                    chosen.slice(0, 1).map(({ group, draft }) => ({ cardId: group.cardId, draft })),
+                  );
+                  setWantedCardIds(selectedWanted.slice(0, 1).map((card) => card.cardId));
                 }
                 setErrorText(null);
               }}

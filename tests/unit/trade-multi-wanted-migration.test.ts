@@ -53,7 +53,7 @@ describe("trade multi-wanted migration", () => {
     );
   });
 
-  it("adds a new create RPC and an overloaded accept RPC without replacing the old ones", () => {
+  it("adds a new create RPC and an overloaded accept RPC, and guards the old accept", () => {
     const sql = code(migration);
     expect(sql).toContain(
       "CREATE FUNCTION public.create_trade_request_multi_wanted(",
@@ -61,10 +61,11 @@ describe("trade multi-wanted migration", () => {
     expect(sql).toContain(
       "CREATE FUNCTION public.accept_trade_request_choice(\n  p_twitch_user_id text,\n  p_trade_request_id uuid,\n  p_request_id uuid,\n  p_chosen_position smallint,\n  p_given_card_id uuid\n)",
     );
-    // 既存の4引数版を CREATE OR REPLACE で書き換えない（旧アプリと互換のまま残す）。
-    expect(sql).not.toContain(
-      "CREATE OR REPLACE FUNCTION public.accept_trade_request_choice(",
-    );
+    // 既存の4引数版はシグネチャを変えず、位置1削除時に残りの選択肢があれば
+    // キャンセルしない分岐だけを足す（新しい表の行は旧アプリでは作られない）。
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.accept_trade_request_choice(");
+    expect(sql).toContain("SELECT 1 FROM public.trade_request_wanted_options o");
+    expect(sql).toContain("WHERE o.request_id = v_request.id AND o.card_id IS NOT NULL");
     expect(sql).not.toContain(
       "CREATE OR REPLACE FUNCTION public.create_trade_request(",
     );

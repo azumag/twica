@@ -633,6 +633,155 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
       SELECT card_id FROM trade_request_wanted_options
       WHERE request_id = ${created.request.id}::uuid ORDER BY position`;
     expect(options.map((option) => option.card_id)).toEqual([E]);
+
+    // 1種類目（A）を指定した5引数応諾は、既存の4引数応諾へ委譲される。
+    const acceptedPrimary = await acceptTradeRequestChoice({
+      twitchUserId: buyer.twitch,
+      requestId: created.request.id,
+      chosenPosition: 1,
+      givenCardId: A,
+      requestIdempotency: randomUUID(),
+    });
+    expect(acceptedPrimary.kind).toBe("ok");
+    if (acceptedPrimary.kind === "ok") {
+      expect(acceptedPrimary.data.givenCard.name).toBe("Card A");
+    }
+  });
+
+  it("choice: hides non-visible wanted options from filters and resolves the default given card", async () => {
+    const seller = await newUser("mw-hidden-seller");
+    const buyer = await newUser("mw-hidden-buyer");
+    await giveCopies(seller, A, 1);
+    await giveCopies(seller, E, 1);
+    await giveCopies(seller, B, 2);
+    // buyer は候補の B と欲しい E を所持する（A は未所持で、配信者が未所持カードを非公開にする）。
+    await giveCopies(buyer, B, 1);
+    await giveCopies(buyer, E, 1);
+    await sql!`UPDATE streamers SET show_unowned_cards = FALSE WHERE id = ${S1}::uuid`;
+    try {
+      const { createTradeRequest, acceptTradeRequestChoice } = await import("@/lib/trade-requests");
+      const { listTradeBoardListings } = await import("@/lib/trade-listings");
+      const created = await createTradeRequest({
+        twitchUserId: seller.twitch,
+        wantedCardId: A,
+        otherWantedCardIds: [E],
+        choices: [{ cardId: B, quantity: 1 }],
+        requestId: randomUUID(),
+      });
+      if (created.kind !== "ok") throw new Error("create failed");
+      const requestId = created.request.id;
+
+      const board = (twitchUserId: string, wantedCardId: string) =>
+        listTradeBoardListings({
+          streamerId: S1,
+          scope: "in_channel",
+          page: 1,
+          twitchUserId,
+          wantedCardId,
+        });
+      // 非表示の A を指定しても、buyer には出品が見えない（存在を探れない）。
+      expect((await board(buyer.twitch, A)).offers.some((offer) => offer.id === requestId)).toBe(false);
+      // 自分が所持・閲覧できる E では見つかり、代表も E になる。
+      const visible = (await board(buyer.twitch, E)).offers.find((offer) => offer.id === requestId);
+      expect(visible).toMatchObject({
+        wantedCardId: E,
+        canAccept: "yes",
+        wantedOwnedCount: 1,
+      });
+      expect(visible?.wantedOptions).toBeUndefined();
+      // 出品者本人は両方のカードを見られる。
+      expect((await board(seller.twitch, A)).offers.some((offer) => offer.id === requestId)).toBe(true);
+      expect((await board(seller.twitch, E)).offers.some((offer) => offer.id === requestId)).toBe(true);
+
+      // givenCardId を送らない古い呼び出しでも、代表 E を渡して応諾できる。
+      const accepted = await acceptTradeRequestChoice({
+        twitchUserId: buyer.twitch,
+        requestId,
+        chosenPosition: 1,
+        requestIdempotency: randomUUID(),
+      });
+      expect(accepted.kind).toBe("ok");
+      if (accepted.kind === "ok") {
+        expect(accepted.data.receivedCard.name).toBe("Card B");
+      }
+      const completed = await sql!`
+        SELECT status, wanted_card_id FROM trade_requests WHERE id = ${requestId}::uuid`;
+      expect(completed[0]).toMatchObject({ status: "completed", wanted_card_id: E });
+      const sellerOwnsE = await sql!`
+        SELECT count(*)::int AS n FROM user_cards
+        WHERE user_id = ${seller.id}::uuid AND card_id = ${E}::uuid`;
+      expect(sellerOwnsE[0].n).toBe(2);
+      const buyerOwnsE = await sql!`
+        SELECT count(*)::int AS n FROM user_cards
+        WHERE user_id = ${buyer.id}::uuid AND card_id = ${E}::uuid`;
+      expect(buyerOwnsE[0].n).toBe(0);
+    } finally {
+      await sql!`UPDATE streamers SET show_unowned_cards = TRUE WHERE id = ${S1}::uuid`;
+    }
+  });
+
+  it("choice: keeps a multi-wanted listing open when its first wanted card is deleted", async () => {
+    const seller = await newUser("mw-deleted-seller");
+    const buyer = await newUser("mw-deleted-buyer");
+    const tempStreamer = randomUUID();
+    const tempLabel = `trq-mw-del-${tempStreamer.slice(0, 8)}`;
+    const [P1, P2, P3] = [randomUUID(), randomUUID(), randomUUID()];
+    await sql!`
+      INSERT INTO streamers (id, twitch_user_id, twitch_username, twitch_display_name,
+        trade_enabled, cross_channel_trade_enabled, show_unowned_cards,
+        show_unowned_card_details, show_unowned_card_name, show_unowned_card_image,
+        show_unowned_card_description)
+      VALUES (${tempStreamer}::uuid, ${tempLabel}, ${tempLabel}, 'MW Del',
+        true, true, true, true, true, true, true)`;
+    for (const [cardId, name] of [[P1, "P1"], [P2, "P2"], [P3, "P3"]] as const) {
+      await sql!`
+        INSERT INTO cards (id, streamer_id, name, rarity, drop_rate, is_active)
+        VALUES (${cardId}::uuid, ${tempStreamer}::uuid, ${name}, 'common', 0.1, true)`;
+    }
+    await giveCopies(seller, P1, 1);
+    await giveCopies(seller, P2, 1);
+    await giveCopies(seller, P3, 3);
+    await giveCopies(buyer, P2, 1);
+
+    const { createTradeRequest, acceptTradeRequestChoice } = await import("@/lib/trade-requests");
+    const create = () => createTradeRequest({
+      twitchUserId: seller.twitch,
+      wantedCardId: P1,
+      otherWantedCardIds: [P2],
+      choices: [{ cardId: P3, quantity: 1 }],
+      requestId: randomUUID(),
+    });
+    const first = await create();
+    const second = await create();
+    if (first.kind !== "ok" || second.kind !== "ok") throw new Error("create failed");
+    // 位置1のカード定義を削除すると trade_requests.wanted_card_id が NULL になる。
+    await sql!`DELETE FROM cards WHERE id = ${P1}::uuid`;
+
+    // 旧4引数RPCを直接呼んでも、残りの選択肢がある出品をキャンセルしない。
+    const legacy = await sql!`
+      SELECT public.accept_trade_request_choice(
+        ${buyer.twitch}::text, ${second.request.id}::uuid, ${randomUUID()}::uuid, 1::smallint
+      ) AS result`;
+    expect(legacy[0].result).toMatchObject({ success: false, error: "REQUEST_INVALID" });
+    const stillOpen = await sql!`
+      SELECT status, wanted_card_id FROM trade_requests WHERE id = ${second.request.id}::uuid`;
+    expect(stillOpen[0]).toMatchObject({ status: "open", wanted_card_id: null });
+
+    // 新しいサービスは givenCardId なしでも残りの選択肢 P2 を選んで応諾する。
+    const accepted = await acceptTradeRequestChoice({
+      twitchUserId: buyer.twitch,
+      requestId: first.request.id,
+      chosenPosition: 1,
+      requestIdempotency: randomUUID(),
+    });
+    expect(accepted.kind).toBe("ok");
+    if (accepted.kind === "ok") {
+      expect(accepted.data.receivedCard.name).toBe("P3");
+      expect(accepted.data.givenCard.name).toBe("P2");
+    }
+    const completed = await sql!`
+      SELECT status, wanted_card_id FROM trade_requests WHERE id = ${first.request.id}::uuid`;
+    expect(completed[0]).toMatchObject({ status: "completed", wanted_card_id: P2 });
   });
 
   it("choice: candidate quantities lock and transfer multiple copies and record history ×N", async () => {

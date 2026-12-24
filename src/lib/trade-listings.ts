@@ -126,8 +126,10 @@ export async function listTradeBoardListings(input: TradeBoardListInput) {
     input.scope === "cross_channel"
       ? sql`(${offered} <> ${wanted} AND ${input.streamerId}::uuid IN (${offered}, ${wanted}))`
       : sql`(${offered} = ${wanted} AND ${offered} = ${input.streamerId}::uuid)`,
-    // カードでの絞り込みは、挙げているカードのどれか1つでも一致すれば出す。
-    ...(input.wantedCardId ? [wantsCard(input.wantedCardId)] : []),
+    // カードでの絞り込みは、閲覧者が渡せる欲しいカードのどれか1つに一致すれば出す。
+    ...(input.wantedCardId
+      ? [wantsCard(input.wantedCardId, viewerUserId, withoutWantable)]
+      : []),
     ...(input.offeredCardId
       ? [sql`EXISTS (
           SELECT 1 FROM trade_request_choices AS filter_choice

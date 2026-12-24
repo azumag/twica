@@ -379,7 +379,12 @@ describe("TradeRequestDetailView", () => {
     wrap(
       <TradeRequestDetailView
         detail={{
-          request: request({ wantedOptions, wantedOwnedCount: 0 }),
+          request: request({
+            wantedOptions,
+            wantedCardId: "card-e",
+            wantedCard: CARD_E,
+            wantedOwnedCount: 1,
+          }),
           proposals: [],
         }}
         isLoggedIn

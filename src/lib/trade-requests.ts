@@ -509,11 +509,27 @@ function wantedCardGates(withoutWantable: boolean, visible?: (cardId: SQL) => SQ
   ];
 }
 
-/** 指定したカードを欲しいカードのどれかに挙げている募集だけに絞る条件。 */
-export function wantsCard(cardId: string): SQL {
+/**
+ * 指定したカードを、閲覧者が渡せる欲しいカードとして挙げている募集だけに絞る条件。
+ * 公開条件と同じ可視性・有効性・wantable・allowlist を要求し、非表示の option や
+ * 使えない option の所属をフィルタ一致から探れないようにする。
+ */
+export function wantsCard(
+  cardId: string,
+  viewerUserId: SQL | null,
+  withoutWantable: boolean,
+): SQL {
+  const isOwn = viewerUserId
+    ? sql`${qualifiedColumn(tradeRequestsTable.requester_user_id)} = ${viewerUserId}`
+    : undefined;
   return sql<boolean>`EXISTS (
     SELECT 1 FROM ${wantedCardsSql()} AS req_wanted_filter
     WHERE req_wanted_filter.card_id = ${cardId}::uuid
+      AND ${wantedCardUsableSql(
+        sql`req_wanted_filter.card_id`,
+        withoutWantable,
+        (id) => cardVisibleSql(id, viewerUserId, isOwn),
+      )}
   )`;
 }
 
@@ -1591,6 +1607,34 @@ async function maskCompletedCards(input: {
   }
 }
 
+/**
+ * `givenCardId` を送らない古い画面・API 呼び出し向けに、レスポンスの代表
+ * `wantedCard` と同じ規則で、この閲覧者が渡せる欲しいカードを1種類選ぶ。
+ * 候補が1種類の募集と完了済み募集（冪等リプレイ）は null を返し、既存の
+ * 4引数RPC経路をそのまま使う。位置1のカードが削除されていても残りの option を
+ * 選ぶので、旧経路の「wanted_card_id が NULL なら募集をキャンセル」に落ちない。
+ */
+async function resolveDefaultGivenCardId(
+  requestId: string,
+  viewerUserId: string,
+): Promise<string | null> {
+  const rows = (await loadWantedOptions([requestId], sql`${viewerUserId}::uuid`))
+    .get(requestId);
+  if (!rows || rows.length === 0) return null;
+  const usable = rows
+    .filter((row) => row.usable === true)
+    .map((row) => ({ cardId: row.card_id, counts: canAcceptFromCounts(row.counts) }));
+  const representative =
+    usable.find((row) => row.counts?.canAccept === "yes")
+    ?? usable.find((row) => row.counts?.canAccept === "all_listed")
+    ?? usable.find((row) => row.cardId !== null)
+    ?? usable[0];
+  if (representative?.cardId) return representative.cardId;
+  // 渡せる条件を満たす option が無くても、位置1が削除済みなら残りの option を
+  // 選んで 5引数RPC に渡す。4引数へ落ちて募集ごとキャンセルされるのを防ぐ。
+  return rows.find((row) => row.card_id !== null)?.card_id ?? null;
+}
+
 /** choice 募集への応諾。選ばれた位置の候補と A を交換する。 */
 export async function acceptTradeRequestChoice(input: {
   twitchUserId: string;
@@ -1618,6 +1662,8 @@ export async function acceptTradeRequestChoice(input: {
   }
   const viewerUserId = await resolveTradeUserId(input.twitchUserId);
   if (!viewerUserId) return { kind: "error", code: "TRADE_REQUEST_UNAUTHORIZED" };
+  const givenCardId = input.givenCardId
+    ?? await resolveDefaultGivenCardId(input.requestId, viewerUserId);
 
   const outcome = await callTradeRequestRpc<{
     success: true;
@@ -1631,7 +1677,7 @@ export async function acceptTradeRequestChoice(input: {
     idempotentReplay: boolean;
   }>("accept_trade_request_choice", async ({ sql: sqlClient }) => {
     const query = sqlClient as (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
-    const rows = input.givenCardId === undefined
+    const rows = givenCardId === null
       ? await query`
           SELECT public.accept_trade_request_choice(
             ${input.twitchUserId}::text,
@@ -1646,7 +1692,7 @@ export async function acceptTradeRequestChoice(input: {
             ${input.requestId}::uuid,
             ${input.requestIdempotency}::uuid,
             ${input.chosenPosition}::smallint,
-            ${input.givenCardId}::uuid
+            ${givenCardId}::uuid
           ) AS result
         `;
     return (Array.isArray(rows) ? rows[0] : undefined)?.result;
