@@ -651,6 +651,7 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
   it("choice: hides non-visible wanted options from filters and resolves the default given card", async () => {
     const seller = await newUser("mw-hidden-seller");
     const buyer = await newUser("mw-hidden-buyer");
+    const stranger = await newUser("mw-hidden-stranger");
     await giveCopies(seller, A, 1);
     await giveCopies(seller, E, 1);
     await giveCopies(seller, B, 2);
@@ -692,6 +693,20 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
       // 出品者本人は両方のカードを見られる。
       expect((await board(seller.twitch, A)).offers.some((offer) => offer.id === requestId)).toBe(true);
       expect((await board(seller.twitch, E)).offers.some((offer) => offer.id === requestId)).toBe(true);
+
+      // 閲覧できない option を指定しても、存在を探る応答差を返さず募集も変えない。
+      expect(
+        await acceptTradeRequestChoice({
+          twitchUserId: stranger.twitch,
+          requestId,
+          chosenPosition: 1,
+          givenCardId: E,
+          requestIdempotency: randomUUID(),
+        }),
+      ).toEqual({ kind: "error", code: "TRADE_REQUEST_UNAVAILABLE" });
+      const stillOpen = await sql!`
+        SELECT status, wanted_card_id FROM trade_requests WHERE id = ${requestId}::uuid`;
+      expect(stillOpen[0]).toMatchObject({ status: "open", wanted_card_id: A });
 
       // givenCardId を送らない古い呼び出しでも、代表 E を渡して応諾できる。
       const accepted = await acceptTradeRequestChoice({

@@ -196,12 +196,17 @@ CREATE FUNCTION public.accept_trade_request_choice(
 LANGUAGE plpgsql
 AS $$
 DECLARE
+  v_user_id uuid;
   v_request public.trade_requests%ROWTYPE;
   v_option public.trade_request_wanted_options%ROWTYPE;
   v_result jsonb;
 BEGIN
   IF p_given_card_id IS NULL THEN
     RAISE EXCEPTION 'INVALID_ARGUMENTS';
+  END IF;
+  SELECT id INTO v_user_id FROM public.users WHERE twitch_user_id = p_twitch_user_id;
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'USER_NOT_FOUND';
   END IF;
 
   SELECT * INTO v_request FROM public.trade_requests
@@ -215,10 +220,7 @@ BEGIN
   IF v_request.status = 'completed'
      AND v_request.accepted_request_id = p_request_id
      AND v_request.wanted_card_id <> p_given_card_id
-     AND EXISTS (
-       SELECT 1 FROM public.users u
-       WHERE u.id = v_request.accepted_by_user_id AND u.twitch_user_id = p_twitch_user_id
-     ) THEN
+     AND v_request.accepted_by_user_id = v_user_id THEN
     RETURN jsonb_build_object('success', false, 'error', 'REQUEST_ID_CONFLICT');
   END IF;
 
@@ -232,6 +234,11 @@ BEGIN
   SELECT * INTO v_option FROM public.trade_request_wanted_options
   WHERE request_id = v_request.id AND card_id = p_given_card_id;
   IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
+  END IF;
+  -- 閲覧できないカード（未所持で非表示・無効）は、option の有無を応答差から
+  -- 探れないよう、入れ替え前に他の不正指定と同じエラーで返す。
+  IF NOT public.trade_request_card_visible(v_user_id, v_option.card_id) THEN
     RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
   END IF;
 
