@@ -903,6 +903,8 @@ describe("/trade hub requests tab (20261222120000)", () => {
     );
     expect(props("trade-requests-view")).toEqual({
       openRequests: [{ id: "req-open" }],
+      page: 1,
+      hasMore: false,
       myRequests: [{ id: "req-mine" }],
       myProposals: [{ id: "prop-mine" }],
     });
@@ -918,6 +920,22 @@ describe("/trade hub requests tab (20261222120000)", () => {
       }),
     );
     expect(props("trade-listed-notice")).toEqual({ kind: "request" });
+  });
+
+  it.each([
+    ["3", 3],
+    ["0", 1],
+    ["abc", 1],
+    [["2", "3"], 1],
+  ])("募集一覧のページ指定 %j を %i ページ目として読む", async (page, expected) => {
+    mocks.getSession.mockResolvedValue(SESSION);
+    render(
+      await TradeHubPage({ searchParams: Promise.resolve({ tab: "requests", page }) }),
+    );
+    expect(mocks.listTradeRequests).toHaveBeenCalledWith({
+      twitchUserId: "viewer-1",
+      page: expected,
+    });
   });
 
   it("falls back to an error with a retry link when the request prefetch fails", async () => {

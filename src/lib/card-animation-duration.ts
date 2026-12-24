@@ -18,12 +18,13 @@
 //     失敗させずにスキップする（collectionNameSkippedDeployWindow と同じ扱い）。
 // -----------------------------------------------------------------------------
 
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { getDb } from "@/lib/db/client";
 import { isPgMissingNamedColumnError } from "@/lib/db/errors";
 import { withDbRetry } from "@/lib/db/retry";
 import { cardAnimationDuration } from "@/lib/db/schema";
+import { logger } from "@/lib/logger.server";
 
 /** 保存を許容する値の上限。GIF 1 ループとして異常な長さ（5分超）は保存しない */
 export const MAX_ANIMATION_DURATION_MS = 300_000;
@@ -47,6 +48,8 @@ export function normalizeAnimationDurationMs(value: unknown): number | null {
 
 /**
  * カード1件の animation_duration_ms を更新する。
+ * 呼び出し側で所有確認は済んでいるが、カード更新系の他の文と同じく streamer_id も
+ * 条件に含め、呼び出しを間違えても他の配信者のカードを書き換えないようにする。
  * デプロイ窓では false を返す（呼び出し側はスキップとして扱う）。
  */
 export async function writeCardAnimationDurationMs(
@@ -61,7 +64,10 @@ export async function writeCardAnimationDurationMs(
         return db
           .update(cardAnimationDuration)
           .set({ animation_duration_ms: durationMs })
-          .where(eq(cardAnimationDuration.id, cardId));
+          .where(and(
+            eq(cardAnimationDuration.id, cardId),
+            eq(cardAnimationDuration.streamer_id, streamerId),
+          ));
       },
       "writeCardAnimationDurationMs",
     );
@@ -74,7 +80,12 @@ export async function writeCardAnimationDurationMs(
 
 /**
  * 複数カードの animation_duration_ms を id → 値の Map で返す。
- * デプロイ窓では空 Map を返す（= 全カード延長情報なし）。
+ * デプロイ窓を含め、読み取りに失敗したときは空 Map を返す（= 全カード延長情報なし）。
+ *
+ * この値は表示秒数を延ばすためだけの補足情報で、呼び出し側（overlay の publish と
+ * 履歴 poll）は既に確定したガチャ結果を配信する経路にある。ここで throw すると、
+ * 補足情報の失敗だけで結果の配信そのものが止まるため、固定秒数へ縮退させる。
+ * 同じ理由で再試行も1回に絞り、配信を長く待たせない。
  * overlay の publisher など、表示経路がカード id 束を既に持っている箇所で使う。
  */
 export async function readCardAnimationDurations(
@@ -95,14 +106,19 @@ export async function readCardAnimationDurations(
           .where(inArray(cardAnimationDuration.id, cardIds));
       },
       "readCardAnimationDurations",
-      { idempotent: true },
+      { idempotent: true, maxRetries: 1 },
     );
     for (const row of rows) {
       result.set(row.id, row.animation_duration_ms);
     }
     return result;
   } catch (error) {
-    if (isMissingAnimationDurationColumnError(error)) return result;
-    throw error;
+    // 列の欠落はデプロイ窓の想定内なので記録しない。それ以外は縮退したことを残す。
+    if (!isMissingAnimationDurationColumnError(error)) {
+      logger.warn("Failed to read card animation durations; using the fixed display time", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return result;
   }
 }

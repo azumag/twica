@@ -362,6 +362,25 @@ describe('planCardExchangeRulesSave: 差分', () => {
     ).toEqual({ ok: true, plan: { deleteIds: [RULE_2], updates: [], inserts: [added] } })
   })
 
+  it.each<[string, CardExchangeStoredRule]>([
+    ['レアリティ別', storedRarity],
+    ['カード個別', storedCard],
+  ])('body に無い保存済みの%sルールと同じ組の新規行は重複として拒否する', (_label, stored) => {
+    // 他のタブが追加した行を知らずに同じ組を追加した場合。素通りすると DB の
+    // UNIQUE 違反になり、原因の分からない 500 が返る。
+    const added = { ...stored, id: null, inputQuantity: 7 } as CardExchangeRuleDraft
+    expect(
+      planCardExchangeRulesSave([added], snapshot({ existingRules: [stored] }), []),
+    ).toEqual({ ok: false, code: 'EXCHANGE_RULE_DUPLICATE', ruleIndex: 0 })
+  })
+
+  it('同じ保存で削除するルールと同じ組なら追加できる(削除して作り直す操作)', () => {
+    const added = { ...storedCard, id: null } as CardExchangeRuleDraft
+    expect(
+      planCardExchangeRulesSave([added], snapshot({ existingRules: [storedCard] }), [RULE_2]),
+    ).toEqual({ ok: true, plan: { deleteIds: [RULE_2], updates: [], inserts: [added] } })
+  })
+
   it.each([
     ['inputQuantity', { inputQuantity: 2 }],
     ['outputQuantity', { outputQuantity: 2 }],

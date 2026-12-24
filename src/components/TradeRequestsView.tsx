@@ -53,10 +53,15 @@ function proposalStatusKey(status: TradeRequestProposalDto["status"]): string {
  */
 export default function TradeRequestsView({
   openRequests,
+  page,
+  hasMore,
   myRequests,
   myProposals,
 }: {
   openRequests: TradeRequestDto[];
+  /** 公開中の募集一覧の現在ページ（1始まり）。自分の募集・提案はページ送りしない。 */
+  page: number;
+  hasMore: boolean;
   myRequests: TradeRequestDto[];
   myProposals: TradeRequestProposalDto[];
 }) {
@@ -182,6 +187,23 @@ export default function TradeRequestsView({
           <ul className="flex flex-col gap-3">
             {openRequests.map((request) => renderRequestCard(request, false))}
           </ul>
+        )}
+        {/* 一覧が空でも page > 1 なら戻るリンクを出す（表示中に募集が減った場合の行き止まり防止）。 */}
+        {(page > 1 || hasMore) && (
+          <nav aria-label={t("requestsPager")} className="mt-4 flex justify-between gap-3">
+            {page > 1 ? (
+              <Link href={`/trade?tab=requests&page=${page - 1}`} className={LINK_BUTTON}>
+                ← {t("requestsPreviousPage")}
+              </Link>
+            ) : (
+              <span />
+            )}
+            {hasMore && (
+              <Link href={`/trade?tab=requests&page=${page + 1}`} className={LINK_BUTTON}>
+                {t("requestsNextPage")} →
+              </Link>
+            )}
+          </nav>
         )}
       </section>
 

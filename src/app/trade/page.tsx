@@ -6,6 +6,7 @@ import { canUseStreamerFeatures, getSession } from "@/lib/session";
 import { CARD_EXCHANGE_UI_VISIBLE, CARD_TRADE_UI_VISIBLE } from "@/lib/constants";
 import { listViewerExchangeShopStreamers } from "@/lib/card-exchange/entry";
 import { parseTradeCollectionSort } from "@/lib/trade";
+import { parseTradePage } from "@/lib/trade-api";
 import { DIRECT_OFFERS_HUB_PATH, tradeLoginHref } from "@/lib/trade-client";
 import {
   loadDirectOfferHub,
@@ -80,6 +81,8 @@ function parseTradeListed(
  * its own queries. With CARD_EXCHANGE_UI_VISIBLE=false there are no tabs and
  * the parameter is ignored.
  *
+ * `?tab=requests&page=N` は公開中の募集一覧をサーバー側でページ送りする。
+ *
  * `?tab=offers` (20261224010000) は「オファー」タブ。受け取った／送ったオファーと、
  * オファーを送るコレクションの選択を並べる。返事待ちの件数はどのタブを開いていても
  * タブ名の横に出す（受け手がオファーに気付く唯一の通知のため）。
@@ -99,6 +102,9 @@ export default async function TradeHubPage({
   const isExchangeTab = CARD_EXCHANGE_UI_VISIBLE && query.tab === "exchange";
   const isRequestsTab = !isExchangeTab && query.tab === "requests";
   const isOffersTab = !isExchangeTab && query.tab === "offers";
+  // 募集一覧のページ（1始まり）。不正値や重複指定は1ページ目として扱う。
+  const requestsPage =
+    parseTradePage(typeof query.page === "string" ? query.page : null) ?? 1;
   const isTradeTab = !isExchangeTab && !isRequestsTab && !isOffersTab;
 
   // The translations and the active tab's data are independent, so start them
@@ -122,7 +128,7 @@ export default async function TradeHubPage({
       isTradeTab ? loadInitialOpenTradePage(session.twitchUserId) : null,
       isTradeTab ? loadInitialTradeCollections(session.twitchUserId, sort) : null,
       isExchangeTab ? listViewerExchangeShopStreamers(session.twitchUserId) : [],
-      isRequestsTab ? loadInitialTradeRequests(session.twitchUserId) : Promise.resolve(null),
+      isRequestsTab ? loadInitialTradeRequests(session.twitchUserId, requestsPage) : Promise.resolve(null),
       isOffersTab ? loadDirectOfferHub(session.twitchUserId) : null,
       loadPendingDirectOfferCount(session.twitchUserId),
     ]);
@@ -293,6 +299,8 @@ export default async function TradeHubPage({
           ) : (
             <TradeRequestsView
               openRequests={requestData.openRequests}
+              page={requestData.page}
+              hasMore={requestData.hasMore}
               myRequests={requestData.myRequests}
               myProposals={requestData.myProposals}
             />
