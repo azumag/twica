@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [ main, preview ]
 
+# 同じ PR へ続けて push したら、古いコミットの CI は結果を使わないので止める。
+# push（main / preview）は run_id で group を分け、コミットごとの結果を必ず残す。
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # 変更ファイルの検出は job 単位で行う。workflow レベルの paths フィルタは
 # 全 job へ一律適用される上、required check が「報告待ち」で詰まったまま
 # マージをブロックし続ける既知の落とし穴があるため使わない。
@@ -20,7 +26,14 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      # 検証済み tree の記録（artifact）を検索するため。
+      actions: read
     outputs:
+      tree: ${{ steps.verified.outputs.tree }}
+      verified_test: ${{ steps.verified.outputs.test }}
+      verified_build: ${{ steps.verified.outputs.build }}
+      verified_postgres: ${{ steps.verified.outputs.postgres }}
+      verified_i18n: ${{ steps.verified.outputs.i18n }}
       app: ${{ steps.filter.outputs.app }}
       tests: ${{ steps.filter.outputs.tests }}
       scripts: ${{ steps.filter.outputs.scripts }}
@@ -36,6 +49,42 @@ jobs:
           # push イベントでは直前コミットとの差分検出に履歴が必要
           # （PR イベントでは REST API を使うため不要だが、両対応で常に取得する）
           fetch-depth: 0
+
+      - name: Look up jobs already verified for this tree
+        # PR → preview push → 昇格PR → main push は、中身（git tree）が同一でも
+        # 毎回フル実行されていた。各 job は成功時に ci-ok-<job>-<tree> という
+        # artifact を残し、ここで見つかった job だけを省略する。
+        # - tree は checkout した内容そのもの（PR では base との merge 結果）。
+        #   base が進めば tree も変わるので、未検証の組み合わせは省略されない。
+        #   ci.yml も tree に含まれるため、検証内容が違う記録とも混ざらない。
+        # - 記録を job 単位にするのは、変更ファイルの判定で skip された job を
+        #   「検証済み」と取り違えないため。
+        # - fork の run も同名 artifact を作れるので、同一リポジトリの run に限る。
+        # - 検索に失敗したら未検証として扱い、必ず実行する。
+        # - 手動の再実行（run_attempt > 1）では記録を使わず、全 job を再検証できる。
+        # - cache は PR と push で scope が分かれて共有できないため使わない。
+        id: verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -o pipefail
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          for job in test build postgres i18n; do
+            verified=false
+            if [ "$RUN_ATTEMPT" = "1" ] &&
+              gh api "repos/$REPO/actions/artifacts?name=ci-ok-$job-$tree&per_page=100" |
+              jq -e --argjson repo "$REPO_ID" \
+                'any(.artifacts[]; .expired == false and .workflow_run.head_repository_id == $repo)' > /dev/null; then
+              verified=true
+            fi
+            echo "$job=$verified" >> "$GITHUB_OUTPUT"
+            echo "$job: already verified for tree $tree = $verified"
+          done
+
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -250,6 +299,7 @@ jobs:
     # analysis/src 配下のソースを直接assertするため。
     if: >-
       !cancelled() &&
+      needs.changes.outputs.verified_test != 'true' &&
       (needs.changes.result != 'success' ||
        needs.changes.outputs.app == 'true' ||
        needs.changes.outputs.tests == 'true' ||
@@ -312,14 +362,29 @@ jobs:
       - name: Integration tests
         run: npm run test:integration
 
+      - name: Record this tree as verified
+        # 最後の step なので、ここまで全て成功したときだけ記録が残る。中身は使わず
+        # 名前だけを見る。記録の失敗は次回の再実行になるだけなので job は落とさない。
+        if: needs.changes.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-ok-test-${{ needs.changes.outputs.tree }}
+          path: package.json
+          retention-days: 7
+          overwrite: true
+
   supabase-shutdown-build:
     name: Application build without Supabase variables
     needs: [changes, test]
-    # test成功時のみ実行する。変更検出に成功した場合はapp/scripts変更時だけ、
+    # test成功時（同じ tree で成功済みのため省略された場合を含む）のみ実行する。
+    # 変更検出に成功した場合はapp/scripts変更時だけ、
     # 変更検出自体が失敗した場合は安全側へ倒してbuildも実行する。
     if: >-
       !cancelled() &&
-      needs.test.result == 'success' &&
+      needs.changes.outputs.verified_build != 'true' &&
+      (needs.test.result == 'success' ||
+       (needs.test.result == 'skipped' && needs.changes.outputs.verified_test == 'true')) &&
       (needs.changes.result != 'success' ||
        needs.changes.outputs.app == 'true' ||
        needs.changes.outputs.scripts == 'true' ||
@@ -371,6 +436,18 @@ jobs:
         # 両フラグは成果物のsilent skipを禁止する。outdirやbuild stepが変わった場合も
         # 検査成功にはせず、deploy boundaryの明示更新を要求する。
         run: npm run check:supabase-shutdown -- --require-open-next --require-aux-workers
+
+      - name: Record this tree as verified
+        # 最後の step なので、ここまで全て成功したときだけ記録が残る。中身は使わず
+        # 名前だけを見る。記録の失敗は次回の再実行になるだけなので job は落とさない。
+        if: needs.changes.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-ok-build-${{ needs.changes.outputs.tree }}
+          path: package.json
+          retention-days: 7
+          overwrite: true
 
   analysis:
     name: Analysis dashboard (guard / typecheck / build)
@@ -459,6 +536,7 @@ jobs:
     # PR側のイベントが欠落した場合でも、デプロイ対象のコミットで回帰を検出できるようにする。
     if: >-
       !cancelled() &&
+      needs.changes.outputs.verified_i18n != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'push') &&
       (needs.changes.result != 'success' ||
        needs.changes.outputs.i18n == 'true' ||
@@ -481,6 +559,18 @@ jobs:
       # （scripts/i18n-debt-files.js）に無いファイルで日本語リテラルを追加すると失敗する。
       - name: Lint i18n
         run: npm run lint:i18n
+
+      - name: Record this tree as verified
+        # 最後の step なので、ここまで全て成功したときだけ記録が残る。中身は使わず
+        # 名前だけを見る。記録の失敗は次回の再実行になるだけなので job は落とさない。
+        if: needs.changes.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-ok-i18n-${{ needs.changes.outputs.tree }}
+          path: package.json
+          retention-days: 7
+          overwrite: true
 
   migration-order-check:
     name: Migration order check
@@ -522,6 +612,7 @@ jobs:
     needs: changes
     if: >-
       !cancelled() &&
+      needs.changes.outputs.verified_postgres != 'true' &&
       (needs.changes.result != 'success' ||
        needs.changes.outputs.migrations == 'true' ||
        needs.changes.outputs.postgres_fixtures == 'true' ||
@@ -853,3 +944,15 @@ jobs:
         env:
           PACK_REWARD_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: npx vitest run tests/integration/pack-completion-rewards-pg.test.ts
+
+      - name: Record this tree as verified
+        # 最後の step なので、ここまで全て成功したときだけ記録が残る。中身は使わず
+        # 名前だけを見る。記録の失敗は次回の再実行になるだけなので job は落とさない。
+        if: needs.changes.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-ok-postgres-${{ needs.changes.outputs.tree }}
+          path: package.json
+          retention-days: 7
+          overwrite: true
