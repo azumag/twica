@@ -1,3 +1,5 @@
+// @vitest-environment node
+// happy-dom の Request は Origin を禁止ヘッダーとして消すため、Origin 検証を node 環境で確かめる
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +9,7 @@ import { exchangeCodeForTokens, getTwitchUser } from '@/lib/twitch/auth'
 import { persistLinkedAccountPg } from '@/lib/twitch/linked-account-auth'
 import { sha256 } from '@/lib/crypto-utils'
 import { confirmBotLink, getBotLinkStatus, handleBotLinkCallback, issueBotLink } from '@/lib/twitch/bot-link'
+import { GET as twitchCallback } from '@/app/api/auth/twitch/callback/route'
 import { POST as start } from '@/app/api/auth/bot/link/start/route'
 
 // 別ブラウザ用の連携リンク。リンクだけで送信アカウントが変わらないこと、使い捨てで
@@ -18,13 +21,28 @@ vi.mock('@/lib/db/client', async (importOriginal) => ({
 vi.mock('@/lib/twitch/auth', () => ({
   exchangeCodeForTokens: vi.fn(),
   getTwitchUser: vi.fn(),
+  isInvalidAuthorizationCodeError: vi.fn(() => false),
   getTwitchAuthUrl: vi.fn(() => 'https://id.twitch.tv/oauth2/authorize'),
 }))
-vi.mock('@/lib/twitch/linked-account-auth', () => ({ persistLinkedAccountPg: vi.fn() }))
+vi.mock('@/lib/twitch/linked-account-auth', () => ({
+  persistLinkedAccountPg: vi.fn(),
+  handleLinkedAccountCallback: vi.fn(),
+}))
+const cookieValues = vi.hoisted(() => new Map<string, string>())
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) => cookieValues.has(name) ? { value: cookieValues.get(name) } : undefined,
+    set: vi.fn(),
+    delete: vi.fn(),
+  }),
+}))
+vi.mock('@/lib/auth-error-handler', () => ({
+  handleAuthError: vi.fn(async (_error: unknown, code: string) => new Response(code, { status: 400 })),
+}))
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ success: true })),
   getClientIp: vi.fn(() => '127.0.0.1'),
-  rateLimits: { authBotLink: 'authBotLink' },
+  rateLimits: { authBotLink: 'authBotLink', authCallback: 'authCallback' },
 }))
 vi.mock('@/lib/url-utils', () => ({
   getBaseUrl: vi.fn(() => 'https://app.example'),
@@ -82,6 +100,7 @@ const resultOf = (response: Response) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  cookieValues.clear()
   vi.mocked(exchangeCodeForTokens).mockResolvedValue({
     access_token: 'access', refresh_token: 'refresh', expires_in: 3600, scope: ['user:write:chat'],
   } as never)
@@ -183,6 +202,31 @@ describe('POST /api/auth/bot/link/start', () => {
   it('無効なリンクでは始めない', async () => {
     mockDb([])
     expect((await start(request('https://app.example'))).status).toBe(410)
+  })
+})
+
+describe('Twitch 共通コールバックの分岐', () => {
+  const visit = (query: string) =>
+    twitchCallback(new NextRequest(`https://app.example/api/auth/twitch/callback?${query}`))
+
+  it('リンクの state と一致すればログインせずリンクの処理へ進む', async () => {
+    cookieValues.set('twica_bot_link_state', `state-1.${TOKEN}`)
+    mockDb([STREAMER], [{ streamer_id: 'streamer-1' }])
+    const response = await visit('code=code&state=state-1')
+    expect(resultOf(response)).toBe('done')
+    expect(response.headers.get('set-cookie')).not.toContain('twica_session')
+  })
+
+  it('キャンセルもリンクの画面へ戻す', async () => {
+    cookieValues.set('twica_bot_link_state', `state-1.${TOKEN}`)
+    expect(resultOf(await visit('error=access_denied&state=state-1'))).toBe('cancelled')
+  })
+
+  it('state が違えばリンクの処理へ進まない', async () => {
+    cookieValues.set('twica_bot_link_state', `state-1.${TOKEN}`)
+    const response = await visit('code=code&state=other')
+    expect(await response.text()).toBe('invalid_state')
+    expect(exchangeCodeForTokens).not.toHaveBeenCalled()
   })
 })
 

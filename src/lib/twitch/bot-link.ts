@@ -10,7 +10,7 @@
  * 別ブラウザ側には配信者のセッションが無いため、リンクのトークンが唯一の根拠になる。
  * リンクが漏れて他人が許可しても、3 の確定を経ない限り送信アカウントは変わらない。
  */
-import { and, eq, gt, isNull } from 'drizzle-orm'
+import { and, eq, gt, isNull, lt } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 
 import { COOKIE_NAMES } from '@/lib/constants'
@@ -63,6 +63,9 @@ export async function issueBotLink(streamerTwitchUserId: string): Promise<string
         .insert(botLinkRequests)
         .values({ streamer_id: streamer.id, ...fields })
         .onConflictDoUpdate({ target: botLinkRequests.streamer_id, set: fields })
+      // 確定も取消もされず期限が切れた依頼は、Twitch のトークンごと消す。発行は低頻度なので
+      // 専用の定期処理は設けず、ここで全配信者分をまとめて掃除する。
+      await db.delete(botLinkRequests).where(lt(botLinkRequests.expires_at, nowIso()))
       return token
     },
     'botLink(issue)',
