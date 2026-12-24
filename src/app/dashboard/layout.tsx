@@ -13,6 +13,7 @@ import MaintenanceBanner from "@/components/MaintenanceBanner";
 import { ChatReauthorizationProvider } from "@/lib/twitch/use-chat-reauthorization";
 import {
   DeferredChatDeliveryWarning,
+  DeferredChatLocaleAutoSync,
   DeferredSupporterNavItem,
   DeferredUnreadAnnouncementsBadge,
 } from "./_components/deferred-chrome";
@@ -103,6 +104,12 @@ export default async function DashboardLayout({
               {isStreamer && (
                 <Suspense fallback={null}>
                   <DeferredChatDeliveryWarning twitchUserId={session.twitchUserId} />
+                </Suspense>
+              )}
+              {/* 英語表示なのに通知言語が未保存の配信者を自動で同期する（表示は無い）。 */}
+              {isStreamer && (
+                <Suspense fallback={null}>
+                  <DeferredChatLocaleAutoSync twitchUserId={session.twitchUserId} />
                 </Suspense>
               )}
 

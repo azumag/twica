@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { getSession } from '@/lib/session'
 import { validateCSRFToken } from '@/lib/csrf'
 import { validateContentType } from '@/lib/request-validation'
@@ -21,6 +21,10 @@ import {
  * チャット通知ロケールを streamers.locale へ永続化する。EventSub webhook や
  * Queue Worker は Cookie を読めないため、チャット通知の生成文言を英語設定へ
  * 追従させるにはサーバー側の永続化が必要になる。
+ *
+ * body の onlyIfUnset: true は、ダッシュボード表示時の自動保存用。未保存（NULL）の行だけを
+ * 更新し、本人が選んだ言語を別ブラウザーの表示言語で上書きしない。判定を UPDATE の
+ * 条件に置くのは、同時に言語ボタンが押されても明示的な選択を必ず残すため。
  *
  * 対象は常に session 本人の twitch_user_id に限定する（body のユーザーIDは
  * 受け付けない）。配信者行が無い視聴者や、migration 未適用のデプロイ窓でも
@@ -68,6 +72,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 })
   }
   const locale = normalizeChatAnnouncementLocale(rawLocale)
+  const onlyIfUnset = (body as { onlyIfUnset?: unknown }).onlyIfUnset === true
 
   try {
     await withDbRetry(
@@ -76,7 +81,10 @@ export async function PUT(request: NextRequest) {
         await db
           .update(streamerChatLocaleTable)
           .set({ locale })
-          .where(eq(streamerChatLocaleTable.twitch_user_id, session.twitchUserId))
+          .where(and(
+            eq(streamerChatLocaleTable.twitch_user_id, session.twitchUserId),
+            onlyIfUnset ? isNull(streamerChatLocaleTable.locale) : undefined,
+          ))
       },
       'account locale update',
       { idempotent: true },

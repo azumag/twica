@@ -1,9 +1,17 @@
+import { getLocale } from "next-intl/server";
+import { eq } from "drizzle-orm";
 import { getUnreadAnnouncements } from "@/lib/announcements";
 import { getUserPlanSnapshot } from "@/lib/plan";
 import { UnreadAnnouncementCountBadge } from "@/components/Header";
 import { DashboardInquiriesNavItem } from "@/components/DashboardNav";
 import ChatDeliveryWarning from "@/components/ChatDeliveryWarning";
+import ChatLocaleAutoSync from "@/components/ChatLocaleAutoSync";
 import { getChatDeliveryCapability } from "@/lib/twitch/chat-delivery-capability";
+import { getDb } from "@/lib/db/client";
+import { withDbRetry } from "@/lib/db/retry";
+import { isPgMissingNamedColumnError } from "@/lib/db/errors";
+import { streamerChatLocale } from "@/lib/db/schema";
+import { logger } from "@/lib/logger.server";
 
 /**
  * Resolve the unread-announcements count independently from the header chrome.
@@ -54,4 +62,40 @@ export async function DeferredSupporterNavItem({ twitchUserId }: { twitchUserId:
 export async function DeferredChatDeliveryWarning({ twitchUserId }: { twitchUserId: string }) {
   const chatDeliveryCapability = await getChatDeliveryCapability(twitchUserId);
   return <ChatDeliveryWarning needsAttention={chatDeliveryCapability.needsAttention} />;
+}
+
+/**
+ * 英語表示でダッシュボードを開いた配信者の言語が未保存なら、チャット通知用に自動保存する。
+ *
+ * streamers.locale の追加前から英語表示だった配信者は NULL のままで、チャット通知は
+ * 日本語になる。言語ボタンの押し直しやログインし直しを求めずに同期するための部品。
+ * - NULL は配送側で日本語として扱われるため、日本語表示では DB を読まず何もしない。
+ * - 保存済み（ja / en）なら本人の選択を優先し、何もしない。
+ * - 補助処理なので、読み取り失敗でダッシュボードを壊さない。列が無いデプロイ窓は
+ *   想定内なので警告も出さない。
+ */
+export async function DeferredChatLocaleAutoSync({ twitchUserId }: { twitchUserId: string }) {
+  if ((await getLocale()) !== "en") return null;
+  try {
+    const rows = await withDbRetry(
+      async () => {
+        const { db } = await getDb();
+        return db
+          .select({ locale: streamerChatLocale.locale })
+          .from(streamerChatLocale)
+          .where(eq(streamerChatLocale.twitch_user_id, twitchUserId))
+          .limit(1);
+      },
+      "dashboard chat locale lookup",
+      { idempotent: true },
+    );
+    // 配信者行が無い場合も、保存先が無いので送らない。
+    if (rows.length === 0 || rows[0].locale !== null) return null;
+  } catch (error) {
+    if (!isPgMissingNamedColumnError(error, ["locale"])) {
+      logger.warn("Dashboard: chat locale lookup failed (ignored, best-effort)", { error });
+    }
+    return null;
+  }
+  return <ChatLocaleAutoSync locale="en" />;
 }
