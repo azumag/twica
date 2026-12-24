@@ -19,6 +19,8 @@ vi.mock('@/lib/rate-limit', () => ({
 }))
 vi.mock('@/lib/db/client', () => ({ getDb: mocks.getDb }))
 
+import { PgDialect } from 'drizzle-orm/pg-core'
+import type { SQL } from 'drizzle-orm'
 import { PUT } from '@/app/api/account/locale/route'
 
 function makeRequest(body: unknown) {
@@ -30,15 +32,14 @@ function makeRequest(body: unknown) {
 }
 
 function installDb(error?: unknown) {
-  const set = vi.fn(() => ({
-    where: vi.fn(async () => {
-      if (error) throw error
-      return undefined
-    }),
-  }))
+  const where = vi.fn<(condition: SQL) => Promise<undefined>>(async () => {
+    if (error) throw error
+    return undefined
+  })
+  const set = vi.fn(() => ({ where }))
   const update = vi.fn(() => ({ set }))
   mocks.getDb.mockResolvedValue({ db: { update } } as never)
-  return { update, set }
+  return { update, set, where }
 }
 
 describe('PUT /api/account/locale', () => {
@@ -60,6 +61,21 @@ describe('PUT /api/account/locale', () => {
     await expect(response.json()).resolves.toEqual({ success: true, locale: 'en' })
     expect(update).toHaveBeenCalledTimes(1)
     expect(set).toHaveBeenCalledWith({ locale: 'en' })
+  })
+
+  it.each([
+    [{ locale: 'en' }, false],
+    [{ locale: 'en', onlyIfUnset: true }, true],
+    [{ locale: 'en', onlyIfUnset: 'true' }, false],
+  ])('onlyIfUnset: true のときだけ未保存の行に限定する (%j)', async (body, restricted) => {
+    const { where } = installDb()
+
+    const response = await PUT(makeRequest(body))
+
+    expect(response.status).toBe(200)
+    const query = new PgDialect().sqlToQuery(where.mock.calls[0][0])
+    expect(query.params).toEqual(['twitch-user-1'])
+    expect(query.sql.includes('"locale" is null')).toBe(restricted)
   })
 
   it('未対応ロケールは 400 で DB を更新しない', async () => {
