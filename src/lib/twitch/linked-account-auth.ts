@@ -55,10 +55,11 @@ function redirectToSettings(baseUrl: string, params: Record<string, string>) {
  *   ため手動セットしない（既存実装も未セット）。
  * - トークン値はログに出さない（既存のログ慣習どおり error オブジェクトのみ）。
  */
-async function persistLinkedAccountPg(params: {
+export async function persistLinkedAccountPg(params: {
   streamerTwitchUserId: string
-  botUser: TwitchUser
-  tokens: TwitchTokens
+  // 別ブラウザ用リンクの確定（bot-link.ts）からも呼ぶため、実際に使う項目だけを要求する
+  botUser: Pick<TwitchUser, 'id' | 'login' | 'display_name'>
+  tokens: Pick<TwitchTokens, 'access_token' | 'refresh_token' | 'scope'>
   expiresAt: Date
 }): Promise<'database_error' | null> {
   const { streamerTwitchUserId, botUser, tokens, expiresAt } = params
