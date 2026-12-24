@@ -617,15 +617,18 @@ describe.skipIf(!url)("trade requests (20261222120000)", () => {
     ).toEqual({ kind: "error", code: "TRADE_REQUEST_UNAVAILABLE" });
 
     // 所持していない欲しいカードを指定した応諾は失敗し、入れ替えも残さない。
-    expect(
-      await acceptTradeRequestChoice({
-        twitchUserId: stranger.twitch,
-        requestId: created.request.id,
-        chosenPosition: 1,
-        givenCardId: E,
-        requestIdempotency: randomUUID(),
-      }),
-    ).toEqual({ kind: "error", code: "TRADE_CARD_NOT_OWNED" });
+    // option 内（E）と option 外（C）で同じ応答コードになり、所属を探れない。
+    for (const givenCardId of [E, C]) {
+      expect(
+        await acceptTradeRequestChoice({
+          twitchUserId: stranger.twitch,
+          requestId: created.request.id,
+          chosenPosition: 1,
+          givenCardId,
+          requestIdempotency: randomUUID(),
+        }),
+      ).toEqual({ kind: "error", code: "TRADE_REQUEST_UNAVAILABLE" });
+    }
     const row = await sql!`
       SELECT status, wanted_card_id FROM trade_requests WHERE id = ${created.request.id}::uuid`;
     expect(row[0]).toMatchObject({ status: "open", wanted_card_id: A });

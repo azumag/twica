@@ -224,21 +224,78 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'REQUEST_ID_CONFLICT');
   END IF;
 
-  -- 進行中でない出品のエラーと冪等リプレイ、1種類目を渡す場合は、既存の応諾のまま。
-  IF v_request.status <> 'open' OR v_request.wanted_card_id = p_given_card_id THEN
+  -- 進行中でない出品のエラーと冪等リプレイは、既存の応諾へ任せる。
+  IF v_request.status <> 'open' THEN
     RETURN public.accept_trade_request_choice(
       p_twitch_user_id, p_trade_request_id, p_request_id, p_chosen_position
     );
   END IF;
 
-  SELECT * INTO v_option FROM public.trade_request_wanted_options
-  WHERE request_id = v_request.id AND card_id = p_given_card_id;
-  IF NOT FOUND THEN
+  -- 欲しいカードを複数挙げた出品（option 行がある）でだけ、指定カードの選択可否を
+  -- option の所属と独立に検証する。option 外・非表示・未所持・wantable/allowlist/
+  -- ゲート不適合をすべて同じ REQUEST_INVALID にそろえ、応答差から option の有無を
+  -- 探れないようにする。1種類だけの募集は従来の4引数応諾のまま。
+  IF NOT EXISTS (
+    SELECT 1 FROM public.trade_request_wanted_options o
+    WHERE o.request_id = v_request.id
+  ) THEN
+    RETURN public.accept_trade_request_choice(
+      p_twitch_user_id, p_trade_request_id, p_request_id, p_chosen_position
+    );
+  END IF;
+
+  IF NOT public.trade_request_card_visible(v_user_id, p_given_card_id)
+     OR NOT EXISTS (
+       SELECT 1
+       FROM public.cards c
+       JOIN public.streamers ws ON ws.id = c.streamer_id
+       JOIN public.streamers os ON os.id = v_request.offered_streamer_id
+       WHERE c.id = p_given_card_id
+         AND c.is_active = TRUE
+         AND c.trade_wantable IS TRUE
+         AND ws.trade_enabled = TRUE
+         AND os.trade_enabled = TRUE
+         AND (
+           v_request.offered_streamer_id = ws.id
+           OR (
+             ws.cross_channel_trade_enabled = TRUE
+             AND os.cross_channel_trade_enabled = TRUE
+           )
+         )
+     )
+     OR (
+       EXISTS (
+         SELECT 1 FROM public.trade_wanted_allowlist_rules r
+         WHERE r.streamer_id = v_request.offered_streamer_id
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM public.trade_wanted_allowlist_items i
+         WHERE i.streamer_id = v_request.offered_streamer_id
+           AND i.wanted_card_id = p_given_card_id
+       )
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM public.user_cards uc
+       WHERE uc.user_id = v_user_id
+         AND uc.card_id = p_given_card_id
+         AND NOT public.trade_copy_locked(uc.id)
+     )
+  THEN
     RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
   END IF;
-  -- 閲覧できないカード（未所持で非表示・無効）は、option の有無を応答差から
-  -- 探れないよう、入れ替え前に他の不正指定と同じエラーで返す。
-  IF NOT public.trade_request_card_visible(v_user_id, v_option.card_id) THEN
+
+  -- 1種類目（trade_requests.wanted_card_id）を指定した場合は既存の応諾のまま。
+  IF v_request.wanted_card_id = p_given_card_id THEN
+    RETURN public.accept_trade_request_choice(
+      p_twitch_user_id, p_trade_request_id, p_request_id, p_chosen_position
+    );
+  END IF;
+
+  -- カード削除との競合で stale な card_id を書かないよう、option 行をロックしてから読む。
+  SELECT * INTO v_option FROM public.trade_request_wanted_options
+  WHERE request_id = v_request.id AND card_id = p_given_card_id
+  FOR UPDATE;
+  IF NOT FOUND THEN
     RETURN jsonb_build_object('success', false, 'error', 'REQUEST_INVALID');
   END IF;
 

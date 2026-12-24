@@ -74,6 +74,12 @@ describe("trade multi-wanted migration", () => {
     // 応諾は選んだ欲しいカードを1種類目と入れ替えてから既存の応諾へ渡す。
     expect(sql).toContain("UPDATE public.trade_requests\n    SET wanted_card_id = v_option.card_id");
     expect(sql).toContain("WHEN SQLSTATE 'TWR01' THEN");
+    // option の所属を探れないよう、選択可否を所属と独立に検証し、option 行は
+    // カード削除との競合に備えてロックしてから読む。
+    expect(sql).toContain("IF NOT public.trade_request_card_visible(v_user_id, p_given_card_id)");
+    expect(sql).toContain(
+      "WHERE request_id = v_request.id AND card_id = p_given_card_id\n  FOR UPDATE;",
+    );
   });
 
   it("grants the new table and RPCs only to service_role", () => {
