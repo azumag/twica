@@ -1,7 +1,5 @@
-// @vitest-environment node
-// happy-dom の Request は Origin を禁止ヘッダーとして消すため、Origin 検証を node 環境で確かめる
 import { readFileSync } from 'node:fs'
-import { NextRequest } from 'next/server'
+import { NextRequest, type NextResponse } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb } from '@/lib/db/client'
 import { botLinkRequests } from '@/lib/db/schema'
@@ -180,9 +178,11 @@ describe('別ブラウザ用の連携リンク', () => {
 
 describe('POST /api/auth/bot/link/start', () => {
   const request = (origin?: string) =>
-    new NextRequest('https://app.example/api/auth/bot/link/start', {
-      method: 'POST', body: JSON.stringify({ token: TOKEN }), headers: origin ? { origin } : {},
-    })
+    // happy-dom の Request は Origin を禁止ヘッダーとして消すため、route が使う部分だけを渡す
+    ({
+      headers: new Map(origin ? [['origin', origin]] : []),
+      json: async () => ({ token: TOKEN }),
+    }) as unknown as NextRequest
 
   it('外部サイトと Origin 無しの要求を拒否する', async () => {
     mockDb([STREAMER])
@@ -214,7 +214,7 @@ describe('Twitch 共通コールバックの分岐', () => {
     mockDb([STREAMER], [{ streamer_id: 'streamer-1' }])
     const response = await visit('code=code&state=state-1')
     expect(resultOf(response)).toBe('done')
-    expect(response.headers.get('set-cookie')).not.toContain('twica_session')
+    expect((response as NextResponse).cookies.get('twica_session')).toBeUndefined()
   })
 
   it('キャンセルもリンクの画面へ戻す', async () => {
