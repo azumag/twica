@@ -558,3 +558,26 @@ v1 レビューの必須指摘は次のように解消した。
 - `accept_trade_request_choice` は選ばれた候補の全コピー（quantity 枚）と応諾者の A 1枚を交換する。履歴 `trade_offers` は `offered_quantity = quantity`、残りコピーを `trade_offer_extra_copies` に登録する。応諾者視点の応答に `receivedQuantity` / `givenQuantity` を追加する。
 - UI: 作成フォームで候補ごとに枚数（初期1、最大は空きコピー数と200の小さい方）を指定できる。一覧・詳細・応諾確認モーダルは候補の数量バッジ（×N）と受け取り枚数を表示する。
 - API: `POST /api/trades/requests` の body を `choices: [{ cardId, quantity }]` に変更（未リリースのため旧 `choiceCardIds` は持たない）。
+
+## 14. v5: 欲しいカードの複数対応（2026-12-24 追加要件）
+
+ユーザー追加要件: 「渡すカードだけでなく、もらうカードも複数選べるようにする」。
+通常出品の候補つき出品（`trade_requests` の `mode='choice'`）で、欲しいカードも最大5種類挙げられるようにした。
+
+- 1種類目は従来どおり `trade_requests.wanted_card_id`、2種類目以降（最大4種類）を新テーブル
+  `trade_request_wanted_options(request_id, position, card_id, card_snapshot)` に保存する。
+  欲しいカードはすべて同じ配信者（渡す候補と同じ制約）に限る。
+- 作成: `create_trade_request_multi_wanted` が候補カードの所有確認、全 wanted の可視性、
+  同一配信者・`trade_wantable`・allowlist を検証してから既存 `create_trade_request` に委譲し、
+  2種類目以降を保存する。冪等リプレイは wanted の集合で照合する（応諾で位置が入れ替わるため）。
+- 応諾: 5引数版 `accept_trade_request_choice(..., p_given_card_id)` が、指定された欲しいカードを
+  1種類目と入れ替えてから既存4引数版に委譲する。選択可否は option の所属と独立に検証して
+  同じ拒否応答にそろえ、option 行は `FOR UPDATE` でロックする。業務エラー時はサブトランザクションで
+  入れ替えを戻す。旧4引数版はシグネチャを変えず、位置1のカード削除時に残りの選択肢があれば
+  募集をキャンセルしない分岐だけを追加する。
+- サービス/API: 作成に `otherWantedCardIds`、応諾に `givenCardId` を追加する。`givenCardId` 省略時は
+  レスポンスの代表 `wantedCard` と同じ規則で閲覧者が渡せる wanted option を解決する。
+  一覧・詳細 DTO に `wantedOptions` を追加し、`wantedCardId` 絞り込みは閲覧者が渡せる wanted だけに
+  一致させる。成立後の履歴は実際に渡されたカードを指す。
+- UI: 出品フォームの候補モードで欲しいカードも最大5種類まで選択でき、詳細画面で応じる人が
+  渡す欲しいカードを選ぶ。一覧・マイトレード・取り消し確認は `wantedOptions` をすべて表示する。

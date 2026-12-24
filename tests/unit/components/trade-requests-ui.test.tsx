@@ -41,6 +41,7 @@ function wrap(element: React.ReactNode, locale: "ja" | "en" = "ja") {
 const CARD_A = { name: "Wanted Dragon", rarity: "epic", imageUrl: null, collectionNumber: 1 };
 const CARD_B = { name: "Slime B", rarity: "common", imageUrl: null, collectionNumber: 2 };
 const CARD_C = { name: "Goblin C", rarity: "rare", imageUrl: null, collectionNumber: 3 };
+const CARD_E = { name: "Second Wanted", rarity: "rare", imageUrl: null, collectionNumber: 5 };
 const STREAMER = { twitchDisplayName: "Chan", twitchProfileImageUrl: null };
 
 function request(overrides: Partial<TradeRequestDto> = {}): TradeRequestDto {
@@ -324,8 +325,87 @@ describe("TradeRequestDetailView", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("/api/trades/requests/req-1/accept");
-    expect(JSON.parse(init.body)).toMatchObject({ chosenPosition: 2 });
+    expect(JSON.parse(init.body)).toMatchObject({
+      chosenPosition: 2,
+      givenCardId: "card-a",
+    });
     expect(await screen.findByText(ja.confirmModalSuccess)).toBeInTheDocument();
+  });
+
+  it("choice: makes the acceptor pick which wanted card to give when several are offered", async () => {
+    const wantedOptions = [
+      { cardId: "card-a", card: CARD_A, canAccept: "yes" as const, ownedCount: 2 },
+      { cardId: "card-e", card: CARD_E, canAccept: "yes" as const, ownedCount: 1 },
+    ];
+    wrap(
+      <TradeRequestDetailView
+        detail={{
+          request: request({ wantedOptions, wantedOwnedCount: 2 }),
+          proposals: [],
+        }}
+        isLoggedIn
+        loginHref="/login"
+        proposalCatalog={null}
+      />,
+    );
+    // 複数渡せる場合は取り違えないよう、明示的に選ぶまで応じられない。
+    const acceptButton = screen.getByRole("button", { name: ja.requestAcceptChoiceButton });
+    expect(acceptButton).toBeDisabled();
+    expect(screen.getByText(ja.requestWantedOptionSelectPrompt)).toBeInTheDocument();
+
+    const wantedButton = screen.getByRole("button", { name: /Second Wanted/ });
+    fireEvent.click(wantedButton);
+    expect(wantedButton).toHaveAttribute("aria-pressed", "true");
+    expect(acceptButton).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Goblin C/ }));
+    fireEvent.click(acceptButton);
+    const dialog = await screen.findByRole("dialog", { name: ja.confirmModalTitle });
+    expect(within(dialog).getByText("Second Wanted")).toBeInTheDocument();
+    expect(within(dialog).getByText("Goblin C")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: ja.confirmModalSubmitButton }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toMatchObject({
+      chosenPosition: 2,
+      givenCardId: "card-e",
+    });
+  });
+
+  it("choice: preselects the only wanted card the acceptor can give", async () => {
+    const wantedOptions = [
+      { cardId: "card-a", card: CARD_A, canAccept: "not_owned" as const, ownedCount: 0 },
+      { cardId: "card-e", card: CARD_E, canAccept: "yes" as const, ownedCount: 1 },
+    ];
+    wrap(
+      <TradeRequestDetailView
+        detail={{
+          request: request({
+            wantedOptions,
+            wantedCardId: "card-e",
+            wantedCard: CARD_E,
+            wantedOwnedCount: 1,
+          }),
+          proposals: [],
+        }}
+        isLoggedIn
+        loginHref="/login"
+        proposalCatalog={null}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Second Wanted/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: ja.requestAcceptChoiceButton })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: ja.requestAcceptChoiceButton }));
+    const dialog = await screen.findByRole("dialog", { name: ja.confirmModalTitle });
+    expect(within(dialog).getByText("Second Wanted")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: ja.confirmModalSubmitButton }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toMatchObject({
+      chosenPosition: 1,
+      givenCardId: "card-e",
+    });
   });
 
   it("choice: is presented as a listing (title, back link, status and cancel wording)", async () => {

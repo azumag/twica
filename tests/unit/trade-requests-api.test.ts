@@ -143,6 +143,30 @@ describe("GET/POST /api/trades/requests", () => {
     expect((await response.json()).success).toBe(true);
   });
 
+  it("POST forwards the second and later wanted cards", async () => {
+    mocks.createTradeRequest.mockResolvedValue({
+      kind: "ok",
+      request: { id: REQUEST_ID, mode: "choice", choices: [] },
+    });
+    const { POST } = await import("@/app/api/trades/requests/route");
+    const response = await POST(
+      jsonRequest("http://localhost/api/trades/requests", "POST", {
+        wantedCardId: CARD_A.toUpperCase(),
+        otherWantedCardIds: [CARD_C.toUpperCase()],
+        choices: [{ cardId: CARD_B, quantity: 1 }],
+        requestId: REQUEST_ID,
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.createTradeRequest).toHaveBeenCalledWith({
+      twitchUserId: "viewer-1",
+      wantedCardId: CARD_A,
+      otherWantedCardIds: [CARD_C],
+      choices: [{ cardId: CARD_B, quantity: 1 }],
+      requestId: REQUEST_ID,
+    });
+  });
+
   it.each([
     [{ wantedCardId: "bad", requestId: REQUEST_ID }, "bad wanted card"],
     [{ wantedCardId: CARD_A }, "missing requestId"],
@@ -212,6 +236,33 @@ describe("GET/POST /api/trades/requests", () => {
         ],
       },
       "more than 5 choices",
+    ],
+    [
+      {
+        wantedCardId: CARD_A,
+        requestId: REQUEST_ID,
+        otherWantedCardIds: "x",
+        choices: [{ cardId: CARD_B, quantity: 1 }],
+      },
+      "non-array other wanted cards",
+    ],
+    [
+      {
+        wantedCardId: CARD_A,
+        requestId: REQUEST_ID,
+        otherWantedCardIds: [CARD_B, CARD_C, CARD_A, CARD_B, CARD_C],
+        choices: [{ cardId: CARD_C, quantity: 1 }],
+      },
+      "more than 4 other wanted cards",
+    ],
+    [
+      {
+        wantedCardId: CARD_A,
+        requestId: REQUEST_ID,
+        otherWantedCardIds: ["bad"],
+        choices: [{ cardId: CARD_B, quantity: 1 }],
+      },
+      "malformed other wanted card",
     ],
   ])("POST answers 400 INVALID_REQUEST for %s", async (_label, body) => {
     const { POST } = await import("@/app/api/trades/requests/route");
@@ -341,6 +392,7 @@ describe("write endpoints for trade requests", () => {
       { requestId: REQUEST_ID, chosenPosition: 1.5 },
       { chosenPosition: 1 },
       { requestId: "bad", chosenPosition: 1 },
+      { requestId: REQUEST_ID, chosenPosition: 1, givenCardId: "bad" },
     ]) {
       const response = await POST(
         jsonRequest(`http://localhost/api/trades/requests/${REQUEST_ID}/accept`, "POST", body),
@@ -379,6 +431,37 @@ describe("write endpoints for trade requests", () => {
       success: true,
       receivedCard: { name: "Card B" },
       givenCard: { name: "Card A" },
+    });
+  });
+
+  it("choice accept forwards the card the acceptor gives", async () => {
+    const { POST } = await import("@/app/api/trades/requests/[id]/accept/route");
+    mocks.acceptTradeRequestChoice.mockResolvedValue({
+      kind: "ok",
+      data: {
+        tradeRequestId: REQUEST_ID,
+        receivedCard: { name: "Card B", rarity: "common", imageUrl: null, collectionNumber: null },
+        givenCard: { name: "Card C", rarity: "common", imageUrl: null, collectionNumber: null },
+        receivedQuantity: 1,
+        givenQuantity: 1,
+        idempotentReplay: false,
+      },
+    });
+    const response = await POST(
+      jsonRequest(`http://localhost/api/trades/requests/${REQUEST_ID}/accept`, "POST", {
+        requestId: REQUEST_ID,
+        chosenPosition: 1,
+        givenCardId: CARD_C.toUpperCase(),
+      }),
+      { params: Promise.resolve({ id: REQUEST_ID }) },
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.acceptTradeRequestChoice).toHaveBeenCalledWith({
+      twitchUserId: "viewer-1",
+      requestId: REQUEST_ID,
+      chosenPosition: 1,
+      givenCardId: CARD_C,
+      requestIdempotency: REQUEST_ID,
     });
   });
 

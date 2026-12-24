@@ -20,6 +20,7 @@ import TradeCandidateList from "./TradeCandidateList";
 import TradeCardSummary from "./TradeCardSummary";
 import TradePager from "./TradePager";
 import TradeRefreshFailedNotice from "./TradeRefreshFailedNotice";
+import TradeWantedOptionList from "./TradeWantedOptionList";
 
 /**
  * "auction" (#1791) is a fourth tab whose panel is <MyTradeAuctions>, backed
@@ -253,12 +254,19 @@ export default function MyTrades({ initialOpen = null }: { initialOpen?: TradeLi
                   ⇄
                 </span>
                 <div className="min-w-0 flex-1">
-                  <TradeCardSummary
-                    card={get.card}
-                    deleted={get.deleted}
-                    quantity={get.quantity}
-                    label={isCompleted ? t("myTradesReceived") : t("myTradesWant")}
-                  />
+                  {offer.wantedOptions ? (
+                    <TradeWantedOptionList
+                      options={offer.wantedOptions}
+                      label={isCompleted ? t("myTradesReceived") : t("myTradesWant")}
+                    />
+                  ) : (
+                    <TradeCardSummary
+                      card={get.card}
+                      deleted={get.deleted}
+                      quantity={get.quantity}
+                      label={isCompleted ? t("myTradesReceived") : t("myTradesWant")}
+                    />
+                  )}
                 </div>
               </div>
               {unavailable && (

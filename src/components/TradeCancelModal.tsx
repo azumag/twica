@@ -7,6 +7,7 @@ import { viewerSides } from "@/lib/trade-client";
 import TradeCandidateList from "./TradeCandidateList";
 import TradeCardSummary from "./TradeCardSummary";
 import TradeDialog from "./TradeDialog";
+import TradeWantedOptionList from "./TradeWantedOptionList";
 
 interface TradeCancelModalProps {
   /** The viewer's own open offer (mineRole === "offerer"). */
@@ -68,12 +69,19 @@ export default function TradeCancelModal({ offer, onConfirm, onClose }: TradeCan
           ⇄
         </span>
         <div className="min-w-0 flex-1">
-          <TradeCardSummary
-            card={get.card}
-            deleted={get.deleted}
-            quantity={get.quantity}
-            label={t("myTradesWant")}
-          />
+          {offer.wantedOptions ? (
+            <TradeWantedOptionList
+              options={offer.wantedOptions}
+              label={t("myTradesWant")}
+            />
+          ) : (
+            <TradeCardSummary
+              card={get.card}
+              deleted={get.deleted}
+              quantity={get.quantity}
+              label={t("myTradesWant")}
+            />
+          )}
         </div>
       </div>
       <p id={warningId} className="mt-4 rounded-lg border border-yellow-600/60 bg-yellow-900/30 p-3 text-sm text-yellow-100">

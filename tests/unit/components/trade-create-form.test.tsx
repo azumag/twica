@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
 import TradeCreateForm from "@/components/TradeCreateForm";
 import type { TradeableOwnedCopy, WantableCard } from "@/lib/trade";
+import { TRADE_REQUEST_MAX_WANTED } from "@/lib/trade-request-limits";
 import jaMessages from "../../../messages/ja.json";
 import enMessages from "../../../messages/en.json";
 
@@ -809,6 +810,14 @@ describe("several cards to pick from", () => {
   const wantable: WantableCard[] = [
     { cardId: "card-1", name: "Give Two", rarity: "common", imageUrl: null, collectionNumber: 1, isOwned: true },
     { cardId: "card-want", name: "Want Card", rarity: "epic", imageUrl: null, collectionNumber: 2, isOwned: false },
+    ...["Want Two", "Want Three", "Want Four", "Want Five", "Want Six"].map((name, index) => ({
+      cardId: `card-want-${index + 2}`,
+      name,
+      rarity: "rare" as const,
+      imageUrl: null,
+      collectionNumber: index + 3,
+      isOwned: index % 2 === 0,
+    })),
   ];
   const giveTile = (name: string) => tile(step(ja.createStep1Title), `Give ${name}`);
   const wantTile = (name: string) => tile(step(ja.createStep2Title), name);
@@ -852,7 +861,11 @@ describe("several cards to pick from", () => {
 
     // 候補が2種類以上なら欲しい枚数は1枚固定で、件数の上限の案内も変わる。
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.getByText(ja.createCandidatesWantedNotice)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        ja.createCandidatesWantedNotice.replace("{max}", String(TRADE_REQUEST_MAX_WANTED)),
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText(ja.createLimitNotice)).toBeNull();
     expect(screen.getByText(/Give One \/ Give Three ×2/)).toBeInTheDocument();
 
@@ -882,6 +895,44 @@ describe("several cards to pick from", () => {
       wantedCardId: "card-want",
       wantedQuantity: 3,
     });
+  });
+
+  it("lets the other person pick among several wanted cards", async () => {
+    renderMulti();
+    fireEvent.click(giveTile("One"));
+    fireEvent.click(wantTile("Want Card"));
+    fireEvent.click(wantTile("Want Two"));
+
+    // 欲しいカードが2種類以上でも候補つき出品になり、枚数は1枚固定。
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText(/Want Card \/ Want Two/)).toBeInTheDocument();
+    expect(screen.queryByText(ja.createLimitNotice)).toBeNull();
+
+    fireEvent.click(submitButton());
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/trade?listed=offer"));
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("/api/trades/requests");
+    expect(JSON.parse(init.body)).toEqual({
+      wantedCardId: "card-want",
+      otherWantedCardIds: ["card-want-2"],
+      choices: [{ cardId: "card-0", quantity: 1 }],
+      requestId: expect.any(String),
+    });
+  });
+
+  it("allows at most five wanted cards, toggles one off and keeps only the first when switched off", () => {
+    renderMulti();
+    fireEvent.click(giveTile("One"));
+    const wantedNames = ["Want Card", "Want Two", "Want Three", "Want Four", "Want Five"];
+    for (const name of wantedNames) fireEvent.click(wantTile(name));
+    expect(wantTile("Want Six")).toBeDisabled();
+    fireEvent.click(wantTile("Want Two"));
+    expect(wantTile("Want Two")).toHaveAttribute("aria-pressed", "false");
+    expect(wantTile("Want Six")).toBeEnabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(
+      wantedNames.filter((name) => wantTile(name).getAttribute("aria-pressed") === "true"),
+    ).toEqual(["Want Card"]);
   });
 
   it("allows at most five cards, removes one on a second click and keeps only the first when switched off", () => {

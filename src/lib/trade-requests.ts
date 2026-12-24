@@ -18,14 +18,13 @@ import {
   tradeRequestChoices as tradeRequestChoicesTable,
   tradeRequestProposals as tradeRequestProposalsTable,
   tradeRequests as tradeRequestsTable,
+  tradeRequestWantedOptions as tradeRequestWantedOptionsTable,
   users as usersTable,
   userCards as userCardsTable,
 } from "@/lib/db/schema";
 import { collectedStreamerIdsSubquery } from "@/lib/collected-streamers";
 import {
   acceptStateFromCounts,
-  cardIsActive,
-  cardIsWantable,
   maskTradeCards,
   normalizeSnapshot,
   parseCopyCounts,
@@ -39,6 +38,7 @@ import {
   type TradeCardSnapshot,
   type TradeStreamerSummary,
   type TradeUserSummary,
+  type TradeWantedOption,
 } from "@/lib/trade";
 import { logger } from "@/lib/logger.server";
 import {
@@ -47,6 +47,7 @@ import {
   TRADE_REQUEST_MAX_CHOICES,
   TRADE_REQUEST_MAX_OPEN,
   TRADE_REQUEST_MAX_PROPOSALS_PER_REQUEST,
+  TRADE_REQUEST_MAX_WANTED,
 } from "@/lib/trade-request-limits";
 import { isCanonicalUuid } from "@/lib/uuid-validation";
 
@@ -129,6 +130,12 @@ export type TradeRequestDto = {
   canAccept?: TradeCanAccept;
   /** 閲覧者が A を何枚所持しているか（自分の募集には付かない）。 */
   wantedOwnedCount?: number;
+  /**
+   * 欲しいカードが2種類以上あるときだけ付く（choice のみ）。出品者以外には、その人が
+   * いま渡せる条件を満たすカードだけを返す。wantedCard / canAccept / wantedOwnedCount は
+   * この中の代表1種類の値になる。
+   */
+  wantedOptions?: TradeWantedOption[];
 };
 
 export type TradeRequestProposalDto = {
@@ -427,8 +434,7 @@ function requestPublicConditions(viewerUserId: SQL | null, withoutWantable: bool
       )
   )`;
   return [
-    ...wantedCardGates(withoutWantable),
-    cardVisibleSql(qualifiedColumn(tradeRequestsTable.wanted_card_id), viewerUserId, isOwn),
+    ...wantedCardGates(withoutWantable, (cardId) => cardVisibleSql(cardId, viewerUserId, isOwn)),
     or(
       eq(tradeRequestsTable.mode, "open"),
       and(eq(tradeRequestsTable.mode, "choice"), choiceGate(), choiceVisible)!,
@@ -436,16 +442,98 @@ function requestPublicConditions(viewerUserId: SQL | null, withoutWantable: bool
   ];
 }
 
-/** 求めるカード側の、閲覧者に依存しない条件。 */
-function wantedCardGates(withoutWantable: boolean): SQL[] {
+/**
+ * 募集1件が挙げている欲しいカードの一覧（position 順の副問い合わせ）。1種類目は
+ * trade_requests の列、2種類目以降は trade_request_wanted_options にある。
+ */
+function wantedCardsSql(): SQL {
+  return sql`(
+    SELECT
+      1::smallint AS position,
+      ${qualifiedColumn(tradeRequestsTable.wanted_card_id)} AS card_id,
+      ${qualifiedColumn(tradeRequestsTable.wanted_card_snapshot)} AS card_snapshot
+    UNION ALL
+    SELECT req_wanted_option.position, req_wanted_option.card_id, req_wanted_option.card_snapshot
+    FROM ${tradeRequestWantedOptionsTable} AS req_wanted_option
+    WHERE req_wanted_option.request_id = ${qualifiedColumn(tradeRequestsTable.id)}
+  )`;
+}
+
+/**
+ * 欲しいカード1種類が、交換に使える状態か（有効・交換対象・候補側の配信者の制限）。
+ * 制限は候補側の配信者ごとの設定なので、候補が無い open 募集（offered_streamer_id が
+ * NULL）には当たらない。
+ */
+function wantedCardUsableSql(
+  cardId: SQL,
+  withoutWantable: boolean,
+  visible?: (cardId: SQL) => SQL,
+): SQL {
+  return sql<boolean>`(
+    EXISTS (
+      SELECT 1
+      FROM ${cardsTable} AS req_wanted_card
+      WHERE req_wanted_card.id = ${cardId}
+        AND req_wanted_card.is_active = TRUE
+        ${withoutWantable ? sql`` : sql`AND req_wanted_card.trade_wantable = TRUE`}
+    )
+    AND (
+      NOT EXISTS (
+        SELECT 1
+        FROM trade_wanted_allowlist_rules AS req_rule
+        WHERE req_rule.streamer_id = ${qualifiedColumn(tradeRequestsTable.offered_streamer_id)}
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM trade_wanted_allowlist_items AS req_item
+        WHERE req_item.streamer_id = ${qualifiedColumn(tradeRequestsTable.offered_streamer_id)}
+          AND req_item.wanted_card_id = ${cardId}
+      )
+    )
+    ${visible ? sql`AND ${visible(cardId)}` : sql``}
+  )`;
+}
+
+/**
+ * 求めるカード側の条件。複数挙げているときは、どれか1種類でも使えれば応じられる
+ * （渡す候補は1つでも欠けると全体が不成立になるが、欲しいカードは OR なので残りで続く）。
+ */
+function wantedCardGates(withoutWantable: boolean, visible?: (cardId: SQL) => SQL): SQL[] {
   return [
     tradeEnabledGate(tradeRequestsTable.wanted_streamer_id),
-    cardIsActive(tradeRequestsTable.wanted_card_id),
-    cardIsWantable(tradeRequestsTable.wanted_card_id, withoutWantable),
+    sql<boolean>`EXISTS (
+      SELECT 1
+      FROM ${wantedCardsSql()} AS req_wanted
+      WHERE ${wantedCardUsableSql(sql`req_wanted.card_id`, withoutWantable, visible)}
+    )`,
   ];
 }
 
-/** 候補側の、閲覧者に依存しない条件（候補の存在・トレード設定・交換対象の制限）。 */
+/**
+ * 指定したカードを、閲覧者が渡せる欲しいカードとして挙げている募集だけに絞る条件。
+ * 公開条件と同じ可視性・有効性・wantable・allowlist を要求し、非表示の option や
+ * 使えない option の所属をフィルタ一致から探れないようにする。
+ */
+export function wantsCard(
+  cardId: string,
+  viewerUserId: SQL | null,
+  withoutWantable: boolean,
+): SQL {
+  const isOwn = viewerUserId
+    ? sql`${qualifiedColumn(tradeRequestsTable.requester_user_id)} = ${viewerUserId}`
+    : undefined;
+  return sql<boolean>`EXISTS (
+    SELECT 1 FROM ${wantedCardsSql()} AS req_wanted_filter
+    WHERE req_wanted_filter.card_id = ${cardId}::uuid
+      AND ${wantedCardUsableSql(
+        sql`req_wanted_filter.card_id`,
+        withoutWantable,
+        (id) => cardVisibleSql(id, viewerUserId, isOwn),
+      )}
+  )`;
+}
+
+/** 候補側の、閲覧者に依存しない条件（候補の存在・トレード設定）。 */
 function choiceGate(): SQL {
   return sql<boolean>`(
     EXISTS (
@@ -475,19 +563,6 @@ function choiceGate(): SQL {
           WHERE req_cross_wanted.id = ${qualifiedColumn(tradeRequestsTable.wanted_streamer_id)}
             AND req_cross_wanted.cross_channel_trade_enabled = TRUE
         )
-      )
-    )
-    AND (
-      NOT EXISTS (
-        SELECT 1
-        FROM trade_wanted_allowlist_rules AS req_rule
-        WHERE req_rule.streamer_id = ${qualifiedColumn(tradeRequestsTable.offered_streamer_id)}
-      )
-      OR EXISTS (
-        SELECT 1
-        FROM trade_wanted_allowlist_items AS req_item
-        WHERE req_item.streamer_id = ${qualifiedColumn(tradeRequestsTable.offered_streamer_id)}
-          AND req_item.wanted_card_id = ${qualifiedColumn(tradeRequestsTable.wanted_card_id)}
       )
     )
   )`;
@@ -610,7 +685,7 @@ function requestListFields(viewerUserId: SQL | null) {
 /** 募集 DTO の土台（choices 差し込み前）。マスクは後段で行う。 */
 function toRequestDtoBase(
   row: RequestListRow,
-  context: "list" | "detail" | "create",
+  context: "list" | "create",
 ): TradeRequestDto {
   const request = row.request;
   const isOwnRequest = row.viewerUserId !== null && request.requester_user_id === row.viewerUserId;
@@ -652,7 +727,7 @@ function toRequestDtoBase(
  * 同じ maskTradeCards 一回で処理し、名前・画像・#N を閲覧者基準でそろえる。
  */
 async function maskRequestDtos(
-  items: Array<{ dto: TradeRequestDto; choices: Array<{ row: TradeRequestChoiceRow; dto: TradeRequestChoiceDto }> }>,
+  items: RequestItem[],
   viewerUserId: string | null,
 ): Promise<TradeRequestDto[]> {
   if (items.length === 0) return [];
@@ -662,6 +737,7 @@ async function maskRequestDtos(
       cardId: choice.cardId ?? row.card_id,
       snapshot: choice.card,
     })),
+    ...(dto.wantedOptions ?? []).map((option) => ({ cardId: option.cardId, snapshot: option.card })),
   ]);
   const masked = await maskTradeCards(refs, viewerUserId);
   let cursor = 0;
@@ -671,8 +747,122 @@ async function maskRequestDtos(
       const card = masked[cursor++]!;
       return { ...choice, card };
     });
-    return { ...dto, wantedCard, choices: maskedChoices };
+    const wantedOptions = dto.wantedOptions?.map((option) => ({
+      ...option,
+      card: masked[cursor++]!,
+    }));
+    return {
+      ...dto,
+      wantedCard,
+      choices: maskedChoices,
+      ...(wantedOptions ? { wantedOptions } : {}),
+    };
   });
+}
+
+type WantedOptionRow = {
+  request_id: string;
+  card_id: string | null;
+  card_snapshot: unknown;
+  usable: boolean;
+  counts: unknown;
+};
+
+/**
+ * 欲しいカードを2種類以上挙げている募集について、全種類（1種類目を含む）を position 順に
+ * 読む。1種類だけの募集は行を返さず、従来どおり trade_requests の列だけで表示する。
+ * usable は、この閲覧者が渡すカードとして選べるか（一覧に出す条件と同じ式）。
+ */
+async function loadWantedOptions(
+  requestIds: readonly string[],
+  viewerUserId: SQL | null,
+): Promise<Map<string, WantedOptionRow[]>> {
+  const map = new Map<string, WantedOptionRow[]>();
+  if (requestIds.length === 0) return map;
+  const cardId = sql`req_wanted.card_id`;
+  const rows = await withTradeWantableColumnFallback((withoutWantable) =>
+    withDbRetry(
+      async () => {
+        const { db } = await getDb();
+        return db
+          .select({
+            request_id: tradeRequestsTable.id,
+            card_id: sql<string | null>`${cardId}`,
+            card_snapshot: sql<unknown>`req_wanted.card_snapshot`,
+            usable: sql<boolean>`${wantedCardUsableSql(cardId, withoutWantable, (id) =>
+              cardVisibleSql(
+                id,
+                viewerUserId,
+                viewerUserId
+                  ? sql`${qualifiedColumn(tradeRequestsTable.requester_user_id)} = ${viewerUserId}`
+                  : sql`FALSE`,
+              ))}`,
+            counts: viewerUserId
+              ? copyCountsForCardSql(viewerUserId, cardId)
+              : sql<unknown>`NULL`,
+          })
+          .from(tradeRequestsTable)
+          .innerJoin(sql`LATERAL ${wantedCardsSql()} AS req_wanted`, sql`TRUE`)
+          .where(and(
+            inArray(tradeRequestsTable.id, [...requestIds]),
+            // 成立後の wanted_card_id は実際に渡されたカード。残りの選択肢は出さない。
+            sql`${qualifiedColumn(tradeRequestsTable.status)} <> 'completed'`,
+            sql`EXISTS (
+              SELECT 1 FROM ${tradeRequestWantedOptionsTable} AS req_has_option
+              WHERE req_has_option.request_id = ${qualifiedColumn(tradeRequestsTable.id)}
+            )`,
+          ))
+          .orderBy(tradeRequestsTable.id, sql`req_wanted.position`);
+      },
+      "trade-requests:wanted-options",
+      { idempotent: true },
+    ),
+  );
+  for (const row of rows) {
+    const list = map.get(row.request_id);
+    if (list) list.push(row);
+    else map.set(row.request_id, [row]);
+  }
+  return map;
+}
+
+/**
+ * 欲しいカードの全種類を DTO に載せる。出品者本人には全部（削除済みも）を見せ、それ以外の
+ * 閲覧者には渡せる条件を満たすものだけを返す（公開されていないカードの存在も伝えない）。
+ */
+function applyWantedOptions(dto: TradeRequestDto, rows: WantedOptionRow[] | undefined): void {
+  if (!rows) return;
+  const own = dto.isOwnRequest === true;
+  const options = rows
+    .filter((row) => own || row.usable === true)
+    .map((row): TradeWantedOption => {
+      const counts = own ? null : canAcceptFromCounts(row.counts);
+      return {
+        cardId: row.card_id,
+        card: normalizeSnapshot(row.card_snapshot),
+        ...(counts ? { canAccept: counts.canAccept, ownedCount: counts.ownedCount } : {}),
+      };
+    });
+  // 代表は、渡せるもの → 所持しているもの（出品中など）→ 先頭 の順で選ぶ。行のボタンや
+  // 「応じられない理由」が、選択肢のうち最も良い状態を表すようにするため。
+  const representative =
+    options.find((option) => option.canAccept === "yes")
+    ?? options.find((option) => option.canAccept === "all_listed")
+    ?? options.find((option) => option.cardId !== null)
+    ?? options[0];
+  if (!representative) return;
+  dto.wantedCardId = representative.cardId;
+  dto.wantedCard = representative.card;
+  if (representative.canAccept !== undefined) {
+    dto.canAccept = representative.canAccept;
+    dto.wantedOwnedCount = representative.ownedCount;
+  } else {
+    // 1種類目（trade_requests.wanted_card_id）の所持数から付いた値を、
+    // 代表に選んだ別のカードの値として残さない。
+    delete dto.canAccept;
+    delete dto.wantedOwnedCount;
+  }
+  if (options.length > 1) dto.wantedOptions = options;
 }
 
 async function loadChoicesByRequestIds(
@@ -709,11 +899,18 @@ function choiceDtoFromRow(row: TradeRequestChoiceRow): TradeRequestChoiceDto {
   };
 }
 
+type RequestItem = {
+  dto: TradeRequestDto;
+  choices: Array<{ row: TradeRequestChoiceRow; dto: TradeRequestChoiceDto }>;
+};
+
 function toRequestItem(
   row: RequestListRow,
   choicesByRequest: Map<string, TradeRequestChoiceRow[]>,
-) {
+  wantedByRequest: Map<string, WantedOptionRow[]>,
+): RequestItem {
   const dto = toRequestDtoBase(row, "list");
+  applyWantedOptions(dto, wantedByRequest.get(row.request.id));
   const choiceRows = choicesByRequest.get(row.request.id) ?? [];
   const choices = choiceRows.map((choiceRow) => ({
     row: choiceRow,
@@ -741,7 +938,7 @@ export async function loadChoiceListings(
 ): Promise<Array<TradeRequestDto & { tradeable: boolean }>> {
   if (ids.length === 0) return [];
   const viewerUserId = twitchUserId ? viewerUserIdOf(twitchUserId) : null;
-  const [rows, choicesByRequest] = await Promise.all([
+  const [rows, choicesByRequest, wantedByRequest] = await Promise.all([
     withTradeWantableColumnFallback((withoutWantable) =>
       withDbRetry(
         async () => {
@@ -786,9 +983,10 @@ export async function loadChoiceListings(
       ),
     ),
     loadChoicesByRequestIds(ids),
+    loadWantedOptions(ids, viewerUserId),
   ]);
   const masked = await maskRequestDtos(
-    rows.map((row) => toRequestItem(row, choicesByRequest)),
+    rows.map((row) => toRequestItem(row, choicesByRequest, wantedByRequest)),
     rows[0]?.viewerUserId ?? null,
   );
   return masked.map((dto, index) => ({ ...dto, tradeable: rows[index]!.tradeable === true }));
@@ -866,8 +1064,12 @@ export async function listTradeRequests(input: {
   const hasMore = rows.length > TRADE_PAGE_SIZE;
   const pageRows = hasMore ? rows.slice(0, TRADE_PAGE_SIZE) : rows;
   const viewerResolved = rows[0]?.viewerUserId ?? null;
-  const choicesByRequest = await loadChoicesByRequestIds(pageRows.map((row) => row.request.id));
-  const items = pageRows.map((row) => toRequestItem(row, choicesByRequest));
+  const pageIds = pageRows.map((row) => row.request.id);
+  const [choicesByRequest, wantedByRequest] = await Promise.all([
+    loadChoicesByRequestIds(pageIds),
+    loadWantedOptions(pageIds, viewerUserId),
+  ]);
+  const items = pageRows.map((row) => toRequestItem(row, choicesByRequest, wantedByRequest));
   const masked = await maskRequestDtos(items, viewerResolved);
   return { requests: masked, page: input.page, pageSize: TRADE_PAGE_SIZE, hasMore };
 }
@@ -923,8 +1125,12 @@ export async function listMyTradeRequests(
   // 募集が0件でも、自分の提案一覧のマスクには閲覧者 id が必要。
   const resolvedViewer =
     requestRows[0]?.viewerUserId ?? (await resolveTradeUserId(twitchUserId));
-  const choicesByRequest = await loadChoicesByRequestIds(requestRows.map((row) => row.request.id));
-  const requestItems = requestRows.map((row) => toRequestItem(row, choicesByRequest));
+  const requestIds = requestRows.map((row) => row.request.id);
+  const [choicesByRequest, wantedByRequest] = await Promise.all([
+    loadChoicesByRequestIds(requestIds),
+    loadWantedOptions(requestIds, viewerUserId),
+  ]);
+  const requestItems = requestRows.map((row) => toRequestItem(row, choicesByRequest, wantedByRequest));
   const requests = await maskRequestDtos(requestItems, resolvedViewer);
 
   const proposalData = await loadProposalRows({
@@ -1150,15 +1356,12 @@ export async function getTradeRequestDetail(input: {
   const resolvedViewer = row.viewerUserId;
   const isRequester = resolvedViewer !== null && row.request.requester_user_id === resolvedViewer;
 
-  const choiceRows = (await loadChoicesByRequestIds([row.request.id])).get(row.request.id) ?? [];
-  const choiceItems = choiceRows.map((choiceRow) => ({
-    row: choiceRow,
-    dto: choiceDtoFromRow(choiceRow),
-  }));
-  const dto = toRequestDtoBase(row, "detail");
-  dto.choices = choiceItems.map(({ dto: choice }) => choice);
+  const [choicesByRequest, wantedByRequest] = await Promise.all([
+    loadChoicesByRequestIds([row.request.id]),
+    loadWantedOptions([row.request.id], viewerUserId),
+  ]);
   const [maskedRequest] = await maskRequestDtos(
-    [{ dto, choices: choiceItems }],
+    [toRequestItem(row, choicesByRequest, wantedByRequest)],
     resolvedViewer,
   );
 
@@ -1227,14 +1430,21 @@ async function resolveTradeUserId(
 export async function createTradeRequest(input: {
   twitchUserId: string;
   wantedCardId: string;
+  /** 欲しいカードの2種類目以降（候補つき出品だけ。応じる人は全部のうち1種類を渡す）。 */
+  otherWantedCardIds?: readonly string[];
   choices: readonly TradeRequestChoiceInput[];
   requestId: string;
 }): Promise<
   | { kind: "ok"; request: TradeRequestDto }
   | { kind: "error"; code: TradeRequestServiceErrorCode }
 > {
+  const wantedCardIds = [input.wantedCardId, ...(input.otherWantedCardIds ?? [])];
   if (
-    !isCanonicalUuid(input.wantedCardId)
+    wantedCardIds.some((cardId) => !isCanonicalUuid(cardId))
+    || wantedCardIds.length > TRADE_REQUEST_MAX_WANTED
+    || new Set(wantedCardIds).size !== wantedCardIds.length
+    // 提案募集（候補なし）は、提案者が渡すカードを1種類に決めている。
+    || (wantedCardIds.length > 1 && input.choices.length === 0)
     || !isCanonicalUuid(input.requestId)
     || input.choices.length > TRADE_REQUEST_MAX_CHOICES
     || new Set(input.choices.map((choice) => choice.cardId)).size !== input.choices.length
@@ -1257,15 +1467,25 @@ export async function createTradeRequest(input: {
     idempotentReplay: boolean;
   }>("create_trade_request", async ({ sql: sqlClient }) => {
     const query = sqlClient as (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
-    const rows = await query`
-      SELECT public.create_trade_request(
-        ${input.twitchUserId}::text,
-        ${input.wantedCardId}::uuid,
-        ${cardIdsLiteral}::text::uuid[],
-        ${quantitiesLiteral}::text::smallint[],
-        ${input.requestId}::uuid
-      ) AS result
-    `;
+    const rows = wantedCardIds.length > 1
+      ? await query`
+          SELECT public.create_trade_request_multi_wanted(
+            ${input.twitchUserId}::text,
+            ${uuidArrayLiteral(wantedCardIds)}::text::uuid[],
+            ${cardIdsLiteral}::text::uuid[],
+            ${quantitiesLiteral}::text::smallint[],
+            ${input.requestId}::uuid
+          ) AS result
+        `
+      : await query`
+          SELECT public.create_trade_request(
+            ${input.twitchUserId}::text,
+            ${input.wantedCardId}::uuid,
+            ${cardIdsLiteral}::text::uuid[],
+            ${quantitiesLiteral}::text::smallint[],
+            ${input.requestId}::uuid
+          ) AS result
+        `;
     return (Array.isArray(rows) ? rows[0] : undefined)?.result;
   });
   if (outcome.kind === "error") return outcome;
@@ -1293,6 +1513,11 @@ export async function createTradeRequest(input: {
   };
   item.dto.choices = item.choices.map(({ dto: choice }) => choice);
   try {
+    const wantedByRequest = await loadWantedOptions(
+      [requestRow.id],
+      viewerUserIdOf(input.twitchUserId),
+    );
+    applyWantedOptions(item.dto, wantedByRequest.get(requestRow.id));
     const [masked] = await maskRequestDtos([item], requestRow.requester_user_id);
     return { kind: "ok", request: masked! };
   } catch (error) {
@@ -1316,6 +1541,14 @@ export async function createTradeRequest(input: {
           ...choice,
           card: blank(choice.card),
         })),
+        ...(item.dto.wantedOptions
+          ? {
+              wantedOptions: item.dto.wantedOptions.map((option) => ({
+                ...option,
+                card: blank(option.card),
+              })),
+            }
+          : {}),
       },
     };
   }
@@ -1374,11 +1607,44 @@ async function maskCompletedCards(input: {
   }
 }
 
+/**
+ * `givenCardId` を送らない古い画面・API 呼び出し向けに、レスポンスの代表
+ * `wantedCard` と同じ規則で、この閲覧者が渡せる欲しいカードを1種類選ぶ。
+ * 候補が1種類の募集と完了済み募集（冪等リプレイ）は null を返し、既存の
+ * 4引数RPC経路をそのまま使う。位置1のカードが削除されていても残りの option を
+ * 選ぶので、旧経路の「wanted_card_id が NULL なら募集をキャンセル」に落ちない。
+ */
+async function resolveDefaultGivenCardId(
+  requestId: string,
+  viewerUserId: string,
+): Promise<string | null> {
+  const rows = (await loadWantedOptions([requestId], sql`${viewerUserId}::uuid`))
+    .get(requestId);
+  if (!rows || rows.length === 0) return null;
+  const usable = rows
+    .filter((row) => row.usable === true)
+    .map((row) => ({ cardId: row.card_id, counts: canAcceptFromCounts(row.counts) }));
+  const representative =
+    usable.find((row) => row.counts?.canAccept === "yes")
+    ?? usable.find((row) => row.counts?.canAccept === "all_listed")
+    ?? usable.find((row) => row.cardId !== null)
+    ?? usable[0];
+  if (representative?.cardId) return representative.cardId;
+  // 渡せる条件を満たす option が無くても、位置1が削除済みなら残りの option を
+  // 選んで 5引数RPC に渡す。4引数へ落ちて募集ごとキャンセルされるのを防ぐ。
+  return rows.find((row) => row.card_id !== null)?.card_id ?? null;
+}
+
 /** choice 募集への応諾。選ばれた位置の候補と A を交換する。 */
 export async function acceptTradeRequestChoice(input: {
   twitchUserId: string;
   requestId: string;
   chosenPosition: number;
+  /**
+   * 応じる人が渡すカード（欲しいカードのどれか1種類）。省略すると1種類目を渡す
+   * （この項目を送らない、開いたままの古い画面のため）。
+   */
+  givenCardId?: string;
   requestIdempotency: string;
 }): Promise<
   | { kind: "ok"; data: TradeRequestCompletedDto }
@@ -1390,11 +1656,14 @@ export async function acceptTradeRequestChoice(input: {
     || !Number.isInteger(input.chosenPosition)
     || input.chosenPosition < 1
     || input.chosenPosition > TRADE_REQUEST_MAX_CHOICES
+    || (input.givenCardId !== undefined && !isCanonicalUuid(input.givenCardId))
   ) {
     return { kind: "error", code: "INVALID_REQUEST" };
   }
   const viewerUserId = await resolveTradeUserId(input.twitchUserId);
   if (!viewerUserId) return { kind: "error", code: "TRADE_REQUEST_UNAUTHORIZED" };
+  const givenCardId = input.givenCardId
+    ?? await resolveDefaultGivenCardId(input.requestId, viewerUserId);
 
   const outcome = await callTradeRequestRpc<{
     success: true;
@@ -1408,14 +1677,24 @@ export async function acceptTradeRequestChoice(input: {
     idempotentReplay: boolean;
   }>("accept_trade_request_choice", async ({ sql: sqlClient }) => {
     const query = sqlClient as (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
-    const rows = await query`
-      SELECT public.accept_trade_request_choice(
-        ${input.twitchUserId}::text,
-        ${input.requestId}::uuid,
-        ${input.requestIdempotency}::uuid,
-        ${input.chosenPosition}::smallint
-      ) AS result
-    `;
+    const rows = givenCardId === null
+      ? await query`
+          SELECT public.accept_trade_request_choice(
+            ${input.twitchUserId}::text,
+            ${input.requestId}::uuid,
+            ${input.requestIdempotency}::uuid,
+            ${input.chosenPosition}::smallint
+          ) AS result
+        `
+      : await query`
+          SELECT public.accept_trade_request_choice(
+            ${input.twitchUserId}::text,
+            ${input.requestId}::uuid,
+            ${input.requestIdempotency}::uuid,
+            ${input.chosenPosition}::smallint,
+            ${givenCardId}::uuid
+          ) AS result
+        `;
     return (Array.isArray(rows) ? rows[0] : undefined)?.result;
   });
   if (outcome.kind === "error") return outcome;

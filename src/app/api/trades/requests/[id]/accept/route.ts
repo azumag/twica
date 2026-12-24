@@ -14,7 +14,7 @@ import {
 import { acceptTradeRequestChoice } from "@/lib/trade-requests";
 import { normalizeCanonicalUuid } from "@/lib/uuid-validation";
 
-/** POST /api/trades/requests/[id]/accept — choice request accept: { chosenPosition, requestId }. */
+/** POST /api/trades/requests/[id]/accept — choice accept: { chosenPosition, givenCardId?, requestId }. */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -31,13 +31,20 @@ export async function POST(
     if (!parsed.ok) return parsed.response;
     const chosenPosition = parseTradeRequestChosenPosition(parsed.body.chosenPosition);
     const requestId = parseTradeRequestUuid(parsed.body.requestId);
-    if (chosenPosition === null || !requestId) {
+    const { givenCardId: rawGivenCardId } = parsed.body;
+    const givenCardId = parseTradeRequestUuid(rawGivenCardId);
+    if (
+      chosenPosition === null
+      || !requestId
+      || (rawGivenCardId !== undefined && !givenCardId)
+    ) {
       return tradeErrorResponse("INVALID_REQUEST", 400);
     }
     const result = await acceptTradeRequestChoice({
       twitchUserId: auth.session.twitchUserId,
       requestId: id,
       chosenPosition,
+      ...(givenCardId ? { givenCardId } : {}),
       requestIdempotency: requestId,
     });
     if (result.kind === "error") return tradeRequestErrorResponse(result.code);

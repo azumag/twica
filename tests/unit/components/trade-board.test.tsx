@@ -123,6 +123,43 @@ describe("TradeOfferRow accept states (§11.3)", () => {
     expect(screen.queryByRole("link", { name: ja.acceptCandidatesButton })).toBeNull();
   });
 
+  it("shows every wanted card of a multi-wanted listing with owned counts", () => {
+    renderRow(
+      makeOffer({
+        id: "req-1",
+        candidates: [{
+          position: 1,
+          cardId: "card-offered",
+          quantity: 1,
+          card: { name: "Offered Dragon", rarity: "epic", imageUrl: null, collectionNumber: null },
+        }],
+        wantedOptions: [
+          {
+            cardId: "card-wanted",
+            card: { name: "Wanted Slime", rarity: "common", imageUrl: null, collectionNumber: null },
+            canAccept: "yes",
+            ownedCount: 2,
+          },
+          {
+            cardId: "card-wanted-2",
+            card: { name: "Wanted Bat", rarity: "rare", imageUrl: null, collectionNumber: null },
+            canAccept: "not_owned",
+            ownedCount: 0,
+          },
+        ],
+      }),
+    );
+    expect(screen.getByText("Wanted Slime")).toBeInTheDocument();
+    expect(screen.getByText("Wanted Bat")).toBeInTheDocument();
+    expect(screen.getByText(trJa("ownedCountBadge", { count: 2 }))).toBeInTheDocument();
+    expect(screen.getByText(trJa("ownedCountBadge", { count: 0 }))).toBeInTheDocument();
+    expect(screen.getAllByText(ja.candidatesBadge)).toHaveLength(2);
+    expect(screen.getByRole("link", { name: ja.acceptCandidatesButton })).toHaveAttribute(
+      "href",
+      "/trade/requests/req-1",
+    );
+  });
+
   it("yes → enabled purple accept button that opens the dialog", () => {
     const { onAccept } = renderRow(makeOffer({ canAccept: "yes" }));
     const button = screen.getByRole("button", { name: ja.acceptButton });

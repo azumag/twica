@@ -5,6 +5,7 @@ import { tradeErrorResponse } from "@/lib/trade-api";
 import {
   TRADE_REQUEST_MAX_CHOICES,
   TRADE_REQUEST_MAX_CHOICE_QUANTITY,
+  TRADE_REQUEST_MAX_WANTED,
 } from "@/lib/trade-request-limits";
 import type {
   TradeRequestChoiceInput,
@@ -88,6 +89,18 @@ export function parseTradeRequestChoices(value: unknown): TradeRequestChoiceInpu
     choices.push({ cardId, quantity });
   }
   return choices;
+}
+
+/**
+ * `otherWantedCardIds` of a listing create: the second and later wanted cards
+ * (optional; the first one is `wantedCardId`). Distinctness is checked by the
+ * service together with the first card. null when invalid.
+ */
+export function parseTradeRequestOtherWanted(value: unknown): string[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length >= TRADE_REQUEST_MAX_WANTED) return null;
+  const cardIds = value.map(parseTradeRequestUuid);
+  return cardIds.every((cardId) => cardId !== null) ? cardIds : null;
 }
 
 /** `chosenPosition` of a choice accept: integer 1..5, else null. */

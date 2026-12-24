@@ -6,6 +6,7 @@ import type { TradeOfferDto } from "@/lib/trade";
 import { formatTradeDateTime, tradeRequestDetailPath } from "@/lib/trade-client";
 import TradeCandidateList from "./TradeCandidateList";
 import TradeCardSummary from "./TradeCardSummary";
+import TradeWantedOptionList from "./TradeWantedOptionList";
 
 interface TradeOfferRowProps {
   offer: TradeOfferDto;
@@ -153,13 +154,22 @@ export default function TradeOfferRow({
           ⇄
         </span>
         <div className="min-w-0 flex-1">
-          <TradeCardSummary
-            card={offer.wantedCard}
-            quantity={offer.wantedQuantity}
-            label={t(offer.isOwnOffer ? "myTradesWant" : "giveLabel")}
-            streamer={showStreamers ? offer.wantedStreamer : null}
-            ownedCount={offer.isOwnOffer ? undefined : offer.wantedOwnedCount}
-          />
+          {offer.wantedOptions ? (
+            <TradeWantedOptionList
+              options={offer.wantedOptions}
+              label={t(offer.isOwnOffer ? "myTradesWant" : "giveLabel")}
+              streamer={showStreamers ? offer.wantedStreamer : null}
+              showOwnedCount={!offer.isOwnOffer}
+            />
+          ) : (
+            <TradeCardSummary
+              card={offer.wantedCard}
+              quantity={offer.wantedQuantity}
+              label={t(offer.isOwnOffer ? "myTradesWant" : "giveLabel")}
+              streamer={showStreamers ? offer.wantedStreamer : null}
+              ownedCount={offer.isOwnOffer ? undefined : offer.wantedOwnedCount}
+            />
+          )}
         </div>
       </div>
       <div className="mt-3 flex flex-col gap-3 border-t border-gray-700 pt-3 sm:flex-row sm:items-center sm:justify-between">

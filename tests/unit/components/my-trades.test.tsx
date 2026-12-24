@@ -170,6 +170,42 @@ describe("MyTrades (#727 §6.6)", () => {
     expect(fetchMock.mock.calls.some(([url]) => url === "/api/trades/req-1/cancel")).toBe(false);
   });
 
+  it("shows every wanted card of a multi-wanted listing in the row and cancel dialog", async () => {
+    byStatus.open = [
+      makeOffer({
+        id: "req-1",
+        candidates: [{
+          position: 1,
+          cardId: "c-1",
+          quantity: 1,
+          card: { name: "Candidate One", rarity: "rare", imageUrl: null, collectionNumber: 1 },
+        }],
+        wantedOptions: [
+          {
+            cardId: "card-wanted",
+            card: { name: "Wanted Slime", rarity: "common", imageUrl: null, collectionNumber: null },
+          },
+          {
+            cardId: "card-wanted-2",
+            card: { name: "Wanted Bat", rarity: "rare", imageUrl: null, collectionNumber: null },
+          },
+        ],
+      }),
+    ];
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith("/api/trades/mine")
+        ? jsonResponse(200, { offers: byStatus.open, page: 1, pageSize: 20, hasMore: false })
+        : jsonResponse(200, { success: true }));
+    renderMine();
+    expect(await screen.findByText("Wanted Slime")).toBeInTheDocument();
+    expect(screen.getByText("Wanted Bat")).toBeInTheDocument();
+    expect(screen.getAllByText(ja.candidatesBadge)).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: ja.cancelOfferButton }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Wanted Slime")).toBeInTheDocument();
+    expect(within(dialog).getByText("Wanted Bat")).toBeInTheDocument();
+  });
+
   it("marks a listing whose later candidate was deleted as no longer acceptable", async () => {
     byStatus.open = [
       makeOffer({
