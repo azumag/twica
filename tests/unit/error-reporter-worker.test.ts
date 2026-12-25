@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import worker, {
   processErrors,
   processInquiries,
+  processInquiryFollowUps,
   processEventSubParkBacklog,
   processEventSubParkAutoDrain,
   processEventSubSubscriptionHealth,
@@ -225,17 +226,19 @@ describe('reporter worker', () => {
   });
 
   describe('scheduled: エラー処理と問い合わせ処理の独立実行', () => {
-    it('両処理とも未処理なしなら DB SELECT は3回（errors + support_inquiries のポーリング + DB接続数監視）、GitHub API は呼ばない', async () => {
+    it('両処理とも未処理なしなら DB SELECT は4回（errors + support_inquiries のポーリング + DB接続数監視 + 追加返信）、GitHub API は呼ばない', async () => {
       mockSql.mockResolvedValueOnce([]); // errors select
       mockSql.mockResolvedValueOnce([]); // inquiries select
       mockSql.mockResolvedValueOnce([]); // DB接続数監視 (pg_stat_activity)
+      mockSql.mockResolvedValueOnce([]); // 問い合わせへの追加返信
 
       await worker.scheduled(mockEvent, mockEnv, mockCtx);
 
-      expect(mockSql).toHaveBeenCalledTimes(3);
+      expect(mockSql).toHaveBeenCalledTimes(4);
       expect(sqlText(mockSql.mock.calls[0])).toContain('FROM errors');
       expect(sqlText(mockSql.mock.calls[1])).toContain('FROM support_inquiries');
       expect(sqlText(mockSql.mock.calls[2])).toContain('FROM pg_stat_activity');
+      expect(sqlText(mockSql.mock.calls[3])).toContain('FROM support_inquiry_messages');
       expect(fetchMock).not.toHaveBeenCalled();
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('No pending errors'));
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('No pending inquiries'));
@@ -724,6 +727,43 @@ describe('reporter worker', () => {
   // GitHub API 呼び出しヘッダの契約を固定する（githubHeaders 改変時の回帰検知）。
   // #711 C: DB アクセスは fetch を使わなくなったため、Supabase PATCH ヘッダの
   // 契約テスト（apikey/Prefer 等）は対象機能ごと削除した。
+  describe('processInquiryFollowUps: 利用者の追加返信の通知', () => {
+    it('同じ問い合わせの返信を1コメントにまとめ、本文を転記せず、通知済みにする', async () => {
+      mockSql.mockResolvedValueOnce([
+        { id: 'm1', github_issue_number: 7, body: '個人的な内容' },
+        { id: 'm2', github_issue_number: 7, body: '個人的な内容' },
+      ]);
+      fetchMock.mockResolvedValueOnce({ ok: true });
+      mockSql.mockResolvedValueOnce(undefined);
+
+      await processInquiryFollowUps(mockEnv);
+
+      expect(sqlText(mockSql.mock.calls[0])).not.toMatch(/body|sender_id|display_name/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toContain('/issues/7/comments');
+      expect(init.body).toContain('2件');
+      expect(init.body).not.toContain('個人的な内容');
+      expect(sqlText(mockSql.mock.calls[1])).toContain('operator_notified = true');
+      expect(mockSql.mock.calls[1][1]).toEqual(['m1', 'm2']);
+    });
+
+    it('コメントに失敗した問い合わせは通知済みにせず、他の問い合わせは続ける', async () => {
+      mockSql.mockResolvedValueOnce([
+        { id: 'm1', github_issue_number: 7 },
+        { id: 'm2', github_issue_number: 8 },
+      ]);
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+      fetchMock.mockResolvedValueOnce({ ok: true });
+      mockSql.mockResolvedValueOnce(undefined);
+
+      await processInquiryFollowUps(mockEnv);
+
+      expect(mockSql).toHaveBeenCalledTimes(2);
+      expect(mockSql.mock.calls[1][1]).toEqual(['m2']);
+    });
+  });
+
   describe('リクエストヘッダ契約', () => {
     it('GitHub POST が期待するヘッダを送る', async () => {
       const inquiry = makeInquiry();
@@ -1096,6 +1136,7 @@ describe('reporter worker', () => {
       mockSql.mockResolvedValueOnce([]); // errors
       mockSql.mockResolvedValueOnce([]); // inquiries
       mockSql.mockResolvedValueOnce([]); // DB接続数監視 (pg_stat_activity)
+      mockSql.mockResolvedValueOnce([]); // 問い合わせへの追加返信
       fetchMock.mockResolvedValueOnce({
         ok: true,
         json: () => Promise.resolve([]),
@@ -1108,7 +1149,7 @@ describe('reporter worker', () => {
       await worker.scheduled(mockEvent, env, mockCtx);
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(mockSql).toHaveBeenCalledTimes(3);
+      expect(mockSql).toHaveBeenCalledTimes(4);
       expect(console.log).toHaveBeenCalledWith(
         expect.stringContaining('Created issue #200')
       );
@@ -1637,12 +1678,13 @@ describe('reporter worker', () => {
       mockSql.mockResolvedValueOnce([]); // errors
       mockSql.mockResolvedValueOnce([]); // inquiries
       mockSql.mockResolvedValueOnce([]); // DB接続数監視 (pg_stat_activity)
+      mockSql.mockResolvedValueOnce([]); // 問い合わせへの追加返信
       // mockEnv には RATE_LIMIT_KV も APP_BASE_URL_* も無いため
       // backlog監視は早期return、自動ドレインは呼ばれていればwarnログが出るはず
 
       await worker.scheduled(normalEvent, mockEnv, mockCtx);
 
-      expect(mockSql).toHaveBeenCalledTimes(3);
+      expect(mockSql).toHaveBeenCalledTimes(4);
       expect(sqlText(mockSql.mock.calls[2])).toContain('FROM pg_stat_activity');
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('No pending errors'));
       expect(console.log).not.toHaveBeenCalledWith(
@@ -1656,10 +1698,11 @@ describe('reporter worker', () => {
       mockSql.mockResolvedValueOnce([]);
       mockSql.mockResolvedValueOnce([]);
       mockSql.mockResolvedValueOnce([]); // DB接続数監視 (pg_stat_activity)
+      mockSql.mockResolvedValueOnce([]); // 問い合わせへの追加返信
 
       await worker.scheduled(mockEvent, mockEnv, mockCtx);
 
-      expect(mockSql).toHaveBeenCalledTimes(3);
+      expect(mockSql).toHaveBeenCalledTimes(4);
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('No pending errors'));
     });
 

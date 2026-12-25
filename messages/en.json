@@ -38,6 +38,7 @@
     "trade": "Trade",
     "features": "Features",
     "announcements": "Announcements",
+    "unreadReplies": "{count, plural, one {# unread reply} other {# unread replies}}",
     "inquiries": "Inquiries",
     "menu": "Menu",
     "closeMenu": "Close menu",
@@ -2404,6 +2405,7 @@
     "error": "An error occurred"
   },
   "announcementsPage": {
+    "inquiryReplies": "{count, plural, one {You have # unread reply} other {You have # unread replies}} to your inquiries. Open inquiries",
     "title": "Announcements",
     "readAnnouncements": "Read announcements",
     "read": "Read",
@@ -2568,6 +2570,7 @@
       "submitting": "Submitting..."
     },
     "list": {
+      "newReply": "New reply",
       "empty": "No inquiries yet.",
       "status": {
         "open": "Open",

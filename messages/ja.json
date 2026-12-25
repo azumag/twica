@@ -38,6 +38,7 @@
     "trade": "トレード",
     "features": "機能一覧",
     "announcements": "お知らせ",
+    "unreadReplies": "未読の返信 {count}件",
     "inquiries": "お問い合わせ",
     "menu": "メニュー",
     "closeMenu": "メニューを閉じる",
@@ -2404,6 +2405,7 @@
     "error": "エラーが発生しました"
   },
   "announcementsPage": {
+    "inquiryReplies": "お問い合わせに未読の返信が{count}件あります。お問い合わせを開く",
     "title": "お知らせ",
     "readAnnouncements": "既読のお知らせ",
     "read": "既読",
@@ -2568,6 +2570,7 @@
       "submitting": "送信中..."
     },
     "list": {
+      "newReply": "新しい返信",
       "empty": "お問い合わせはまだありません。",
       "status": {
         "open": "未対応",
