@@ -45,6 +45,8 @@ interface DashboardNavProps {
    * 分離したい呼び出し側だけが使う。
    */
   supporterItem?: ReactNode;
+  // お問い合わせへの未読の返信の件数（isSupporter で静的に描画する呼び出し側用）
+  unreadInquiryCount?: number;
 }
 
 /**
@@ -77,7 +79,7 @@ function isNavItemActive(pathname: string, href: string) {
  * 支援者専用の inquiries 項目を、静的リスト（既存呼び出し側）と遅延 server
  * boundary（dashboard）のどちらからでも同じ見た目で描けるように分離している。
  */
-function DashboardNavLink({ item }: { item: NavItem }) {
+function DashboardNavLink({ item, unreadCount = 0 }: { item: NavItem; unreadCount?: number }) {
   const pathname = usePathname();
   const t = useTranslations("navigation");
   const active = isNavItemActive(pathname, item.href);
@@ -97,6 +99,13 @@ function DashboardNavLink({ item }: { item: NavItem }) {
       >
         {item.icon}
         <span>{t(item.labelKey)}</span>
+        {unreadCount > 0 && (
+          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold tabular-nums text-white">
+            <span aria-hidden="true">{unreadCount > 99 ? "99+" : unreadCount}</span>
+            {/* 数字だけでは何の件数か伝わらないため、読み上げには意味を添える */}
+            <span className="sr-only">{t("unreadReplies", { count: unreadCount })}</span>
+          </span>
+        )}
       </Link>
     </li>
   );
@@ -133,8 +142,8 @@ const inquiriesNavItem: NavItem = {
  * この client link を描画する。aria-current と active スタイルに usePathname()
  * が必要なため、リンク自体は client component のままにする。
  */
-export function DashboardInquiriesNavItem() {
-  return <DashboardNavLink item={inquiriesNavItem} />;
+export function DashboardInquiriesNavItem({ unreadCount = 0 }: { unreadCount?: number }) {
+  return <DashboardNavLink item={inquiriesNavItem} unreadCount={unreadCount} />;
 }
 
 /**
@@ -143,7 +152,7 @@ export function DashboardInquiriesNavItem() {
  * ダッシュボードナビゲーションコンポーネント
  * ユーザー権限に基づいて条件付き項目を含むサイドバーナビゲーションを表示
  */
-export default function DashboardNav({ isStreamer, isSupporter = false, supporterItem }: DashboardNavProps) {
+export default function DashboardNav({ isStreamer, isSupporter = false, supporterItem, unreadInquiryCount = 0 }: DashboardNavProps) {
   const t = useTranslations("navigation");
 
   // Navigation items configuration
@@ -393,7 +402,11 @@ export default function DashboardNav({ isStreamer, isSupporter = false, supporte
     >
       <ul className="flex flex-col gap-1">
         {itemsBeforeLive.map((item) => (
-          <DashboardNavLink key={item.href} item={item} />
+          <DashboardNavLink
+            key={item.href}
+            item={item}
+            unreadCount={item.href === inquiriesNavItem.href ? unreadInquiryCount : 0}
+          />
         ))}
         {supporterItem}
         {liveNavItem && <DashboardNavLink key={liveNavItem.href} item={liveNavItem} />}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
 import { getSession, canUseStreamerFeatures } from "@/lib/session";
-import { getUnreadAnnouncements } from "@/lib/announcements";
+import { getUnreadCounts } from "@/lib/inquiry-replies";
 import { getUserPlan } from "@/lib/plan";
 import { pick, TRADE_CLIENT_NAMESPACES } from "@/i18n/client-namespaces";
 import Header from "@/components/Header";
@@ -69,9 +69,9 @@ export default async function TradeLayout({ children }: { children: React.ReactN
   }
 
   const isStreamer = canUseStreamerFeatures(session);
-  const [plan, unreadAnnouncements] = await Promise.all([
+  const [plan, unread] = await Promise.all([
     getUserPlan(session.twitchUserId),
-    getUnreadAnnouncements(session.twitchUserId),
+    getUnreadCounts(session.twitchUserId),
   ]);
 
   return (
@@ -83,11 +83,17 @@ export default async function TradeLayout({ children }: { children: React.ReactN
     <NextIntlClientProvider messages={pick(messages, TRADE_CLIENT_NAMESPACES)}>
       <MaintenanceStatusProvider>
         <div className="min-h-screen bg-gray-900">
-          <Header session={session} unreadAnnouncementsCount={unreadAnnouncements.length} />
+          <Header session={session} unreadAnnouncementsCount={unread.total} />
           <div className="dashboard-container py-4 sm:py-6">
             <MaintenanceBanner />
             <DashboardShell
-              nav={<DashboardNav isStreamer={isStreamer} isSupporter={plan !== "basic"} />}
+              nav={
+                <DashboardNav
+                  isStreamer={isStreamer}
+                  isSupporter={plan !== "basic"}
+                  unreadInquiryCount={unread.inquiryReplies}
+                />
+              }
             >
               {/* Use the same left edge and available width as other signed-in pages. */}
               <main>{children}</main>

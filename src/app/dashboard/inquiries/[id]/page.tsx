@@ -4,6 +4,8 @@ import { getTranslations } from "next-intl/server";
 import { getSession } from "@/lib/session";
 import { getUserPlan } from "@/lib/plan";
 import { getInquiryWithMessages } from "@/lib/support-inquiries";
+import { getUnreadInquiryReplies } from "@/lib/inquiry-replies";
+import MarkInquiryRepliesRead from "@/components/MarkInquiryRepliesRead";
 import InquiryThread from "@/components/InquiryThread";
 import DeleteInquiryButton from "@/components/DeleteInquiryButton";
 
@@ -38,6 +40,14 @@ export default async function InquiryDetailPage({
   }
 
   const { inquiry, messages } = result;
+
+  // 既読にするのは、この画面に実際に表示する返信だけ。
+  const unreadIds = new Set(
+    (await getUnreadInquiryReplies(session.twitchUserId)).map((reply) => reply.id),
+  );
+  const displayedUnreadIds = messages
+    .filter((message) => unreadIds.has(message.id))
+    .map((message) => message.id);
 
   // ステータスに対応する色
   const statusColors: Record<string, string> = {
@@ -88,6 +98,8 @@ export default async function InquiryDetailPage({
         </div>
         <h1 className="text-xl font-bold text-white">{inquiry.subject}</h1>
       </div>
+
+      <MarkInquiryRepliesRead inquiryId={inquiry.id} messageIds={displayedUnreadIds} />
 
       {/* スレッド */}
       <InquiryThread

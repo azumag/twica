@@ -837,6 +837,18 @@ export const supportInquiryMessages = pgTable('support_inquiry_messages', {
   created_at: timestamp('created_at', { withTimezone: true, mode: 'string' }).default(sql`now()`),
 })
 
+// support_inquiry_messages の未読・通知の印（狭い定義）。
+// 根拠: 20261225120000_support_inquiry_reply_flags.sql
+// 上の定義へ含めないのは cardTradeSettings などと同じ理由で、migration 未適用の
+// デプロイ窓で本体の読み書きを 42703 にしないため。operator_notified は
+// twica-error-reporter だけが読み書きするのでここには置かない。
+export const supportInquiryReplyFlags = pgTable('support_inquiry_messages', {
+  id: uuid('id').primaryKey(),
+  inquiry_id: uuid('inquiry_id').notNull(),
+  sender_type: text('sender_type').notNull(),
+  read_by_user: boolean('read_by_user').notNull().default(false),
+})
+
 // -----------------------------------------------------------------------------
 // collection_completions（コレクションコンプリート達成記録）
 // 根拠: 00030 初版, 00064 collection_name 追加（パック別コンプリート）
