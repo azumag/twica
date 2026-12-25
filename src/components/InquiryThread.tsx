@@ -112,7 +112,9 @@ export default function InquiryThread({
   };
 
   return (
-    <div className="space-y-4">
+    // 問い合わせ本文は自由入力のため、改行位置の無い長い文字列（区切り線・ID等）でも
+    // 枠からはみ出さないよう折り返す。overflow-wrap は継承され、全メッセージに効く。
+    <div className="space-y-4 wrap-anywhere">
       <h3 className="text-lg font-semibold text-white">{t("detail.thread")}</h3>
 
       {/* 初回投稿 */}

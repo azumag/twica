@@ -104,15 +104,22 @@ export default function AnnouncementBanner({ announcements }: AnnouncementBanner
 
   return (
     <>
+      {/* スマホ幅ではページ側の余白（16px）と重なって本文が狭くなるため、
+          カード内の余白は sm 未満だけ詰める（既読一覧の p-4 とも揃う）。 */}
       {visibleAnnouncements.map(announcement => (
         <div
           key={announcement.id}
           role={announcement.severity === 'critical' ? 'alert' : 'status'}
           aria-live={announcement.severity === 'critical' ? 'assertive' : 'polite'}
-          className={`mb-4 rounded-xl border p-6 ${severityStyles[announcement.severity]}`}
+          className={`mb-4 rounded-xl border p-4 sm:p-6 ${severityStyles[announcement.severity]}`}
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-            <div className="flex-1">
+            {/* 「=====」のような区切り線や長い英数字は途中に改行できる位置が無く、
+                そのままだとカードを突き抜けてページ全体を横に広げてしまう。
+                wrap-anywhere は break-words と違い min-content 幅も縮めるため、
+                sm 以上の横並び（flex 子要素）でも本文がボタンを押し出さない。
+                overflow-wrap は継承されるので、タイトルと本文の両方に効く。 */}
+            <div className="flex-1 wrap-anywhere">
               <h3 className="mb-2 text-lg font-semibold text-white">
                 {announcement.title}
               </h3>
