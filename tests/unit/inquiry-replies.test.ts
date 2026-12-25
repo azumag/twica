@@ -26,6 +26,9 @@ vi.mock('@/lib/rate-limit', () => ({
 
 const ID = '550e8400-e29b-41d4-a716-446655440000'
 
+// withDbRetry も同じ logger へ警告を出すため、この関数自身の警告だけを文言で見分ける。
+const LOOKUP_FAILED = 'Unread inquiry reply lookup failed (ignored, best-effort)'
+
 function selectReturning(result: () => Promise<unknown>) {
   mocks.getDb.mockResolvedValue({
     db: { select: () => ({ from: () => ({ innerJoin: () => ({ where: result }) }) }) },
@@ -40,12 +43,12 @@ describe('unread inquiry replies', () => {
     await expect(getUnreadCounts('u1')).resolves.toEqual({ total: 3, inquiryReplies: 2 })
   })
 
-  it('is empty and silent before the migration is applied', async () => {
+  it('is empty without its own warning before the migration is applied', async () => {
     selectReturning(async () => {
       throw Object.assign(new Error('column "read_by_user" does not exist'), { code: '42703' })
     })
     await expect(getUnreadInquiryReplies('u2')).resolves.toEqual([])
-    expect(mocks.warn).not.toHaveBeenCalled()
+    expect(mocks.warn).not.toHaveBeenCalledWith(LOOKUP_FAILED, expect.anything())
   })
 
   it('is empty but logged when the lookup fails for another reason', async () => {
@@ -53,7 +56,7 @@ describe('unread inquiry replies', () => {
       throw new Error('boom')
     })
     await expect(getUnreadInquiryReplies('u3')).resolves.toEqual([])
-    expect(mocks.warn).toHaveBeenCalled()
+    expect(mocks.warn).toHaveBeenCalledWith(LOOKUP_FAILED, expect.anything())
   })
 })
 

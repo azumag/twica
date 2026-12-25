@@ -24,7 +24,7 @@ function isMissingReadColumnError(error: unknown): boolean {
  *
  * - 支援プランでなければ空にする。お問い合わせ画面を開けず、件数を消せなくなるため。
  * - 件数表示は補助なので、読み取りに失敗しても画面を壊さず空にする。
- *   列が無いデプロイ窓は想定内なので警告も出さない。
+ *   列が無いデプロイ窓は想定内なので、ここでは警告を重ねない（withDbRetry の1行だけ残る）。
  * - cache() により、ベル・メニュー・本文が同じリクエスト内で1回の読み取りを共有する。
  */
 export const getUnreadInquiryReplies = cache(
