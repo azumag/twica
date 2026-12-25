@@ -1149,7 +1149,7 @@ describe('reporter worker', () => {
       await worker.scheduled(mockEvent, env, mockCtx);
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(mockSql).toHaveBeenCalledTimes(3);
+      expect(mockSql).toHaveBeenCalledTimes(4);
       expect(console.log).toHaveBeenCalledWith(
         expect.stringContaining('Created issue #200')
       );
