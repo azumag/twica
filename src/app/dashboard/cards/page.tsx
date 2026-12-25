@@ -3,6 +3,7 @@ import dynamic from "next/dynamic";
 import { getSession, canUseStreamerFeatures } from "@/lib/session";
 import { getStreamerData } from "@/lib/dashboard-data";
 import { listNonWantableCardIds } from "@/lib/card-trade-wantable";
+import { readCardSounds } from "@/lib/card-sound";
 import { getUserPlan, PLAN_MAX_IMAGE_WIDTH, PLAN_AVAILABLE_WIDTHS, PLAN_MAX_UPLOAD_SIZE } from "@/lib/plan";
 import type { Card } from "@/types/database";
 
@@ -55,9 +56,12 @@ export default async function CardsPage() {
   // Issue #1790: 「求めるカードに指定できない」カードの id も並行して読む。
   // getStreamerData のカード行は cards 本体の無指定 select でこの列を含まない
   // （src/lib/db/schema.ts の cardTradeSettings 参照）。
-  const [plan, nonWantableCardIds] = await Promise.all([
+  // Issue #809: カード単位音声も同じ理由（狭い定義列）で行に載らないため別に読む。
+  // 渡さないと、設定済みのカードが「音声なし」に見え、解除もできなくなる。
+  const [plan, nonWantableCardIds, cardSounds] = await Promise.all([
     getUserPlan(session.twitchUserId),
     listNonWantableCardIds(streamerData.streamer.id),
+    readCardSounds(initialCards.map((card) => card.id)),
   ]);
   const maxImageWidth = PLAN_MAX_IMAGE_WIDTH[plan];
   const availableWidths = PLAN_AVAILABLE_WIDTHS[plan];
@@ -71,6 +75,7 @@ export default async function CardsPage() {
       streamerId={streamerData.streamer.id}
       initialCards={initialCards}
       initialNonWantableCardIds={[...nonWantableCardIds]}
+      initialCardSounds={Object.fromEntries(cardSounds)}
       initialRarityWeights={streamerData.streamer.rarity_weights}
       initialCustomRarities={streamerData.streamer.custom_rarities ?? []}
       // Issue #1783: カスタムレアリティの表示スタイル。列未デプロイのデプロイ窓では

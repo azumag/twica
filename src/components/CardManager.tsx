@@ -19,6 +19,8 @@ import { computeEffectiveWeights, resolveRarityWeightsForPool } from "@/lib/rari
 import { isAllowedCardUploadFile, shouldPreserveOriginalCardUpload } from "@/lib/card-upload-mode";
 import { isHeicUpload, convertHeicToJpeg, HEIC_INPUT_MAX_BYTES, HEIC_ERROR_TOO_LARGE } from "@/lib/heic-converter";
 import { MAX_ISSUANCE_COUNT_CAP, getIssuanceInfo } from "@/lib/card-issuance";
+// 型だけを使う（card-sound.ts は DB に触れるサーバー用モジュール）
+import type { CardSoundSetting } from "@/lib/card-sound";
 import { parseMaintenanceError } from "@/lib/maintenance/client";
 import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
 import ImageCropper, { type CropMode, type FitColor, getCropModes, FIT_COLORS, CHECKERBOARD_BACKGROUND } from "./ImageCropper";
@@ -133,6 +135,10 @@ interface CardManagerProps {
   // 丸ごと置き換わる(それらはこの列を含まない)ため。行に載せると置き換えの
   // たびに値が消え、編集フォームが既定値(指定可)を表示して誤って戻しうる。
   initialNonWantableCardIds?: string[];
+  // Issue #809: カード単位音声の設定（カード id → 値）。カード行とは別に持つ理由は
+  // initialNonWantableCardIds と同じで、保存・再計算の応答で行が置き換わるたびに
+  // 値が消え、設定済みのカードが「音声なし」に見えて解除もできなくなるため。
+  initialCardSounds?: Record<string, CardSoundSetting>;
 }
 
 // Sorting field options
@@ -191,6 +197,7 @@ export default function CardManager({
   initialPackRarityWeights = null,
   isPremium = false,
   initialNonWantableCardIds = [],
+  initialCardSounds = {},
 }: CardManagerProps) {
   // i18n translations
   // i18n翻訳
@@ -280,6 +287,8 @@ export default function CardManager({
   const [nonWantableCardIds, setNonWantableCardIds] = useState<Set<string>>(
     () => new Set(initialNonWantableCardIds)
   );
+  // Issue #809: カード単位音声(props の説明参照)。無いキーは「音声なし」。
+  const [cardSounds, setCardSounds] = useState<Record<string, CardSoundSetting>>(initialCardSounds);
 
   /**
    * Reload all cards from server (called when sort/filter changes)
@@ -311,6 +320,15 @@ export default function CardManager({
           for (const card of data.cards as Array<Card & { trade_wantable?: unknown }>) {
             if (card.trade_wantable === false) next.add(card.id);
             else if (card.trade_wantable === true) next.delete(card.id);
+          }
+          return next;
+        });
+        // Issue #809: 音声も同じく、返ったカードの分だけ上書きする。
+        setCardSounds((prev) => {
+          const next = { ...prev };
+          for (const card of data.cards as Card[]) {
+            if (card.sound_url === undefined) continue;
+            next[card.id] = { sound_url: card.sound_url, sound_volume: card.sound_volume ?? null };
           }
           return next;
         });
@@ -1523,8 +1541,8 @@ export default function CardManager({
     // Issue #899: 余白付きカードの編集時は既存の余白色を復元する
     setImagePaddingColor(card.image_padding_color ?? null);
     // Issue #809: 既存の音声設定を復元し、変更検出の基準にも使う
-    const editSoundUrl = card.sound_url ?? null;
-    const editSoundVolume = card.sound_volume ?? null;
+    const editSoundUrl = cardSounds[card.id]?.sound_url ?? null;
+    const editSoundVolume = cardSounds[card.id]?.sound_volume ?? null;
     setCardSoundUrl(editSoundUrl);
     setCardSoundVolume(editSoundVolume);
     setCardSoundAtOpen({ url: editSoundUrl, volume: editSoundVolume });
@@ -1739,8 +1757,15 @@ export default function CardManager({
         setTradeWantableDeployWindowNotice(tradeWantableSkippedDeployWindow);
         setCardSoundDeployWindowNotice(cardSoundSkippedDeployWindow);
         if (!cardSoundSkippedDeployWindow) {
-          // 保存できた場合は変更検出の基準を保存後の値へ進める
-          setCardSoundAtOpen({ url: cardSoundUrl, volume: cardSoundVolume });
+          // 保存できた値を次の編集の初期値にする（応答のカード行には音声が無い）。
+          // 変更検出の基準は、次に編集を開いたときにこの値から作り直される。
+          setCardSounds((prev) => ({
+            ...prev,
+            [savedCard.id]: {
+              sound_url: cardSoundUrl,
+              sound_volume: cardSoundUrl === null ? null : cardSoundVolume,
+            },
+          }));
         }
         if (typeof savedTradeWantable === "boolean") {
           setNonWantableCardIds((prev) => {
