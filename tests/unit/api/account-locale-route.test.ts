@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   checkRateLimit: vi.fn(),
   getRateLimitIdentifier: vi.fn(),
   getDb: vi.fn(),
+  loggerError: vi.fn(),
 }))
 
 vi.mock('@/lib/session', () => ({ getSession: mocks.getSession }))
@@ -18,6 +19,11 @@ vi.mock('@/lib/rate-limit', () => ({
   getRateLimitIdentifier: mocks.getRateLimitIdentifier,
 }))
 vi.mock('@/lib/db/client', () => ({ getDb: mocks.getDb }))
+vi.mock('@/lib/logger.server', () => ({
+  // withDbRetry など経路上のモジュールも info/warn を使うため、error だけの
+  // 部分 mock だと TypeError に化けて原因判定を壊す。3 メソッドすべてを用意する。
+  logger: { info: vi.fn(), warn: vi.fn(), error: mocks.loggerError },
+}))
 
 import { PgDialect } from 'drizzle-orm/pg-core'
 import type { SQL } from 'drizzle-orm'
@@ -85,6 +91,17 @@ describe('PUT /api/account/locale', () => {
 
     expect(response.status).toBe(400)
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('それ以外の DB エラーは 500 で返し、原因調査のためログへ残す', async () => {
+    installDb(new Error('connection reset'))
+
+    const response = await PUT(makeRequest({ locale: 'en' }))
+
+    expect(response.status).toBe(500)
+    // 500 応答だけでは原因を追えないため、永続化失敗の事実と例外をログへ残す契約。
+    expect(mocks.loggerError).toHaveBeenCalledTimes(1)
+    expect(mocks.loggerError.mock.calls[0][0]).toContain('locale')
   })
 
   it('locale 列未デプロイ (42703) でも言語切り替えを失敗させない', async () => {
