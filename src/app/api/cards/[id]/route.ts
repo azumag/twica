@@ -37,6 +37,8 @@ import { cards as cardsTable, streamers as streamersTable } from "@/lib/db/schem
 import { revalidateTag } from "next/cache";
 import { cardsListCacheTag, updateCardTradeWantable } from "@/lib/card-trade-wantable";
 import { writeCardAnimationDurationMs, normalizeAnimationDurationMs, MAX_ANIMATION_DURATION_MS } from "@/lib/card-animation-duration";
+import { normalizeCardSoundUrl, normalizeCardSoundVolume, writeCardSound } from "@/lib/card-sound";
+import { isAllowedSoundUrl } from "@/lib/gacha-sound-rules";
 import type { ApiRateLimitResponse } from "@/types/api";
 
 // pg (postgres.js) が throw するエラーの汎用形状。card-number-errors.ts /
@@ -324,7 +326,7 @@ export async function PUT(
   try {
 
     const body = await request.json();
-    const { name, description, imageUrl, rarity, dropRate, isActive, intraRarityWeight, cardNumber, maxIssuanceCount, imagePaddingColor, tradeWantable, animationDurationMs } = body;
+    const { name, description, imageUrl, rarity, dropRate, isActive, intraRarityWeight, cardNumber, maxIssuanceCount, imagePaddingColor, tradeWantable, animationDurationMs, soundUrl, soundVolume } = body;
 
     // #1025: GIF のアニメーション総時間（ミリ秒）。アップロード応答の解析値を
     // クライアントがそのまま渡す。表示時間の延長にしか使われないメタデータだが、
@@ -340,7 +342,6 @@ export async function PUT(
         return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
       }
     }
-
     // #1790: 「求めるカードに指定できる」(cards.trade_wantable)。省略時は変更しない。
     // 真偽値以外（文字列 "false" 等）を truthy/falsy で解釈すると意図と逆の値を
     // 保存しうるため、boolean だけを受け付ける。
@@ -351,6 +352,19 @@ export async function PUT(
     // boolean 入力は文字列("false" 等)も受理するため、型検証がないと truthy な
     // 文字列が意図と逆の値として保存されうる。
     if (isActive !== undefined && typeof isActive !== "boolean") {
+      return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
+    }
+
+    // #809: カード単位音声。省略（undefined）は変更しない、null は解除、
+    // 文字列は許可ホスト検証を通過した場合だけ設定する。
+    // 音量は 0-100 の整数のみ受け付ける（POST と同じ契約）。
+    if (soundUrl !== undefined && soundUrl !== null) {
+      const normalizedUrl = normalizeCardSoundUrl(soundUrl);
+      if (!normalizedUrl || !isAllowedSoundUrl(normalizedUrl)) {
+        return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
+      }
+    }
+    if (soundVolume !== undefined && soundVolume !== null && normalizeCardSoundVolume(soundVolume) === null) {
       return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
     }
 
@@ -623,6 +637,29 @@ export async function PUT(
       }
     }
 
+    // #809: 音声設定は狭い定義列のため本体 UPDATE の後に別 UPDATE で書く。
+    // undefined は変更しない、null は解除、文字列は設定する。音量は URL を
+    // 書くときだけ一緒に保存し、URL 解除時は音量も解除する（音量だけ残った
+    // 無音カードを作らない）。デプロイ窓で列が無い場合はカード更新を妨げず
+    // スキップだけ応答に載せる。GET 一覧は unstable_cache のため即時失効する。
+    let cardSoundSkippedDeployWindow = false;
+    if (updatedCard && soundUrl !== undefined) {
+      const normalizedUrl = soundUrl === null ? null : normalizeCardSoundUrl(soundUrl);
+      const written = await writeCardSound(
+        id,
+        card.streamer_id,
+        {
+          sound_url: normalizedUrl,
+          sound_volume: normalizedUrl === null ? null : normalizeCardSoundVolume(soundVolume),
+        },
+      );
+      if (!written) {
+        cardSoundSkippedDeployWindow = true;
+      } else {
+        revalidateTag(cardsListCacheTag(card.streamer_id), { expire: 0 });
+      }
+    }
+
     // 再計算はベストエフォート: カード更新は成功しているため、
     // 再計算失敗でも500を返さない。次回のカード操作で再計算が走り自己修復する。
     let recalculatedCards = null;
@@ -643,6 +680,7 @@ export async function PUT(
       recalculatedCards,
       ...(collectionNameSkippedDeployWindow ? { collectionNameSkippedDeployWindow: true } : {}),
       ...(tradeWantableSkippedDeployWindow ? { tradeWantableSkippedDeployWindow: true } : {}),
+      ...(cardSoundSkippedDeployWindow ? { cardSoundSkippedDeployWindow: true } : {}),
     });
   } catch (error) {
     return handleApiError(error, "Cards API: PUT");

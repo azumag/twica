@@ -69,8 +69,8 @@ preview_bucket_name = "twica-sound-dev"
 # connections with 3 reserved for SUPERUSER, so non-SUPERUSER logins cap at 22.
 # Internal/unknown backends consume up to ~5 of those, leaving ~17 for
 # Hyperdrive pools. Preview's pool is already at the Hyperdrive minimum of 5,
-# so production's external origin_connection_limit target is 5 (still 10 until
-# the daytime change is applied). Cloudflare documents the limit as a soft
+# so production's external origin_connection_limit is 5 (lowered from 10 on
+# 2026-12-25, see Issue #2188). Cloudflare documents the limit as a soft
 # maximum that can be temporarily exceeded, which exhausted the 22 cap on
 # 2026-12-12; do not size against the raw 25 ceiling.
 [[hyperdrive]]

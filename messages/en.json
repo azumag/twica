@@ -110,7 +110,15 @@
       "fitDescription": "Fits the whole image",
       "tradeWantable": "Can be requested in trades",
       "tradeWantableHelp": "When off, viewers cannot list offers that ask for this card. Existing offers asking for it are hidden from the trade board and cannot be accepted (they come back when you turn this on again). Viewers can still offer this card to others.",
-      "tradeWantableDeployWindow": "The \"cannot be requested in trades\" setting could not be saved because the feature is still being prepared (your other changes were saved). Please try again shortly."
+      "tradeWantableDeployWindow": "The \"cannot be requested in trades\" setting could not be saved because the feature is still being prepared (your other changes were saved). Please try again shortly.",
+      "cardSound": "Card sound",
+      "cardSoundUpload": "Choose audio file",
+      "cardSoundUploading": "Uploading…",
+      "cardSoundUploadFailed": "Failed to upload audio",
+      "cardSoundClear": "Remove sound",
+      "cardSoundVolume": "Volume",
+      "cardSoundHelp": "Audio played when this card is displayed (MP3/WAV/OGG). When set, it takes priority over sound effect rules.",
+      "cardSoundDeployWindow": "The card sound setting could not be saved because the feature is still being prepared (your other changes were saved). Please try again later."
     },
     "fileUpload": {
       "formats": "Supported: JPEG, PNG, GIF, WebP | ",
@@ -1267,6 +1275,7 @@
       "enabledHelp": "Works only while card trading is allowed. When on, other viewers can see cards that someone owns.",
       "cardDisplay": "How cards a viewer does not own are shown",
       "cardDisplayHelp": "Applies only to the direct offer screens. Viewers always see the cards they own in full.",
+      "saveDisplay": "Save this display",
       "displays": {
         "image": "Image (image, name, rarity and number)",
         "text": "Text (name, rarity and number)",

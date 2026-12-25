@@ -255,7 +255,8 @@ describe("GET /api/cards issued_count", () => {
     const mock = primeCards([{ ...BASE_CARD, max_issuance_count: null }], [{ rows: [] }]);
     const response = await GET(request());
     expect(response.status).toBe(200);
-    expect(mock.calls).toHaveLength(4);
+    // 5th select = the #809 card sound lookup (追加クエリ)。
+    expect(mock.calls).toHaveLength(5);
     expect(Object.keys(mock.calls[3].fields ?? {})).toEqual(["id"]);
     expect((await response.json()).cards[0]).not.toHaveProperty("issued_count");
   });
@@ -268,7 +269,7 @@ describe("GET /api/cards issued_count", () => {
       [{ rows: [{ card_id: "card-1" }, { card_id: "card-1" }] }, { rows: [] }],
     );
     const body = await (await GET(request())).json();
-    expect(mock.calls).toHaveLength(5);
+    expect(mock.calls).toHaveLength(6);
     expect(body.cards[0].issued_count).toBe(2);
     expect(body.cards[1]).not.toHaveProperty("issued_count");
   });
@@ -300,7 +301,13 @@ describe("GET /api/cards trade_wantable (#1790)", () => {
   });
 
   it("treats every card as wantable while the column does not exist yet (deploy window)", async () => {
-    primeCards([BASE_CARD], [{ error: { code: "42703", message: "column cards.trade_wantable does not exist" } }]);
+    // #809: 最後の応答はカード音声ルックアップ用。モックは末尾応答を
+    // クランプして再利用するため、空行を置かないと 42703 が音声クエリにも
+    // 再投入されてしまう（音声の列名ではないので deploy-window 扱いにならない）。
+    primeCards([BASE_CARD], [
+      { error: { code: "42703", message: "column cards.trade_wantable does not exist" } },
+      { rows: [] },
+    ]);
     const response = await GET(request());
     expect(response.status).toBe(200);
     expect((await response.json()).cards[0].trade_wantable).toBe(true);

@@ -185,6 +185,8 @@ describe("DirectOfferList", () => {
       requestId: expect.any(String),
     });
     expect(mocks.refresh).toHaveBeenCalled();
+    // ダイアログが閉じてボタンが DOM から消えても、フォーカスは完了文へ移る。
+    await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
   });
 
   it("送り手には取消だけを出す", async () => {
@@ -236,7 +238,7 @@ describe("settings", () => {
     });
   });
 
-  it("配信者設定は3項目をまとめて保存する", async () => {
+  it("配信者設定はトグルを即時保存し、見せ方は保存ボタンで確定する", async () => {
     wrap(
       <DirectOfferStreamerSettingsPanel
         initialSettings={{ enabled: false, cardDisplay: "number", namesAllowed: true }}
@@ -244,13 +246,36 @@ describe("settings", () => {
     );
     fireEvent.click(screen.getByRole("checkbox", { name: t("settings.enabled") }));
     await screen.findByRole("status");
+    // ラジオを選んだだけでは保存されない（矢印キーでまたぐ途中の値が送られない）。
+    mocks.postTradeJson.mockClear();
     fireEvent.click(screen.getByRole("radio", { name: t("settings.displays.text") }));
+    expect(mocks.postTradeJson).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: t("settings.saveDisplay") }));
     await waitFor(() =>
       expect(mocks.postTradeJson).toHaveBeenLastCalledWith(
         "/api/trades/direct-offers/streamer-settings",
         { enabled: true, cardDisplay: "text", namesAllowed: true },
       ),
     );
+    // 保存済みの値に追いついたのでボタンは消える。
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: t("settings.saveDisplay") })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("見せ方の保存に失敗すると元の値へ戻り、ボタンは残る", async () => {
+    mocks.postTradeJson.mockResolvedValue({ ok: false, code: "INTERNAL_ERROR" });
+    wrap(
+      <DirectOfferStreamerSettingsPanel
+        initialSettings={{ enabled: true, cardDisplay: "number", namesAllowed: true }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: t("settings.displays.image") }));
+    fireEvent.click(screen.getByRole("button", { name: t("settings.saveDisplay") }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(t("settings.saveError"));
+    // ロールバックで保存済みの number との差が残るので、確定ボタンは出たまま。
+    expect(screen.getByRole("button", { name: t("settings.saveDisplay") })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: t("settings.displays.image") })).toBeChecked();
   });
 });
 

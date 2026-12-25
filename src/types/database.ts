@@ -318,6 +318,11 @@ export interface Database {
           image_url: string | null
           // Issue #899: 余白（fit）モードで焼き込んだ余白の色（NULL = 余白なし）
           image_padding_color: string | null
+          // Issue #809: カード単位音声。狭い Drizzle 定義（schema.ts cardSound）の
+          // 列で、cards 本体の無指定 select には載らない。API 応答・realtime
+          // 経路では別クエリの合成でだけ現れるため optional。
+          sound_url?: string | null
+          sound_volume?: number | null
           rarity: Rarity
           card_number: number | null
           max_issuance_count: number | null

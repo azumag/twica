@@ -36,6 +36,8 @@ import { getDb } from "@/lib/db/client";
 import { withDbRetry } from "@/lib/db/retry";
 import { cards as cardsTable, streamers as streamersTable, userCards as userCardsTable } from "@/lib/db/schema";
 import { cardsListCacheTag, withCardTradeWantable } from "@/lib/card-trade-wantable";
+import { normalizeCardSoundUrl, normalizeCardSoundVolume, withCardSounds, writeCardSound } from "@/lib/card-sound";
+import { isAllowedSoundUrl } from "@/lib/gacha-sound-rules";
 import type { ApiRateLimitResponse } from "@/types/api";
 
 // pg (postgres.js) が throw するエラーの汎用形状。card-number-errors.ts /
@@ -211,7 +213,7 @@ export async function POST(request: NextRequest) {
 
 
     const body = await request.json();
-    const { streamerId, name, description, imageUrl, rarity, dropRate, intraRarityWeight, cardNumber, maxIssuanceCount, imagePaddingColor, animationDurationMs } = body;
+    const { streamerId, name, description, imageUrl, rarity, dropRate, intraRarityWeight, cardNumber, maxIssuanceCount, imagePaddingColor, animationDurationMs, soundUrl, soundVolume } = body;
 
     // #1025: GIF のアニメーション総時間（ミリ秒）。アップロード応答の解析値を
     // クライアントがそのまま渡す。整数レンジ検証はサーバー側でも行う。
@@ -225,7 +227,6 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
       }
     }
-
     // Issue #393: optional card pack name. Centralized helper distinguishes
     // "omitted" from "present-but-invalid" so bad types are rejected, not ignored.
     const collectionNameResult = resolveCollectionNameField(body, "collectionName");
@@ -320,6 +321,20 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // #809: カード単位音声。省略時は未設定（音声なし）。
+    // null 明示でも未設定にできる（編集での解除と同じ契約）。
+    // 音量は 0-100 の整数のみ受け付け、範囲外・非整数は 400 にする
+    // （normalize で黙って捨てると利用者から見て保存だけが効かない謎挙動になる）。
+    if (soundUrl !== undefined && soundUrl !== null) {
+      const normalizedUrl = normalizeCardSoundUrl(soundUrl);
+      if (!normalizedUrl || !isAllowedSoundUrl(normalizedUrl)) {
+        return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
+      }
+    }
+    if (soundVolume !== undefined && soundVolume !== null && normalizeCardSoundVolume(soundVolume) === null) {
+      return NextResponse.json({ error: ERROR_MESSAGES.INVALID_REQUEST }, { status: 400 });
+    }
+
     // Verify streamer owns this streamer profile
     const streamerLookup = await fetchStreamerForCardCreatePg(streamerId, session.twitchUserId);
     const streamer = streamerLookup.streamer;
@@ -411,6 +426,22 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // #809: 音声設定は狭い定義列のため本体 insert の後に別 UPDATE で書く。
+    // デプロイ窓で列が無い場合は false が返り、カード作成自体は成功として
+    // 音声設定だけスキップする（collectionNameSkippedDeployWindow と同じ扱い）。
+    let cardSoundSkippedDeployWindow = false;
+    if (card && typeof card === 'object' && 'id' in card && soundUrl) {
+      const normalizedUrl = normalizeCardSoundUrl(soundUrl);
+      if (normalizedUrl) {
+        const written = await writeCardSound(
+          (card as { id: string }).id,
+          streamerId,
+          { sound_url: normalizedUrl, sound_volume: normalizeCardSoundVolume(soundVolume) },
+        );
+        if (!written) cardSoundSkippedDeployWindow = true;
+      }
+    }
+
     // 再計算はベストエフォート: カード作成は成功しているため、
     // 再計算失敗でも500を返さない。次回のカード操作で再計算が走り自己修復する。
     let recalculatedCards = null;
@@ -432,6 +463,7 @@ export async function POST(request: NextRequest) {
       ...card,
       recalculatedCards,
       ...(collectionNameSkippedDeployWindow ? { collectionNameSkippedDeployWindow: true } : {}),
+      ...(cardSoundSkippedDeployWindow ? { cardSoundSkippedDeployWindow: true } : {}),
     });
   } catch (error) {
     return handleApiError(error, "Cards API: POST");
@@ -670,8 +702,11 @@ async function fetchCardsFromDB(
   // ため上の無指定 select には含まれず、別クエリで false の id だけを読む。
   // CardManager の再読み込み（並び替え・フィルター変更）でトグルの状態を保つ。
   const cardsWithTradeWantable = await withCardTradeWantable(streamerId, cardsWithIssuedCounts);
+  // #809: カード単位音声（cards.sound_url / sound_volume）を合成する。
+  // 狭い定義列のため無指定 select には含まれず、trade_wantable と同じく別クエリで読む。
+  const cardsWithSounds = await withCardSounds(cardsWithTradeWantable);
   logger.info(`[Perf] fetchCardsFromDB: ${Date.now() - start}ms (${pgCards.length} cards)`);
-  return { cards: cardsWithTradeWantable, count: pgCount };
+  return { cards: cardsWithSounds, count: pgCount };
 }
 
 /**

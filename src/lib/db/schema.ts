@@ -297,6 +297,17 @@ export const cardAnimationDuration = pgTable('cards', {
   animation_duration_ms: integer('animation_duration_ms'),
 })
 
+
+// card_sound（狭い定義。Issue #809 のカード単位音声）
+// cards 本体へ列を含めない理由は cardTradeSettings と同じ（デプロイ窓の 42703 回避）。
+// 読み書きは src/lib/card-sound.ts 経由で、migration 未適用の窓では縮退する。
+export const cardSound = pgTable('cards', {
+  id: uuid('id').primaryKey(),
+  streamer_id: uuid('streamer_id').notNull(),
+  sound_url: text('sound_url'),
+  sound_volume: integer('sound_volume'),
+})
+
 // -----------------------------------------------------------------------------
 // users（視聴者）
 // 根拠: 00001 初版, 00004 Twitch トークン列, 00005 tos_accepted_at,

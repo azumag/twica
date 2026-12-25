@@ -13,6 +13,7 @@ import {
   normalizeOverlayRealtimeCard,
   validateGachaRealtimeEvent,
 } from '@/lib/overlay-realtime/contract'
+import { readCardSounds } from "@/lib/card-sound"
 import { createPublishSignature } from '@/lib/overlay-realtime/signature'
 import { readCardAnimationDurations } from '@/lib/card-animation-duration'
 
@@ -61,21 +62,36 @@ async function buildCommittedEnvelope(
   payload: OverlayPublishPayload,
   batchId: string
 ): Promise<GachaRealtimeEventV1 | null> {
-  const cards = (
-    payload.cards?.length ? payload.cards : [payload.card]
-  ).map(normalizeOverlayRealtimeCard)
+  const rawCards = payload.cards?.length ? payload.cards : [payload.card]
 
   // #1025: animation_duration_ms は cards 本体の無指定 select に乗らない狭い列
   // （schema.ts の cardAnimationDuration 参照）のため、ガチャ経路の payload には
   // 含まれない。publish 時に描かれたカード id 束だけを別クエリで引いて合成する。
   // デプロイ窓では空 Map = 延長情報なし（normalize が null へ落とす）。
-  const durations = await readCardAnimationDurations(cards.map((card) => card.id))
+  const durations = await readCardAnimationDurations(rawCards.map((card) => card.id))
+
+  // #809: カード単位音声は狭い定義列のため payload のカード行には載らない。
+  // 同じ id 束で読み、normalize 前に合成する。デプロイ窓では空 Map に縮退し、
+  // ルックアップ失敗でもガチャの fanout 自体は止めない（音声は付加情報）。
+  let soundSettings = new Map<string, { sound_url: string | null; sound_volume: number | null }>()
+  try {
+    soundSettings = await readCardSounds(rawCards.map((card) => card.id))
+  } catch (error) {
+    logger.error("Card sound lookup failed; publishing without card sounds:", error)
+  }
+
+  const cards = rawCards.map((card) => {
+    const setting = soundSettings.get(card.id)
+    const withSound = setting?.sound_url
+      ? { ...card, sound_url: setting.sound_url, sound_volume: setting.sound_volume ?? undefined }
+      : card
+    return normalizeOverlayRealtimeCard(withSound)
+  })
   for (const card of cards) {
     if (durations.has(card.id)) {
       card.animation_duration_ms = durations.get(card.id) ?? null
     }
   }
-
   const expectedEventIds = cards.map((_, index) => drawEventId(batchId, index))
   const { db } = await getDb()
   const rows = await db

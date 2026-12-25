@@ -418,7 +418,12 @@ describe("GET /api/overlay/[streamerId]/events", () => {
     );
 
     expect(secondResponse.status).toBe(200);
-    expect(db.calls[1].whereCondition).toEqual(
+    // Issue #809: 履歴クエリの後にカード音声設定の別クエリが走るため、
+    // 呼び出し index ではなく履歴テーブルへのクエリで絞り込む。
+    const historyCalls = db.calls.filter(
+      (call) => call.fromTable === gachaHistoryTable
+    );
+    expect(historyCalls[1].whereCondition).toEqual(
       and(
         eq(gachaHistoryTable.streamer_id, STREAMER_ID),
         or(
