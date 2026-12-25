@@ -127,8 +127,9 @@ export default async function CardDetail({ card, streamer }: CardDetailProps) {
 
             {/* Description */}
             {/* 説明 */}
+            {/* 自由入力なので、改行位置の無い長い文字列でも枠内で折り返す */}
             {card.description && (
-              <p className="text-gray-300 mb-4 whitespace-pre-wrap">
+              <p className="text-gray-300 mb-4 whitespace-pre-wrap wrap-anywhere">
                 {card.description}
               </p>
             )}

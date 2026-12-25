@@ -53,7 +53,9 @@ export default async function AnnouncementsPage() {
           {read.map(announcement => (
             <div
               key={announcement.id}
-              className="rounded-xl bg-gray-800/50 border border-gray-700 p-4"
+              // 改行位置の無い長い文字列（「=====」の区切り線など）でページが横に
+              // 広がらないようにする。AnnouncementBanner と同じ理由・同じ指定。
+              className="wrap-anywhere rounded-xl bg-gray-800/50 border border-gray-700 p-4"
             >
               <div className="flex items-center gap-2 mb-1">
                 <h3 className="font-medium text-gray-300">{announcement.title}</h3>
