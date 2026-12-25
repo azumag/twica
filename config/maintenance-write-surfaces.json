@@ -347,6 +347,17 @@
     "reviewedAt": "2026-07-18"
   },
   {
+    "path": "/api/support-inquiries/[id]/read",
+    "methods": [
+      "POST"
+    ],
+    "category": "support",
+    "maintenanceBehavior": "block",
+    "reason": "運営の返信の既読状態をDBへ書き込む。ブロック中は未読のまま残り、次に開いたときに再送される。allowlist未登録のため一律ブロックに従う。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-25"
+  },
+  {
     "path": "/api/support/activate",
     "methods": [
       "POST"
