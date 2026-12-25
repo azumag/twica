@@ -189,6 +189,37 @@ describe("DirectOfferList", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
   });
 
+  it("応答だけ失われたとき開き直しの再試行は同じ冪等キーを使い、成立確認で破棄する", async () => {
+    // 1回目はネットワークエラー(成立したか分からない)、開き直した2回目は成功する。
+    // サーバー側の冪等処理が効くのは同じキーで届いたときだけなので、開き直しても
+    // キーが変わらないことが二重成立を防ぐ契約になる。
+    mocks.postTradeJson
+      .mockResolvedValueOnce({ ok: false, networkError: true })
+      .mockResolvedValue({ ok: true, data: { success: true } });
+    wrap(<DirectOfferList offers={[offer()]} emptyText="" />);
+    fireEvent.click(screen.getAllByRole("radio")[0]);
+    fireEvent.click(screen.getByRole("button", { name: t("acceptButton") }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t("acceptButton") }));
+    await waitFor(() => expect(mocks.postTradeJson).toHaveBeenCalledTimes(1));
+
+    // エラー表示のままダイアログを閉じて開き直し、再送する。
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t("backButton") }));
+    fireEvent.click(screen.getByRole("button", { name: t("acceptButton") }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t("acceptButton") }));
+    expect(await screen.findByRole("status")).toHaveTextContent(t("done.accept"));
+
+    const ids = mocks.postTradeJson.mock.calls.map(([, body]) => body.requestId);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
+
+    // 成立をサーバーが確認したあと開き直すと新しいキーになる(使い回しは成立まで)。
+    fireEvent.click(screen.getByRole("button", { name: t("acceptButton") }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t("acceptButton") }));
+    await waitFor(() => expect(mocks.postTradeJson).toHaveBeenCalledTimes(3));
+    const thirdId = mocks.postTradeJson.mock.calls[2][1].requestId;
+    expect(thirdId).not.toBe(ids[0]);
+  });
+
   it("送り手には取消だけを出す", async () => {
     wrap(<DirectOfferList offers={[offer({ role: "sent" })]} emptyText="" />);
     expect(screen.queryByRole("button", { name: t("acceptButton") })).toBeNull();
