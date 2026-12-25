@@ -104,12 +104,14 @@ export default function AnnouncementBanner({ announcements }: AnnouncementBanner
 
   return (
     <>
+      {/* スマホ幅ではページ側の余白（16px）と重なって本文が狭くなるため、
+          カード内の余白は sm 未満だけ詰める（既読一覧の p-4 とも揃う）。 */}
       {visibleAnnouncements.map(announcement => (
         <div
           key={announcement.id}
           role={announcement.severity === 'critical' ? 'alert' : 'status'}
           aria-live={announcement.severity === 'critical' ? 'assertive' : 'polite'}
-          className={`mb-4 rounded-xl border p-6 ${severityStyles[announcement.severity]}`}
+          className={`mb-4 rounded-xl border p-4 sm:p-6 ${severityStyles[announcement.severity]}`}
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
             {/* 「=====」のような区切り線や長い英数字は途中に改行できる位置が無く、
