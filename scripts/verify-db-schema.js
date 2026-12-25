@@ -76,41 +76,104 @@ function stripNoise(source) {
 }
 
 /**
- * pgTable('name', { ... }) の列定義オブジェクト部分をブレース深度カウントで
- * 切り出し、テーブルごとの列定義を抽出する。
+ * 開始 '{' の位置から対応する '}' までを深度カウントで探し、
+ * 本文（両端の括弧を含まない）を返す。
+ */
+function extractBraced(cleaned, start, label) {
+  let depth = 0
+  for (let i = start; i < cleaned.length; i++) {
+    const ch = cleaned[i]
+    if (ch === '{') depth++
+    else if (ch === '}') {
+      depth--
+      if (depth === 0) {
+        return cleaned.slice(start + 1, i)
+      }
+    }
+  }
+  throw new Error(`Unbalanced braces while parsing ${label} in schema.ts`)
+}
+
+/**
+ * `const xxxBaseColumns = () => ({ ... })` 形式の共用列定義を抽出する。
+ * schema.ts は同じ物理テーブルをデプロイ窓対策の狭い定義で何度も pgTable 宣言し、
+ * 狭い定義は `...xxxBaseColumns()` のスプレッドや `xxxBaseColumns()` の直接参照で
+ * 基底列を取り込む。後勝ちの Map 上書きでは基底列が欠けて実 DB との誤差分を
+ * 報告してしまう（trade_requests / streamers）ため、呼び出しごとに新しい
+ * オブジェクトを返す単純な arrow 関数だけを列集合として解決する。
+ * 本体が即時 object literal でない派生関数（delete 等で加工するもの）は
+ * 列の一部を削るだけなので、union の性質上無視しても完全な列集合に届く。
+ */
+function parseBaseColumnSets(cleaned) {
+  const bases = new Map()
+  const baseRe = /const\s+(\w+)\s*=\s*\(\)\s*=>\s*\(\s*\{/g
+  let m
+  while ((m = baseRe.exec(cleaned)) !== null) {
+    const start = baseRe.lastIndex - 1
+    if (cleaned[start] !== '{') continue
+    const block = extractBraced(cleaned, start, `base columns '${m[1]}'`)
+    bases.set(m[1], parseColumns(m[1], block, { allowEmpty: true }))
+  }
+  return bases
+}
+
+/**
+ * pgTable 宣言を解析し、テーブル名 → 列定義の Map を返す。
+ * 同名テーブルの複数宣言は列の union（後勝ち上書きではない）。
  *
  * @returns {Map<string, Map<string, { dataType: string, notNull: boolean }>>}
  *   テーブル名 → (列名 → { dataType, notNull })
  */
 function parseSchemaFile(source) {
   const cleaned = stripNoise(source)
+  const bases = parseBaseColumnSets(cleaned)
   const tables = new Map()
 
-  const tableRe = /pgTable\(\s*'([^']+)'\s*,\s*\{/g
+  const mergeInto = (tableName, columns) => {
+    if (!tables.has(tableName)) {
+      tables.set(tableName, new Map())
+    }
+    const target = tables.get(tableName)
+    for (const [columnName, def] of columns) {
+      target.set(columnName, def)
+    }
+  }
+
+  const tableRe = /pgTable\(\s*'([^']+)'\s*,\s*/g
   let match
   while ((match = tableRe.exec(cleaned)) !== null) {
     const tableName = match[1]
-    // 列定義オブジェクトの開始 '{'（tableRe が消費した最後の1文字）から
-    // 対応する '}' までを深度カウントで探す
-    const start = tableRe.lastIndex - 1
-    let depth = 0
-    let end = -1
-    for (let i = start; i < cleaned.length; i++) {
-      const ch = cleaned[i]
-      if (ch === '{') depth++
-      else if (ch === '}') {
-        depth--
-        if (depth === 0) {
-          end = i
-          break
+    const rest = cleaned.slice(tableRe.lastIndex)
+    const columns = new Map()
+
+    if (rest[0] === '{') {
+      // オブジェクトリテラル形式: インライン列 + `...baseFn()` スプレッド
+      const block = extractBraced(cleaned, tableRe.lastIndex, `table '${tableName}'`)
+      const spreadRe = /\.\.\.\s*(\w+)\s*\(\s*\)/g
+      let spread
+      while ((spread = spreadRe.exec(block)) !== null) {
+        for (const [columnName, def] of bases.get(spread[1]) || []) {
+          columns.set(columnName, def)
+        }
+      }
+      for (const [columnName, def] of parseColumns(tableName, block, { allowEmpty: true })) {
+        columns.set(columnName, def)
+      }
+    } else {
+      // `pgTable('name', baseFn())` 形式: 基底列をそのまま使う
+      const fnMatch = /^(\w+)\s*\(\s*\)/.exec(rest)
+      if (fnMatch && bases.has(fnMatch[1])) {
+        for (const [columnName, def] of bases.get(fnMatch[1])) {
+          columns.set(columnName, def)
         }
       }
     }
-    if (end === -1) {
-      throw new Error(`Unbalanced braces while parsing table '${tableName}' in schema.ts`)
+
+    if (columns.size > 0) {
+      // 同名テーブルの複数宣言（狭い定義・UPDATE 専用定義）は列の union が
+      // 物理テーブルの姿。後勝ちで上書きすると狭い定義だけが残り誤差分になる
+      mergeInto(tableName, columns)
     }
-    const block = cleaned.slice(start + 1, end)
-    tables.set(tableName, parseColumns(tableName, block))
   }
 
   return tables
@@ -122,7 +185,7 @@ function parseSchemaFile(source) {
  * ブロック末尾）までを1チャンクとして修飾子（.notNull() 等）を判定する。
  * 修飾子が複数行にまたがるスタイル（.default() が次行など）にも対応できる。
  */
-function parseColumns(tableName, block) {
+function parseColumns(tableName, block, { allowEmpty = false } = {}) {
   const columns = new Map()
   const columnRe = /(?:^|\n)\s*\w+:\s*(uuid|text|boolean|jsonb|timestamp|integer|numeric|bigint|smallint|varchar)\(\s*'([^']+)'/g
 
@@ -159,7 +222,7 @@ function parseColumns(tableName, block) {
     columns.set(col.columnName, udtName ? { dataType, udtName, notNull } : { dataType, notNull })
   })
 
-  if (columns.size === 0) {
+  if (columns.size === 0 && !allowEmpty) {
     throw new Error(`No columns parsed for table '${tableName}' (schema.ts style changed?)`)
   }
 
