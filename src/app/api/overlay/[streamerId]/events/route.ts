@@ -13,6 +13,7 @@ import type { ApiRateLimitResponse } from "@/types/api";
 import { getDb } from "@/lib/db/client";
 import { withDbRetry } from "@/lib/db/retry";
 import { readCardAnimationDurations } from "@/lib/card-animation-duration";
+import { readCardSounds } from "@/lib/card-sound";
 import {
   gachaHistory as gachaHistoryTable,
   cards as cardsTable,
@@ -45,6 +46,9 @@ interface OverlayHistoryCard {
   // #1025: GIF アニメーション 1 ループ分の総時間（ミリ秒）。NULL = 延長情報なし。
   // デプロイ窓（migration 未適用）では列が読めないためキー自体を省略する。
   animation_duration_ms?: number | null;
+  // #809: カード単位の音声。有効な設定があるときだけキーを出す
+  sound_url?: string;
+  sound_volume?: number;
   rarity: Rarity;
 }
 
@@ -149,12 +153,22 @@ async function getOverlayHistoryRows(
   const cardIds = rows.flatMap((row) => (row.card ? [row.card.id] : []));
   if (cardIds.length > 0) {
     const durations = await readCardAnimationDurations(cardIds);
+    // #809: カード音声も狭い定義列のため同じ id 束で一度だけ読み、
+    // 有効な URL があるときだけキーを出す（デプロイ窓では空 Map に縮退）。
+    const sounds = await readCardSounds(cardIds);
     for (const row of rows) {
       // null（非GIF・静止画）ではキー自体を付けない: realtime contract と同じく
       // 省略と null を同義（固定秒数）にして payload を小さく保つ
       const duration = row.card ? durations.get(row.card.id) : undefined;
       if (row.card && typeof duration === "number" && duration > 0) {
         row.card.animation_duration_ms = duration;
+      }
+      if (!row.card) continue;
+      const setting = sounds.get(row.card.id);
+      if (!setting?.sound_url) continue;
+      row.card.sound_url = setting.sound_url;
+      if (typeof setting.sound_volume === "number") {
+        row.card.sound_volume = setting.sound_volume;
       }
     }
   }

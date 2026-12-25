@@ -179,6 +179,106 @@ describe('overlay realtime V1 contract', () => {
     )
   })
 
+  it('passes bounded card sound settings through normalization and validation', () => {
+    const redeemedAt = '2026-07-24T00:00:00.000Z'
+    const rows = [
+      {
+        id: 'history-sound-1',
+        eventId: 'batch-sound',
+        redeemedAt,
+        userTwitchUsername: 'viewer',
+        card: {
+          ...CARD,
+          id: 'card-sound-1',
+          sound_url: 'https://sounds.example.com/card.mp3',
+          sound_volume: 65,
+        },
+      },
+    ]
+
+    const [event] = buildPollingRealtimeEvents(STREAMER_ID, rows)
+
+    expect(event.draws[0].card.sound_url).toBe('https://sounds.example.com/card.mp3')
+    expect(event.draws[0].card.sound_volume).toBe(65)
+    expect(validateGachaRealtimeEvent(event, STREAMER_ID)).toEqual({ ok: true })
+  })
+
+  it('omits sound keys when the url is absent, invalid, or the volume is invalid', () => {
+    const redeemedAt = '2026-07-24T00:00:00.000Z'
+    const rows = [
+      {
+        id: 'history-sound-2',
+        eventId: 'batch-sound2',
+        redeemedAt,
+        userTwitchUsername: 'viewer',
+        card: {
+          ...CARD,
+          id: 'card-sound-2',
+          // overlong urls are dropped together with the volume to keep the
+          // key-omission invariant (never emitted as null).
+          sound_url: 'x'.repeat(1_025),
+          sound_volume: 65,
+        },
+      },
+      {
+        id: 'history-sound-3',
+        eventId: 'batch-sound2:2',
+        redeemedAt,
+        userTwitchUsername: 'viewer',
+        card: {
+          ...CARD,
+          id: 'card-sound-3',
+          sound_url: 'https://sounds.example.com/card.mp3',
+          sound_volume: 150,
+        },
+      },
+    ]
+
+    const [event] = buildPollingRealtimeEvents(STREAMER_ID, rows)
+
+    expect('sound_url' in event.draws[0].card).toBe(false)
+    expect('sound_volume' in event.draws[0].card).toBe(false)
+    expect(event.draws[1].card.sound_url).toBe('https://sounds.example.com/card.mp3')
+    expect('sound_volume' in event.draws[1].card).toBe(false)
+    expect(validateGachaRealtimeEvent(event, STREAMER_ID)).toEqual({ ok: true })
+  })
+
+  it('rejects envelopes whose sound fields violate their bounds', () => {
+    const redeemedAt = '2026-07-24T00:00:00.000Z'
+    const rows = [
+      {
+        id: 'history-sound-4',
+        eventId: 'batch-sound4',
+        redeemedAt,
+        userTwitchUsername: 'viewer',
+        card: { ...CARD, id: 'card-sound-4' },
+      },
+    ]
+    const [event] = buildPollingRealtimeEvents(STREAMER_ID, rows)
+
+    const overlongUrl = {
+      ...event,
+      draws: event.draws.map((draw) => ({
+        ...draw,
+        card: { ...draw.card, sound_url: 'x'.repeat(1_025) },
+      })),
+    }
+    expect(validateGachaRealtimeEvent(overlongUrl).ok).toBe(false)
+
+    const badVolume = {
+      ...event,
+      draws: event.draws.map((draw) => ({
+        ...draw,
+        card: {
+          ...draw.card,
+          sound_url: 'https://sounds.example.com/card.mp3',
+          sound_volume: 101,
+        },
+      })),
+    }
+    expect(validateGachaRealtimeEvent(badVolume).ok).toBe(false)
+  })
+
   it('uses one rollout parser for mode, wildcard, and explicit allowlists', () => {
     expect(
       isOverlayRealtimeStreamerEnabled('polling-only', '*', STREAMER_ID)
