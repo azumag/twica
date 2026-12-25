@@ -12,7 +12,7 @@ import {
   getLiveDirectoryRankings,
 } from "@/lib/live-directory";
 import { getSession, canUseStreamerFeatures } from "@/lib/session";
-import { getUnreadAnnouncements } from "@/lib/announcements";
+import { getUnreadCounts } from "@/lib/inquiry-replies";
 import { getUserPlanSnapshot } from "@/lib/plan";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -53,7 +53,7 @@ export default async function LivePage() {
   const authenticatedHeaderPromise = session
     ? Promise.all([
         getUserPlanSnapshot(session.twitchUserId),
-        getUnreadAnnouncements(session.twitchUserId),
+        getUnreadCounts(session.twitchUserId),
       ])
     : undefined;
 
@@ -147,13 +147,13 @@ export default async function LivePage() {
   // ダッシュボードレイアウトと同じHeader+DashboardShell（中身はDashboardNav）の組み合わせ。
   // 未読数・プラン判定はダッシュボードレイアウトと同じReact cache付き関数で、
   // 失敗時は basic / 0件 へ縮退する（公開ページを500にしない）。
-  // /liveにはダッシュボードlayoutが無いためログイン済み訪問1回あたり2クエリは
+  // /liveにはダッシュボードlayoutが無いためログイン済み訪問1回あたり2〜3クエリ（返信の未読は支援者のみ）は
   // 純増するが、上でdirectory系と並列に開始してレスポンス待ち時間へ直列加算しない。
-  const [plan, unreadAnnouncements] = await authenticatedHeaderPromise;
+  const [plan, unread] = await authenticatedHeaderPromise;
 
   return (
     <div className="min-h-screen bg-gray-900">
-      <Header session={session} unreadAnnouncementsCount={unreadAnnouncements.length} />
+      <Header session={session} unreadAnnouncementsCount={unread.total} />
 
       <div className="dashboard-container py-4 sm:py-6">
         <DashboardShell
@@ -161,6 +161,7 @@ export default async function LivePage() {
             <DashboardNav
               isStreamer={canUseStreamerFeatures(session)}
               isSupporter={plan !== "basic"}
+              unreadInquiryCount={unread.inquiryReplies}
             />
           }
         >

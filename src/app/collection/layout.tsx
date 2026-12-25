@@ -1,5 +1,5 @@
 import { getSession, canUseStreamerFeatures } from "@/lib/session";
-import { getUnreadAnnouncements } from "@/lib/announcements";
+import { getUnreadCounts } from "@/lib/inquiry-replies";
 import { getUserPlan } from "@/lib/plan";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
@@ -51,23 +51,28 @@ export default async function CollectionLayout({
   const plan = await getUserPlan(session.twitchUserId);
   const isSupporter = plan !== 'basic';
 
-  // Get unread announcements count for header badge
-  // ヘッダーのバッジ表示用に未読お知らせ数を取得
-  const unreadAnnouncements = await getUnreadAnnouncements(session.twitchUserId);
-  const unreadAnnouncementsCount = unreadAnnouncements.length;
+  // Get unread counts for the header bell and the inquiries nav item
+  // ヘッダーのベルと「お問い合わせ」に出す未読数を取得
+  const unread = await getUnreadCounts(session.twitchUserId);
 
   return (
     // collection 配下の client component は root の list を継承できないため、
     // この layout で必要な namespace をすべて渡す。
     <NextIntlClientProvider messages={pick(messages, COLLECTION_CLIENT_NAMESPACES)}>
       <div className="min-h-screen bg-gray-900">
-        <Header session={session} unreadAnnouncementsCount={unreadAnnouncementsCount} />
+        <Header session={session} unreadAnnouncementsCount={unread.total} />
 
         <div className="dashboard-container py-4 sm:py-6">
           {/* Navigation - same as dashboard, with collection item active */}
           {/* ナビゲーション - ダッシュボードと同じ、コレクション項目がアクティブ */}
           <DashboardShell
-            nav={<DashboardNav isStreamer={isStreamer} isSupporter={isSupporter} />}
+            nav={
+              <DashboardNav
+                isStreamer={isStreamer}
+                isSupporter={isSupporter}
+                unreadInquiryCount={unread.inquiryReplies}
+              />
+            }
           >
             {/* Page content */}
             {/* ページコンテンツ */}

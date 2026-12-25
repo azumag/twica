@@ -681,6 +681,8 @@ export const rateLimits = {
   supportInquiriesPost: createRatelimit("supportInquiriesPost", 5, 3600 * 1000),
   // 問い合わせ返信（スパム防止: 分あたり10回）
   supportInquiryReply: createRatelimit("supportInquiryReply", 10, 60 * 1000),
+  // 運営の返信を既読にする（詳細画面を開くたびに最大1回）
+  supportInquiryRead: createRatelimit("supportInquiryRead", 30, 60 * 1000),
   // Twitch サブスク確認（分あたり5回、Twitch API負荷軽減）
   twitchCheckSubscription: createRatelimit("twitchCheckSubscription", 5, 60 * 1000),
   // Twitch サブスク手動無効化（分あたり5回）

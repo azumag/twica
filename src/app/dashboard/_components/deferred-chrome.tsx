@@ -1,6 +1,6 @@
 import { getLocale } from "next-intl/server";
 import { eq } from "drizzle-orm";
-import { getUnreadAnnouncements } from "@/lib/announcements";
+import { getUnreadCounts, getUnreadInquiryReplies } from "@/lib/inquiry-replies";
 import { getUserPlanSnapshot } from "@/lib/plan";
 import { UnreadAnnouncementCountBadge } from "@/components/Header";
 import { DashboardInquiriesNavItem } from "@/components/DashboardNav";
@@ -14,8 +14,8 @@ import { streamerChatLocale } from "@/lib/db/schema";
 import { logger } from "@/lib/logger.server";
 
 /**
- * Resolve the unread-announcements count independently from the header chrome.
- * ヘッダー骨格とは独立して未読お知らせ数を解決する。
+ * Resolve the unread count (announcements + inquiry replies) independently from the header chrome.
+ * ヘッダー骨格とは独立して未読数（お知らせ + お問い合わせへの返信）を解決する。
  *
  * The query is intentionally inside this async Server Component rather than in
  * DashboardLayout. React can therefore stream the fixed-size header first and
@@ -25,8 +25,8 @@ import { logger } from "@/lib/logger.server";
  * バッジだけを埋められる。バッジはヘッダー高さを変えないため fallback は null でよい。
  */
 export async function DeferredUnreadAnnouncementsBadge({ twitchUserId }: { twitchUserId: string }) {
-  const unreadAnnouncements = await getUnreadAnnouncements(twitchUserId);
-  return <UnreadAnnouncementCountBadge count={unreadAnnouncements.length} />;
+  const unread = await getUnreadCounts(twitchUserId);
+  return <UnreadAnnouncementCountBadge count={unread.total} />;
 }
 
 /**
@@ -43,7 +43,8 @@ export async function DeferredUnreadAnnouncementsBadge({ twitchUserId }: { twitc
 export async function DeferredSupporterNavItem({ twitchUserId }: { twitchUserId: string }) {
   const plan = await getUserPlanSnapshot(twitchUserId);
   if (plan === "basic") return null;
-  return <DashboardInquiriesNavItem />;
+  const replies = await getUnreadInquiryReplies(twitchUserId);
+  return <DashboardInquiriesNavItem unreadCount={replies.length} />;
 }
 
 /**

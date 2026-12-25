@@ -1,6 +1,8 @@
+import Link from 'next/link'
 import { getTranslations } from 'next-intl/server'
 import { getSession } from '@/lib/session'
 import { getAllAnnouncements } from '@/lib/announcements'
+import { getUnreadInquiryReplies } from '@/lib/inquiry-replies'
 import AnnouncementBanner from '@/components/AnnouncementBanner'
 import AutoLinkText from '@/components/AutoLinkText'
 
@@ -16,7 +18,10 @@ export default async function AnnouncementsPage() {
     return null
   }
 
-  const announcements = await getAllAnnouncements(session.twitchUserId)
+  const [announcements, unreadReplies] = await Promise.all([
+    getAllAnnouncements(session.twitchUserId),
+    getUnreadInquiryReplies(session.twitchUserId),
+  ])
 
   // 未読お知らせをバナー表示用に分離
   const unread = announcements.filter(a => !a.is_read)
@@ -25,6 +30,16 @@ export default async function AnnouncementsPage() {
   return (
     <div>
       <h1 className="mb-6 text-2xl font-bold text-white">{t('title')}</h1>
+
+      {/* ベルの件数にはお問い合わせへの返信も含むため、行き先をここで案内する */}
+      {unreadReplies.length > 0 && (
+        <Link
+          href="/dashboard/inquiries"
+          className="mb-4 block rounded-xl border border-blue-500/30 bg-blue-900/20 p-4 text-sm font-medium text-blue-100 transition-colors hover:bg-blue-900/40"
+        >
+          {t('inquiryReplies', { count: unreadReplies.length })}
+        </Link>
+      )}
 
       {/* 未読お知らせはバナー形式で表示 */}
       {unread.length > 0 && (
@@ -59,7 +74,7 @@ export default async function AnnouncementsPage() {
       )}
 
       {/* お知らせが一件もない場合 */}
-      {announcements.length === 0 && (
+      {announcements.length === 0 && unreadReplies.length === 0 && (
         <p className="text-gray-400">{t('empty')}</p>
       )}
     </div>

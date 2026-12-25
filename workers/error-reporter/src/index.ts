@@ -875,6 +875,63 @@ export async function processInquiries(env: Env): Promise<void> {
 }
 
 // =============================================================================
+// 問い合わせへの追加返信の通知（support_inquiry_messages → 既存 Issue へのコメント）
+// =============================================================================
+
+/** 1回の実行で通知する追加返信の最大件数。残りは次の実行で処理する。 */
+const MAX_INQUIRY_FOLLOW_UPS_PER_RUN = 50
+
+/**
+ * 利用者の追加返信を、その問い合わせの Issue へのコメントで運営に知らせる。
+ *
+ * - リポジトリは public なので、返信の本文と投稿者情報は SELECT も転記もしない
+ *   （buildInquiryIssue と同じ方針）。
+ * - Issue 番号がまだ無い問い合わせは対象外にする。processInquiries が Issue を作った後の
+ *   実行で拾われる。
+ * - 同じ問い合わせの返信は1コメントにまとめる。
+ * - コメント成功後に印を付けるため、印付けだけ失敗すると次の実行で重複しうる。
+ *   通知漏れより重複を選ぶ（at-least-once）。
+ */
+export async function processInquiryFollowUps(env: Env): Promise<void> {
+  const sql = createReporterDbClient(env)
+  const rows = await sql<{ id: string; github_issue_number: number }[]>`
+    SELECT m.id, i.github_issue_number
+    FROM support_inquiry_messages m
+    JOIN support_inquiries i ON i.id = m.inquiry_id
+    WHERE m.sender_type = 'user'
+      AND m.operator_notified = false
+      AND i.github_issue_number IS NOT NULL
+    ORDER BY m.created_at ASC
+    LIMIT ${MAX_INQUIRY_FOLLOW_UPS_PER_RUN}
+  `
+
+  const idsByIssue = new Map<number, string[]>()
+  for (const row of rows) {
+    const ids = idsByIssue.get(row.github_issue_number) ?? []
+    ids.push(row.id)
+    idsByIssue.set(row.github_issue_number, ids)
+  }
+
+  for (const [issueNumber, ids] of idsByIssue) {
+    try {
+      await postIssueComment(
+        env,
+        issueNumber,
+        `利用者から追加の返信が${ids.length}件届きました。内容は analysis ダッシュボードの問い合わせ管理画面（管理者のみ）で確認してください。`
+      )
+      await sql`
+        UPDATE support_inquiry_messages
+        SET operator_notified = true
+        WHERE id = ANY(${ids}::uuid[])
+      `
+    } catch (err) {
+      // 1件の失敗で他の問い合わせの通知を止めない
+      console.error(`[Inquiry Follow-up] Failed to notify issue #${issueNumber}:`, err)
+    }
+  }
+}
+
+// =============================================================================
 // EventSub 退避 backlog 監視（RATE_LIMIT_KV → GitHub Issue）
 //
 // Issue #695（EventSub の Cloudflare Queue 化）の代替として承認された、
@@ -2143,6 +2200,12 @@ export default {
       await processDbConnectionWatch(env)
     } catch (err) {
       console.error('[DB Connection Watch] Cron job failed:', err)
+    }
+
+    try {
+      await processInquiryFollowUps(env)
+    } catch (err) {
+      console.error('[Inquiry Follow-up] Cron job failed:', err)
     }
   },
 }

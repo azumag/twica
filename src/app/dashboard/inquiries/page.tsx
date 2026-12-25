@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { getSession } from "@/lib/session";
 import { getUserPlan } from "@/lib/plan";
 import { getUserInquiries } from "@/lib/support-inquiries";
+import { getUnreadInquiryReplies } from "@/lib/inquiry-replies";
 import InquiryForm from "@/components/InquiryForm";
 import DeleteInquiryButton from "@/components/DeleteInquiryButton";
 
@@ -27,7 +28,11 @@ export default async function InquiriesPage() {
     );
   }
 
-  const inquiries = await getUserInquiries(session.twitchUserId);
+  const [inquiries, unreadReplies] = await Promise.all([
+    getUserInquiries(session.twitchUserId),
+    getUnreadInquiryReplies(session.twitchUserId),
+  ]);
+  const inquiryIdsWithUnread = new Set(unreadReplies.map((reply) => reply.inquiry_id));
 
   // ステータスに対応する色
   const statusColors: Record<string, string> = {
@@ -84,6 +89,11 @@ export default async function InquiriesPage() {
                     >
                       {t(`list.status.${inquiry.status}` as 'list.status.open' | 'list.status.in_progress' | 'list.status.resolved' | 'list.status.closed')}
                     </span>
+                    {inquiryIdsWithUnread.has(inquiry.id) && (
+                      <span className="rounded-full bg-red-500 px-2 py-0.5 text-xs font-medium text-white">
+                        {t("list.newReply")}
+                      </span>
+                    )}
                   </div>
                   <h3 className="truncate font-medium text-white">
                     {inquiry.subject}
