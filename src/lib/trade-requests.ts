@@ -15,6 +15,7 @@ import { withDbRetry } from "@/lib/db/retry";
 import {
   cards as cardsTable,
   streamers as streamersTable,
+  streamerTradeDisplay,
   tradeRequestChoices as tradeRequestChoicesTable,
   tradeRequestProposals as tradeRequestProposalsTable,
   tradeRequests as tradeRequestsTable,
@@ -41,6 +42,7 @@ import {
   type TradeWantedOption,
 } from "@/lib/trade";
 import { logger } from "@/lib/logger.server";
+import { tradeUnownedVisibleSql } from "@/lib/unowned-card-visibility";
 import {
   TRADE_REQUEST_MAX_ACTIVE_PROPOSALS,
   TRADE_REQUEST_MAX_CHOICE_QUANTITY,
@@ -373,7 +375,7 @@ function toUserSummary(row: JoinedUser): TradeUserSummary | null {
 }
 
 /**
- * カードが指定ユーザーから可視か（active かつ 所持 OR 配信者の show_unowned_cards）。
+ * カードが指定ユーザーから可視か（active かつ 所持 OR 配信者がトレードで未所持カードを見せている）。
  * 既存 cardVisibleTo() と同じ規則を行・画像のマスク前判定として SQL に埋め込む。
  * 相関先の別名は固定で、他の副問合せと衝突しないよう固有の名前を使う。
  */
@@ -383,6 +385,10 @@ function cardVisibleSql(
   /** 所持していなくても見えるとみなす追加の条件（ログイン閲覧者だけに効く）。 */
   alsoVisible: SQL = sql`FALSE`,
 ): SQL {
+  const unownedVisible = tradeUnownedVisibleSql(
+    alias(streamerTradeDisplay, "req_visible_streamer"),
+    "row",
+  );
   if (!viewerUserId) {
     return sql<boolean>`EXISTS (
       SELECT 1
@@ -391,7 +397,7 @@ function cardVisibleSql(
         ON req_visible_streamer.id = req_visible_card.streamer_id
       WHERE req_visible_card.id = ${cardIdExpr}
         AND req_visible_card.is_active = TRUE
-        AND req_visible_streamer.show_unowned_cards = TRUE
+        AND ${unownedVisible}
     )`;
   }
   return sql<boolean>`EXISTS (
@@ -402,7 +408,7 @@ function cardVisibleSql(
     WHERE req_visible_card.id = ${cardIdExpr}
       AND req_visible_card.is_active = TRUE
       AND (
-        req_visible_streamer.show_unowned_cards = TRUE
+        ${unownedVisible}
         OR ${alsoVisible}
         OR EXISTS (
           SELECT 1

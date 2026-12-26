@@ -156,5 +156,11 @@ describe("/api/trades/direct-offers", () => {
     expect(mocks.saveDirectOfferStreamerSettings).not.toHaveBeenCalled();
     expect((await saveStreamer(post(body))).status).toBe(200);
     expect(mocks.saveDirectOfferStreamerSettings).toHaveBeenCalledWith("viewer-1", body);
+    // 送った項目だけを渡す。何も無い body は拒否する。
+    expect((await saveStreamer(post({ cardDisplay: "text" }))).status).toBe(200);
+    expect(mocks.saveDirectOfferStreamerSettings).toHaveBeenLastCalledWith("viewer-1", {
+      cardDisplay: "text",
+    });
+    expect((await saveStreamer(post({}))).status).toBe(400);
   });
 });

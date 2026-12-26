@@ -9,12 +9,14 @@ import {
   getDirectOfferShowName,
   getDirectOfferStreamerSettings,
 } from "@/lib/trade-direct-offers";
+import { getTradeUnownedDisplay } from "@/lib/trade-unowned-display";
+import { displayFromVisibility } from "@/lib/unowned-card-visibility";
 import { getCardExchangeRuleSettings } from "@/lib/card-exchange/streamer-rules";
 import { LanguageSwitcherSettings } from "@/components/LanguageSwitcher";
 import SupportPlanSection from "@/components/SupportPlanSection";
 import TwitchSubCheckSection from "@/components/TwitchSubCheckSection";
 import ChannelPointsAccessSection from "@/components/ChannelPointsAccessSection";
-import CardVisibilitySettings from "@/components/CardVisibilitySettings";
+import UnownedDisplaySettings from "@/components/UnownedDisplaySettings";
 import AlbumDisplaySettings from "@/components/AlbumDisplaySettings";
 import DuplicateDisplayTierSettings from "@/components/DuplicateDisplayTierSettings";
 import TradeSettings from "@/components/TradeSettings";
@@ -82,14 +84,17 @@ export default async function AccountSettingsPage() {
   // オファー設定の初期値（20261224010000）。飾りではなく保存できる設定欄なので、読めなかった
   // とき（migration 適用前を含む）は既定値を見せず、欄ごと隠す。既定値のまま保存されて
   // 実際の設定を上書きするのを防ぐため。
-  const [offerShowName, offerStreamerSettings] = CARD_TRADE_UI_VISIBLE
+  const [offerShowName, offerStreamerSettings, tradeUnownedDisplay] = CARD_TRADE_UI_VISIBLE
     ? await Promise.all([
         getDirectOfferShowName(session.twitchUserId).catch(() => null),
         collectionSettings
           ? getDirectOfferStreamerSettings(collectionSettings.streamerId).catch(() => null)
           : null,
+        collectionSettings
+          ? getTradeUnownedDisplay(collectionSettings.streamerId).catch(() => null)
+          : null,
       ])
-    : [null, null];
+    : [null, null, null];
 
   // 公式交換所のルール設定の初期値。公開前(CARD_EXCHANGE_UI_VISIBLE=false)は読まない。
   // 取得に失敗した場合は null で、設定欄は「準備中」になる。
@@ -154,12 +159,18 @@ export default async function AccountSettingsPage() {
                 {t("collectionSharing.title")}
               </h2>
             </div>
-            <CardVisibilitySettings
+            {/* 未所持カードの見せ方。画面ごとの設定を1か所に並べ、違いが見えるようにする。 */}
+            <UnownedDisplaySettings
               streamerId={collectionSettings.streamerId}
-              currentShowUnowned={collectionSettings.showUnownedCards}
-              currentShowUnownedName={collectionSettings.showUnownedCardName}
-              currentShowUnownedImage={collectionSettings.showUnownedCardImage}
-              currentShowUnownedDescription={collectionSettings.showUnownedCardDescription}
+              initialCollection={displayFromVisibility({
+                show_unowned_cards: collectionSettings.showUnownedCards,
+                show_unowned_card_name: collectionSettings.showUnownedCardName,
+                show_unowned_card_image: collectionSettings.showUnownedCardImage,
+              })}
+              initialDescription={collectionSettings.showUnownedCardDescription}
+              initialTrade={tradeUnownedDisplay}
+              initialOffer={offerStreamerSettings?.cardDisplay ?? null}
+              showExchange={CARD_EXCHANGE_UI_VISIBLE}
             />
             {/* #1765 フォローアップ: アルバム表示（並び N×N・初期表示）の
                 コレクション(パック)別既定。公開設定と同じ保存経路を使う。 */}

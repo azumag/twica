@@ -45,6 +45,7 @@ import {
 import { getUserPlan } from "@/lib/plan";
 import { purgeSoundSettingsCache } from "@/lib/cache-control";
 import { validateRarityStylesInput } from "@/lib/rarity-styles";
+import { pinTradeUnownedDisplay } from "@/lib/trade-unowned-display";
 // -----------------------------------------------------------------------------
 // 設定更新の全 DB 操作は PlanetScale の単一接続を使う。
 // getDb() は各 withDbRetry queryFn 内で取得し、リトライ時に接続状態を引き継がない。
@@ -1853,6 +1854,16 @@ export async function POST(request: NextRequest) {
       } catch (lookupError) {
         return handleDatabaseError(lookupError, "Streamer Settings API: custom rarities lookup");
       }
+    }
+
+    // コレクションの見せ方だけを変える操作で、まだ分けていない配信者のトレードの
+    // 見え方まで変わらないよう、先に今の値で固定する。失敗したらコレクション側も変えない。
+    if (
+      updateData.show_unowned_cards !== undefined ||
+      updateData.show_unowned_card_name !== undefined ||
+      updateData.show_unowned_card_image !== undefined
+    ) {
+      await pinTradeUnownedDisplay(streamer.id);
     }
 
     if (Object.keys(updateData).length > 0) {

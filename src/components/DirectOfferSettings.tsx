@@ -3,13 +3,9 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 
-import type { DirectOfferStreamerSettings, OfferCardDisplay } from "@/lib/trade-direct-offers";
+import type { DirectOfferStreamerSettings } from "@/lib/trade-direct-offers";
 import { postTradeJson } from "@/lib/trade-client";
 import { useMaintenanceStatus } from "./MaintenanceStatusProvider";
-
-// サーバー側の OFFER_CARD_DISPLAYS と同じ値。DB を読むモジュールをクライアントへ
-// 含めないため、型だけを共有して値はここに書く（型の不一致はコンパイルエラーになる）。
-const DISPLAYS: readonly OfferCardDisplay[] = ["image", "text", "number"];
 
 /** 変更をすぐ保存し、失敗したら画面の値を元に戻す。 */
 function useInstantSave<T extends Record<string, unknown>>(url: string, initial: T) {
@@ -124,25 +120,20 @@ export function DirectOfferNameSetting({ initialShowName }: { initialShowName: b
   );
 }
 
-/** 配信者設定: オファーの許可・カードの見せ方・名前表示を許すか。 */
+/** 配信者設定: オファーの許可・名前表示を許すか。カードの見せ方は UnownedDisplaySettings で決める。 */
 export function DirectOfferStreamerSettingsPanel({
   initialSettings,
 }: {
-  initialSettings: DirectOfferStreamerSettings;
+  initialSettings: Pick<DirectOfferStreamerSettings, "enabled" | "namesAllowed">;
 }) {
   const t = useTranslations("directOffers");
-  const groupId = useId();
   const { mode } = useMaintenanceStatus();
   const { value, saving, message, save } = useInstantSave(
     "/api/trades/direct-offers/streamer-settings",
-    initialSettings,
+    // 見せ方（cardDisplay）は別の欄で変わるので送らない。古い値で上書きしてしまう。
+    { enabled: initialSettings.enabled, namesAllowed: initialSettings.namesAllowed },
   );
   const disabled = saving || mode !== "off";
-  // ラジオは矢印キーで項目をまたぐたびに change が発火する。即時保存だと
-  // 途中の広い公開範囲が一時的に保存されうるため、見せ方だけは選択をローカルに
-  // 留めて保存ボタンで確定する（トグルは2値なので即時保存のまま）。
-  const [pendingDisplay, setPendingDisplay] = useState(value.cardDisplay);
-  const displayDirty = pendingDisplay !== value.cardDisplay;
   return (
     <div className="rounded-xl bg-gray-800 p-6">
       <h2 className="mb-2 text-xl font-semibold text-white">{t("settings.title")}</h2>
@@ -155,36 +146,15 @@ export function DirectOfferStreamerSettingsPanel({
           help={t("settings.enabledHelp")}
           onChange={(enabled) => save({ ...value, enabled })}
         />
-        {/* 詳細はオフのままでも選べる（先に範囲を決めてから公開できるようにする）。 */}
-        <fieldset disabled={disabled}>
-          <legend className="mb-1 text-sm text-gray-300">{t("settings.cardDisplay")}</legend>
-          <p className="mb-2 text-xs text-gray-500">{t("settings.cardDisplayHelp")}</p>
-          <div className="grid gap-2">
-            {DISPLAYS.map((display) => (
-              <label key={display} className="flex cursor-pointer items-start gap-2 text-sm text-gray-300">
-                <input
-                  type="radio"
-                  name={groupId}
-                  value={display}
-                  checked={pendingDisplay === display}
-                  onChange={() => setPendingDisplay(display)}
-                  className="mt-0.5 h-4 w-4 accent-purple-500"
-                />
-                {t(`settings.displays.${display}`)}
-              </label>
-            ))}
-          </div>
-          {displayDirty && (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => save({ ...value, cardDisplay: pendingDisplay })}
-              className="mt-3 rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {t("settings.saveDisplay")}
-            </button>
-          )}
-        </fieldset>
+        <p className="text-xs text-gray-400">
+          {t("settings.cardDisplayNote")}{" "}
+          <a
+            href="#unowned-display-heading"
+            className="text-purple-300 underline-offset-2 hover:text-purple-200 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+          >
+            {t("settings.cardDisplayLink")}
+          </a>
+        </p>
         <Toggle
           checked={value.namesAllowed}
           disabled={disabled}

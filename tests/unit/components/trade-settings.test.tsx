@@ -45,54 +45,13 @@ describe("TradeSettings (#725)", () => {
     vi.unstubAllGlobals();
   });
 
-  // #2070 フォローアップ (C4b): トレード限定の「名前だけ公開」トグルは廃止。
-  // 未所持カードの見え方はコレクション公開設定に一本化し、この画面からは
-  // 同じページ内のセクションへ案内する。
-  it("explains that unowned-card visibility follows the collection visibility section", () => {
+  it("links to the per-screen settings for unowned cards", () => {
     renderSettings();
 
+    expect(screen.getByText(jaMessages.tradeSettings.visibilityNotice)).toBeInTheDocument();
     expect(
-      screen.getByText(
-        jaMessages.tradeSettings.visibilityNotice.replace(
-          "{itemsTitle}",
-          jaMessages.cardVisibilitySettings.form.itemsTitle,
-        ),
-      ),
-    ).toBeInTheDocument();
-    const link = screen.getByRole("link", {
-      name: jaMessages.tradeSettings.visibilityNoticeLink.replace(
-        "{itemsTitle}",
-        jaMessages.cardVisibilitySettings.form.itemsTitle,
-      ),
-    });
-    expect(link).toHaveAttribute("href", "#collection-sharing-heading");
-  });
-
-  it("no longer renders the retired name-only toggle", () => {
-    renderSettings({ tradeEnabled: true });
-
-    const checkboxes = screen.getAllByRole("checkbox");
-    expect(checkboxes).toHaveLength(2);
-    expect(
-      screen.queryByText(
-        jaMessages.cardVisibilitySettings.form.itemsTitle,
-        { selector: "label" },
-      ),
-    ).toBeNull();
-    // 旧キー自体が messages から撤去されている（文言の再流入防止）。
-    expect("unownedCardNamesVisible" in jaMessages.tradeSettings.form).toBe(false);
-  });
-
-  // #1779 のレビュー指摘: 注記が参照する見出し・トグル名が実在するかを固定する。
-  it("quotes only headings and toggle labels that actually exist", () => {
-    const notice = jaMessages.tradeSettings.visibilityNotice;
-    const visibility = jaMessages.cardVisibilitySettings;
-
-    // 注記が引用する見出しは CardVisibilitySettings の項目セクション実値と一致する。
-    expect(notice).toContain("{itemsTitle}");
-    expect(visibility.form.itemsTitle).toBeTruthy();
-    // トレード設定側に旧「名前だけ公開」の文言が残っていない。
-    expect(JSON.stringify(jaMessages.tradeSettings)).not.toContain("名前だけ");
+      screen.getByRole("link", { name: `「${jaMessages.cardVisibilitySettings.title}」を開く` }),
+    ).toHaveAttribute("href", "#unowned-display-heading");
   });
 
   it("disables cross-channel toggle while the master trade toggle is off", () => {

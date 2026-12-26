@@ -16,7 +16,7 @@ import { isCanonicalUuid } from "@/lib/uuid-validation";
 //   1. 相手の users.id / Twitch ID を戻り値に含めない。名前とアイコンは「配信者が許し、
 //      かつ本人が選んだ」ときだけ SQL の段階で取り出す（匿名なら NULL のまま届く）。
 //   2. 閲覧者が持っていないカードは、配信者の card_display に従って maskOfferCard() を
-//      通してから返す。既存の maskTradeCards は別の設定（show_unowned_*）で判定するため
+//      通してから返す。既存の maskTradeCards は別の設定（トレードの見せ方）で判定するため
 //      使わない。
 //   3. 持っているカードは、匿名の相手でもすべて見せる（オーナー判断 2026-12-24）。相手の
 //      持ち物を見て候補を決める機能なので、一部だけにすると「おすすめ」が当てにならない。
@@ -746,16 +746,22 @@ export async function getDirectOfferStreamerSettings(
 /** 配信者はセッションから解決する。配信者行が無ければ false。 */
 export async function saveDirectOfferStreamerSettings(
   twitchUserId: string,
-  settings: DirectOfferStreamerSettings,
+  settings: Partial<DirectOfferStreamerSettings>,
 ): Promise<boolean> {
+  // 見せ方と許可のトグルは別の設定欄にある。送られた項目だけを更新し、もう一方の欄が
+  // 持つ古い値で上書きしない。
+  const enabled = settings.enabled ?? null;
+  const cardDisplay = settings.cardDisplay ?? null;
+  const namesAllowed = settings.namesAllowed ?? null;
   const rows = await read("save-streamer-settings", (sql) => sql<Array<{ streamer_id: string }>>`
-    INSERT INTO public.trade_offer_streamer_settings (streamer_id, enabled, card_display, names_allowed)
-    SELECT s.id, ${settings.enabled}::boolean, ${settings.cardDisplay}::text, ${settings.namesAllowed}::boolean
+    INSERT INTO public.trade_offer_streamer_settings AS t (streamer_id, enabled, card_display, names_allowed)
+    SELECT s.id, COALESCE(${enabled}::boolean, false), COALESCE(${cardDisplay}::text, 'number'),
+      COALESCE(${namesAllowed}::boolean, true)
     FROM public.streamers s WHERE s.twitch_user_id = ${twitchUserId}
     ON CONFLICT (streamer_id) DO UPDATE SET
-      enabled = EXCLUDED.enabled,
-      card_display = EXCLUDED.card_display,
-      names_allowed = EXCLUDED.names_allowed
+      enabled = COALESCE(${enabled}::boolean, t.enabled),
+      card_display = COALESCE(${cardDisplay}::text, t.card_display),
+      names_allowed = COALESCE(${namesAllowed}::boolean, t.names_allowed)
     RETURNING streamer_id
   `);
   return rows.length > 0;

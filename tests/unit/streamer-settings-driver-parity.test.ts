@@ -22,6 +22,8 @@ import {
   twitchBotAccounts as twitchBotAccountsTable,
 } from "@/lib/db/schema";
 
+// トレードの見せ方の固定は tests/integration/trade-unowned-display-pg.test.ts が実 DB で確かめる。
+vi.mock('@/lib/trade-unowned-display', () => ({ pinTradeUnownedDisplay: vi.fn() }))
 vi.mock("@/lib/session");
 vi.mock("@/lib/rate-limit");
 vi.mock("@/lib/csrf");

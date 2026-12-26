@@ -523,7 +523,9 @@ describe("acceptTradeOffer visibility / is_active precheck (#715 PR-C)", () => {
     expect(acceptor.params).toEqual(["viewer-1"]);
     const visible = dialect.sqlToQuery(drizzleSql`${fields.offeredVisible}`);
     expect(visible.sql).toContain('visible_card.id = "trade_offers"."offered_card_id"');
-    expect(visible.sql).toContain("visible_streamer.show_unowned_cards = TRUE");
+    expect(visible.sql).toContain(
+      `COALESCE("visible_streamer"."trade_unowned_display" <> 'hidden', "visible_streamer"."show_unowned_cards" = TRUE)`,
+    );
     expect(visible.sql).toMatch(/visible_owned\.user_id = \(\s*SELECT viewer\.id/);
     expect(visible.params).toEqual(["viewer-1"]);
     const wantedActive = dialect.sqlToQuery(drizzleSql`${fields.wantedActive}`);
