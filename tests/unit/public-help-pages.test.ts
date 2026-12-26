@@ -560,7 +560,7 @@ describe("trade guide page", () => {
         "directOffers.recommendedBadge": messages.directOffers.recommendedBadge,
         "directOffers.nameSetting.label": messages.directOffers.nameSetting.label,
         "directOffers.settings.enabled": messages.directOffers.settings.enabled,
-        "directOffers.settings.cardDisplay": messages.directOffers.settings.cardDisplay,
+        "cardVisibilitySettings.title": messages.cardVisibilitySettings.title,
         "directOffers.settings.namesAllowed": messages.directOffers.settings.namesAllowed,
         // 候補つき出品: 作成フォームの切り替え、一覧の印、応じるボタン
         "trade.createCandidatesToggle": trade.createCandidatesToggle,

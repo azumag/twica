@@ -3099,7 +3099,7 @@
       },
       "hiddenItems": {
         "question": "The name or image of a card I do not own is not shown",
-        "reason": "The streamer hides that item under \"How unowned cards are shown\". It is set separately for the collection, trades and direct offers. Even when hidden, you can still pick the card in a trade by its display number (#N).",
+        "reason": "The streamer hides that item under \"How unowned cards are shown\". It is set separately for the collection, trades and direct offers. Unless trades are set to \"Do not show\", you can still pick the card in a trade by its display number (#N) even when its name or image is hidden.",
         "action": "To see the image, collect the card, or ask the streamer to change \"How unowned cards are shown\"."
       }
     },
