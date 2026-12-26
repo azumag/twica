@@ -8,6 +8,7 @@ import { ERROR_MESSAGES } from '@/lib/constants'
 import { getDb } from '@/lib/db/client'
 import { withDbRetry } from '@/lib/db/retry'
 import { isPgMissingNamedColumnError } from '@/lib/db/errors'
+import { logger } from '@/lib/logger.server'
 import { streamerChatLocale as streamerChatLocaleTable } from '@/lib/db/schema'
 import {
   CHAT_ANNOUNCEMENT_LOCALES,
@@ -96,6 +97,7 @@ export async function PUT(request: NextRequest) {
     if (isPgMissingNamedColumnError(error, ['locale'])) {
       return NextResponse.json({ success: true, locale })
     }
+    logger.error('Account locale API: Failed to persist locale', error)
     return NextResponse.json({ error: ERROR_MESSAGES.INTERNAL_ERROR }, { status: 500 })
   }
 }

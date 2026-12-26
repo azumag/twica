@@ -181,6 +181,26 @@ describe("GET /api/streamer/card-exchange-mosaic/[cardId]: 認可", () => {
       [{ id: STREAMER_ID }],
       [{ imageUrl: "https://user:pass@example.com/card.png" }],
     ],
+    [
+      "非標準ポートの元画像 URL",
+      [{ id: STREAMER_ID }],
+      [{ imageUrl: "https://example.com:8443/card.png" }],
+    ],
+    [
+      "IPv4 直書きの元画像 URL",
+      [{ id: STREAMER_ID }],
+      [{ imageUrl: "https://169.254.169.254/card.png" }],
+    ],
+    [
+      "数字ホストへ正規化される元画像 URL",
+      [{ id: STREAMER_ID }],
+      [{ imageUrl: "https://2130706433/card.png" }],
+    ],
+    [
+      "IPv6 直書きの元画像 URL",
+      [{ id: STREAMER_ID }],
+      [{ imageUrl: "https://[::1]/card.png" }],
+    ],
   ])("%s は 404 で R2 も fetch も呼ばない", async (_label, streamerRows, cardRows) => {
     primeDb(streamerRows, cardRows);
     await expectError(await callGet(), 404);
