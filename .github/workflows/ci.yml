@@ -178,6 +178,7 @@ jobs:
               - 'src/lib/trade-requests.ts'
               - 'src/lib/trade-listings.ts'
               - 'tests/integration/trade-direct-offers-pg.test.ts'
+              - 'tests/integration/trade-unowned-display-pg.test.ts'
               - 'tests/integration/inquiry-replies-pg.test.ts'
               - 'src/lib/inquiry-replies.ts'
               - 'src/lib/trade-direct-offers.ts'
@@ -904,6 +905,12 @@ jobs:
         env:
           TRADE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: npx vitest run tests/integration/trade-direct-offers-pg.test.ts
+
+      - name: Verify the trade-only unowned card display on PostgreSQL
+        # 未設定ならコレクション設定に従い、設定後は従わないことを実 DB で確かめる。
+        env:
+          TRADE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: npx vitest run tests/integration/trade-unowned-display-pg.test.ts
 
       - name: Verify inquiry reply unread flags on PostgreSQL
         # 他人の問い合わせを既読にできないことは UPDATE の条件だけが守るため、実 DB で確かめる。
