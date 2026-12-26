@@ -504,4 +504,15 @@ describe.skipIf(!url)("trade direct offers (20261224010000)", () => {
     }
     expect(diffSchemas(new Map(names.map((name) => [name, parsed.get(name)])), actual)).toEqual([]);
   });
+
+  it("updates only the streamer settings that were sent", async () => {
+    await setStreamer({ enabled: true, cardDisplay: "image", namesAllowed: false });
+    await offers.saveDirectOfferStreamerSettings(`${PREFIX}s1`, { cardDisplay: "text" });
+    const [{ id }] = await sql!`SELECT id FROM streamers WHERE twitch_user_id = ${`${PREFIX}s1`}`;
+    expect(await offers.getDirectOfferStreamerSettings(id)).toEqual({
+      enabled: true,
+      cardDisplay: "text",
+      namesAllowed: false,
+    });
+  });
 });

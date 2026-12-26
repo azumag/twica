@@ -21,6 +21,7 @@ import {
   cards as cardsTable,
   cardTradeSettings as cardTradeSettingsTable,
   streamers as streamersTable,
+  streamerTradeDisplay,
   tradeOffers as tradeOffersTable,
   tradeRequests as tradeRequestsTable,
   tradeWantedAllowlistItems as tradeWantedAllowlistItemsTable,
@@ -42,10 +43,10 @@ import {
 } from "@/lib/db/streamers-safe-columns";
 import { createCollectionNumberMap } from "@/lib/collection-utils";
 import {
-  resolveUnownedCardVisibility,
-  unownedCardItemVisibleSql,
-  type UnownedCardVisibilityColumns,
+  displayFromVisibility,
+  tradeUnownedVisibleSql,
 } from "@/lib/unowned-card-visibility";
+import { parseUnownedDisplay, revealedByDisplay } from "@/lib/unowned-display";
 import { logger } from "@/lib/logger.server";
 import { isCanonicalUuid } from "@/lib/uuid-validation";
 
@@ -216,6 +217,10 @@ export type TradeOfferedSelection =
 // (maskTradeCards), so the board can show a #N-only row instead of hiding the
 // card entirely.
 //
+// 20261226120000: streamers.trade_unowned_display overrides all three rules for
+// trades. "show_unowned_cards" / "resolve" above apply only while it is NULL
+// (the streamer has not split the two screens yet); see tradeUnownedVisibleSql().
+//
 // Anonymous viewers own nothing. Each card is evaluated against ITS OWN
 // streamer's settings, which is what makes cross-channel offers safe.
 //
@@ -363,25 +368,6 @@ export async function withTradeWantableColumnFallback<T>(
     if (!isPgMissingNamedColumnError(error, TRADE_WANTABLE_COLUMNS)) throw error;
     return attempt(true);
   }
-}
-
-/**
- * streamers の列一式を、unownedCardItemVisibleSql() が期待する形へ写す。
- * 呼び出し側の別名（visible_streamer など）をそのまま渡せるようにするための
- * 小さなアダプタで、列の意味は変えない。
- */
-function unownedVisibilityColumns(streamer: {
-  show_unowned_cards: AnyColumn;
-  show_unowned_card_name: AnyColumn;
-  show_unowned_card_image: AnyColumn;
-  show_unowned_card_description: AnyColumn;
-}): UnownedCardVisibilityColumns {
-  return {
-    show_unowned_cards: streamer.show_unowned_cards,
-    show_unowned_card_name: streamer.show_unowned_card_name,
-    show_unowned_card_image: streamer.show_unowned_card_image,
-    show_unowned_card_description: streamer.show_unowned_card_description,
-  };
 }
 
 /**
@@ -598,6 +584,7 @@ export function cardVisibleTo(
   cardIdExpr: AnyColumn,
   viewerUserId: SQL | null,
 ) {
+  const visibleStreamer = alias(streamerTradeDisplay, "visible_streamer");
   // Anonymous viewers have no ownership branch at all instead of comparing
   // against NULL, so the intent is explicit in the generated SQL.
   const ownedByViewer = viewerUserId
@@ -616,7 +603,7 @@ export function cardVisibleTo(
     WHERE visible_card.id = ${qualifiedColumn(cardIdExpr)}
       AND visible_card.is_active = TRUE
       AND (
-        visible_streamer.show_unowned_cards = TRUE
+        ${tradeUnownedVisibleSql(visibleStreamer, "row")}
         OR ${ownedByViewer}
       )
   )`;
@@ -638,9 +625,9 @@ export function cardNameVisibleTo(
   viewerUserId: SQL | null,
 ) {
   // 相関サブクエリの別名は drizzle の alias() で作る。SQL 文本体の
-  // `AS name_streamer` と、unownedCardItemVisibleSql() に渡す列オブジェクトを
+  // `AS name_streamer` と、tradeUnownedVisibleSql() に渡す列オブジェクトを
   // 同じ別名に揃えるため、片方だけを手書きしない。
-  const nameStreamer = alias(streamersTable, "name_streamer");
+  const nameStreamer = alias(streamerTradeDisplay, "name_streamer");
   const ownedByViewer = viewerUserId
     ? sql`EXISTS (
         SELECT 1
@@ -656,10 +643,7 @@ export function cardNameVisibleTo(
       ON name_streamer.id = name_card.streamer_id
     WHERE name_card.id = ${qualifiedColumn(cardIdExpr)}
       AND (
-        ${unownedCardItemVisibleSql(
-          unownedVisibilityColumns(nameStreamer),
-          "name",
-        )}
+        ${tradeUnownedVisibleSql(nameStreamer, "name")}
         OR ${ownedByViewer}
       )
   )`;
@@ -677,7 +661,7 @@ export function cardImageVisibleTo(
   cardIdExpr: AnyColumn,
   viewerUserId: SQL | null,
 ) {
-  const imageStreamer = alias(streamersTable, "image_streamer");
+  const imageStreamer = alias(streamerTradeDisplay, "image_streamer");
   const ownedByViewer = viewerUserId
     ? sql`EXISTS (
         SELECT 1
@@ -693,10 +677,7 @@ export function cardImageVisibleTo(
       ON image_streamer.id = image_card.streamer_id
     WHERE image_card.id = ${qualifiedColumn(cardIdExpr)}
       AND (
-        ${unownedCardItemVisibleSql(
-          unownedVisibilityColumns(imageStreamer),
-          "image",
-        )}
+        ${tradeUnownedVisibleSql(imageStreamer, "image")}
         OR ${ownedByViewer}
       )
   )`;
@@ -3148,7 +3129,7 @@ export async function getTradeBoardStreamer(
             // デプロイ窓の再試行側でも実値を参照できる。
             showUnownedCardName: streamersTable.show_unowned_card_name,
             showUnownedCardImage: streamersTable.show_unowned_card_image,
-            showUnownedCardDescription: streamersTable.show_unowned_card_description,
+            tradeUnownedDisplay: sql<string | null>`${streamerTradeDisplay.trade_unowned_display}`,
           })
           .from(streamersTable)
           .where(eq(streamersTable.id, streamerId))
@@ -3160,15 +3141,13 @@ export async function getTradeBoardStreamer(
   );
   const row = rows[0];
   if (!row) return null;
-  // 行の可視性（revealsUnownedCards）と項目別公開（name/image）は別規則。
-  // ここで TS resolver を通すことで、SQL 側（cardNameVisibleTo /
-  // cardImageVisibleTo）と画面向けフラグが同じ規則を共有する。
-  const unownedCardVisibility = resolveUnownedCardVisibility({
+  // tradeUnownedVisibleSql() と同じ規則（未設定ならコレクション公開設定に従う）。
+  const display = parseUnownedDisplay(row.tradeUnownedDisplay) ?? displayFromVisibility({
     show_unowned_cards: row.showUnownedCards,
     show_unowned_card_name: row.showUnownedCardName,
     show_unowned_card_image: row.showUnownedCardImage,
-    show_unowned_card_description: row.showUnownedCardDescription,
   });
+  const revealed = revealedByDisplay(display);
   return {
     id: row.id,
     twitchUsername: row.twitchUsername,
@@ -3176,12 +3155,9 @@ export async function getTradeBoardStreamer(
     twitchProfileImageUrl: row.twitchProfileImageUrl,
     tradeEnabled: row.tradeEnabled === true,
     crossChannelTradeEnabled: row.crossChannelTradeEnabled === true,
-    // 行の可視性 = マスタースイッチそのもの。未所持カードを欲しいカードに
-    // できるか、という画面の説明とも一致する。
-    revealsUnownedCards: row.showUnownedCards === true,
-    // 名前・画像は resolver と同じ規則で個別に解決する。
-    revealsUnownedCardNames: unownedCardVisibility.name,
-    revealsUnownedCardImages: unownedCardVisibility.image,
+    revealsUnownedCards: display !== "hidden",
+    revealsUnownedCardNames: revealed.name,
+    revealsUnownedCardImages: revealed.image,
   };
 }
 

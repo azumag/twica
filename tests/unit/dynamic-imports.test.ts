@@ -41,14 +41,14 @@ describe("dashboard dynamic imports", () => {
     // SettingsLayout に再び dynamic import が現れたら二重トグルになるため回帰として検出する。
     const source = readSource("src/components/SettingsLayout.tsx");
 
-    expect(source).not.toContain("CardVisibilitySettings");
+    expect(source).not.toContain("UnownedDisplaySettings");
     expect(source).not.toContain("TradeSettings");
   });
 
   it("renders collection visibility / card trading panels on the account page", () => {
     const source = readSource("src/app/dashboard/account/page.tsx");
 
-    expect(source).toContain('import CardVisibilitySettings from "@/components/CardVisibilitySettings"');
+    expect(source).toContain('import UnownedDisplaySettings from "@/components/UnownedDisplaySettings"');
     expect(source).toContain('import TradeSettings from "@/components/TradeSettings"');
   });
 });

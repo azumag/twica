@@ -135,7 +135,11 @@ export default function CardExchangeSettings({
   const t = useTranslations("cardExchange.settings");
 
   return (
-    <div className="rounded-xl bg-gray-800 p-6" data-testid="card-exchange-settings">
+    <div
+      id="card-exchange-settings"
+      className="rounded-xl bg-gray-800 p-6"
+      data-testid="card-exchange-settings"
+    >
       <h2 className="text-xl font-semibold text-white">{t("title")}</h2>
       <p className="mt-2 text-sm text-gray-400">{t("description")}</p>
       {settings ? (

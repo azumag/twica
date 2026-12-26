@@ -179,6 +179,7 @@ jobs:
               - 'src/lib/trade-listings.ts'
               - 'tests/integration/trade-direct-offers-pg.test.ts'
               - 'tests/integration/trade-unowned-display-pg.test.ts'
+              - 'src/lib/trade-unowned-display.ts'
               - 'tests/integration/inquiry-replies-pg.test.ts'
               - 'src/lib/inquiry-replies.ts'
               - 'src/lib/trade-direct-offers.ts'

@@ -5,7 +5,7 @@
  *
  * 設計判断（状態共有をContextにした理由）:
  * MaintenanceBanner と各書き込みボタン（CardManager, BatchDropRateManualContent,
- * CardVisibilitySettings 等）がそれぞれ個別に fetchMaintenanceStatus() を呼ぶと、
+ * UnownedDisplaySettings 等）がそれぞれ個別に fetchMaintenanceStatus() を呼ぶと、
  * ダッシュボードページ1枚あたりのAPIコール数が「バナー1 + 書き込みボタンの数」に
  * 比例して増えてしまう。ダッシュボードのページ内には書き込みボタンが同時に何個も
  * 存在しうる（カード編集フォーム・ドロップ率保存・設定トグル等）ため、素朴に
