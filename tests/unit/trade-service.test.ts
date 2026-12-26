@@ -814,7 +814,9 @@ describe("listTradeOffers visibility (#715 PR-C)", () => {
     expect(where.sql).toContain("viewer.twitch_user_id = $");
     expect(where.sql).toContain('visible_card.id = "trade_offers"."offered_card_id"');
     expect(where.sql).toContain('visible_card.id = "trade_offers"."wanted_card_id"');
-    expect(where.sql).toContain("visible_streamer.show_unowned_cards = TRUE");
+    expect(where.sql).toContain(
+      `COALESCE("visible_streamer"."trade_unowned_display" <> 'hidden', "visible_streamer"."show_unowned_cards" = TRUE)`,
+    );
     // 行の可視性はマスタースイッチ OR 所持。名前/画像の項目別公開は
     // 行の WHERE ではなく読み取り時マスク（maskTradeCards）が担当する。
     expect(where.sql).not.toContain("show_unowned_card_details");
@@ -2243,7 +2245,9 @@ describe("trade copy locks / auction deploy window (#1791)", () => {
     const where = render(pg.selectCalls[0].where);
     expect(where.sql).toContain('visible_card.id = "trade_offers"."offered_card_id"');
     expect(where.sql).toContain('visible_card.id = "trade_offers"."wanted_card_id"');
-    expect(where.sql).toContain("visible_streamer.show_unowned_cards = TRUE");
+    expect(where.sql).toContain(
+      `COALESCE("visible_streamer"."trade_unowned_display" <> 'hidden', "visible_streamer"."show_unowned_cards" = TRUE)`,
+    );
     expect(where.sql).not.toContain("visible_owned");
   });
 });
@@ -2289,11 +2293,15 @@ describe("trade unowned card item visibility (follow-up of #2070)", () => {
     const { cardVisibleTo } = await import("@/lib/trade");
     // 閲覧者あり: 所持の分岐（visible_owned）と show_unowned_cards の OR。
     const viewer = render(cardVisibleTo(cards.id, drizzleSql`${VIEWER_ID}::uuid`));
-    expect(viewer.sql).toContain("visible_streamer.show_unowned_cards = TRUE");
+    expect(viewer.sql).toContain(
+      `COALESCE("visible_streamer"."trade_unowned_display" <> 'hidden', "visible_streamer"."show_unowned_cards" = TRUE)`,
+    );
     expect(viewer.sql).toContain("visible_owned.user_id");
     // 匿名閲覧者: 所持の分岐を持たず（FALSE）、マスタースイッチだけで決まる。
     const anonymous = render(cardVisibleTo(cards.id, null));
-    expect(anonymous.sql).toContain("visible_streamer.show_unowned_cards = TRUE");
+    expect(anonymous.sql).toContain(
+      `COALESCE("visible_streamer"."trade_unowned_display" <> 'hidden', "visible_streamer"."show_unowned_cards" = TRUE)`,
+    );
     expect(anonymous.sql).not.toContain("visible_owned");
 
     for (const rendered of [viewer, anonymous]) {
@@ -2344,7 +2352,9 @@ describe("trade unowned card item visibility (follow-up of #2070)", () => {
     const { listTradeOffers } = await import("@/lib/trade");
     await listTradeOffers(listInput);
     const where = render(pg.selectCalls[0].where).sql;
-    expect(where).toContain("visible_streamer.show_unowned_cards = TRUE");
+    expect(where).toContain(
+      `COALESCE("visible_streamer"."trade_unowned_display" <> 'hidden', "visible_streamer"."show_unowned_cards" = TRUE)`,
+    );
     expect(where).not.toContain("show_unowned_card_name");
     expect(where).not.toContain("trade_unowned_card_names_visible");
   });

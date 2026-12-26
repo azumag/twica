@@ -839,7 +839,9 @@ describe("unowned card item visibility deploy window (auctions)", () => {
     for (const key of ["offeredVisible", "bidCardVisibleToBidder", "bidCardVisibleToSeller"]) {
       const sqlText = render(fields[key]).sql;
       // 入札可否は行ルールだけ。名前・画像の項目列は一切読まない。
-      expect(sqlText).toContain("visible_streamer.show_unowned_cards = TRUE");
+      expect(sqlText).toContain(
+      `COALESCE("visible_streamer"."trade_unowned_display" <> 'hidden', "visible_streamer"."show_unowned_cards" = TRUE)`,
+    );
       expect(sqlText).not.toContain("show_unowned_card_name");
       expect(sqlText).not.toContain("show_unowned_card_image");
       expect(sqlText).not.toContain("show_unowned_card_description");
