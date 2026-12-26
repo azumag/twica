@@ -655,40 +655,38 @@
     "reauthFailed": "Could not start re-authorization. Please try again shortly."
   },
   "cardVisibilitySettings": {
-    "title": "Collection visibility",
-    "description": "Choose whether viewers can see cards they haven't collected yet on your collection page.",
-    "status": {
-      "enabled": "Visible",
-      "disabled": "Hidden"
+    "title": "How unowned cards are shown",
+    "description": "Choose, screen by screen, how much viewers can see of cards they do not own. Cards they own are always shown in full.",
+    "screens": {
+      "collection": "Collection",
+      "trade": "Trades (including requests and auctions)",
+      "offer": "Direct offers",
+      "exchange": "Card exchange"
     },
-    "form": {
-      "showUnowned": "Show unowned cards to viewers",
-      "showUnownedHelp": "When off, viewers see only cards they have collected (default).",
-      "itemsTitle": "How unowned cards are shown",
-      "itemsHelp": "When unowned cards are shown, you can reveal the name, image, and description independently. Items you uncheck stay hidden from viewers.",
-      "showName": "Reveal the name",
-      "showNameHelp": "When off, the name is replaced by the display number (#N).",
-      "showImage": "Reveal the image",
-      "showImageHelp": "When off, the image is shown as a placeholder.",
-      "showDescription": "Reveal the description",
-      "showDescriptionHelp": "When off, the description is shown as a placeholder.",
-      "requiresShowUnowned": "Requires \"Show unowned cards to viewers\"",
-      "descriptionTradeNote": "The description appears only on the collection page; it is never shown in trades or auctions.",
-      "tradeNumberNote": "Even if the name, image, and description are all hidden, viewers can still pick the card in a trade by its display number (#N). If unowned cards are not shown, unowned cards cannot be traded."
+    "displays": {
+      "hidden": "Do not show",
+      "number": "Number only",
+      "text": "Name",
+      "image_only": "Image only (name hidden)",
+      "image": "Name and image"
     },
-    "messages": {
-      "shownEnabled": "Unowned cards will be shown to viewers",
-      "shownDisabled": "Unowned cards are hidden, and their name, image, and description are now private",
-      "nameEnabled": "Unowned card names are now visible",
-      "nameDisabled": "Unowned card names are now hidden",
-      "imageEnabled": "Unowned card images are now visible",
-      "imageDisabled": "Unowned card images are now hidden",
-      "descriptionEnabled": "Unowned card descriptions are now visible",
-      "descriptionDisabled": "Unowned card descriptions are now hidden",
-      "saving": "Saving..."
+    "help": {
+      "collection": "How cards appear on the collection page viewers see.",
+      "trade": "With \"Do not show\", viewers cannot pick cards they do not own as cards they want. With \"Number only\", they can pick them by display number (#N).",
+      "offer": "\"Number only\" also hides the rarity. Cards cannot be removed entirely, because this screen is for finding someone who owns them.",
+      "exchange": "Cards in an exchange rule always show their name and rarity. Whether the image is pixelated is set for each rule."
     },
+    "exchangeLink": "Open the exchange rules",
+    "showDescription": "Also show the description in the collection",
+    "exposed": {
+      "name": "The name is hidden in the collection but visible here.",
+      "image": "The image is hidden in the collection but visible here.",
+      "both": "The name and image are hidden in the collection but visible here."
+    },
+    "save": "Save for {screen}",
+    "saved": "Saved",
     "errors": {
-      "saveFailed": "Failed to save settings"
+      "saveFailed": "Could not save. Please try again in a little while."
     }
   },
   "albumDisplaySettings": {
@@ -736,8 +734,8 @@
       "saveFailed": "Failed to save trade settings",
       "deployWindow": "Trade settings are not ready in the database yet. Please try again shortly."
     },
-    "visibilityNotice": "How unowned cards appear in trades follows the collection visibility section \"{itemsTitle}\" on this page.",
-    "visibilityNoticeLink": "Open \"{itemsTitle}\" in collection visibility"
+    "visibilityNotice": "How much of an unowned card is shown in trades is set separately from the collection.",
+    "visibilityNoticeLink": "Open \"{title}\""
   },
   "tradeWantedRestriction": {
     "title": "Exchange target limits",
@@ -1274,18 +1272,12 @@
       "description": "Lets viewers find someone who owns a card they want and propose a trade.",
       "enabled": "Allow direct offers",
       "enabledHelp": "Works only while card trading is allowed. When on, other viewers can see cards that someone owns.",
-      "cardDisplay": "How cards a viewer does not own are shown",
-      "cardDisplayHelp": "Applies only to the direct offer screens. Viewers always see the cards they own in full.",
-      "saveDisplay": "Save this display",
-      "displays": {
-        "image": "Image (image, name, rarity and number)",
-        "text": "Text (name, rarity and number)",
-        "number": "Number only"
-      },
       "namesAllowed": "Allow viewer names and icons",
       "namesAllowedHelp": "Even when on, only viewers who chose to show their name are named. When off, everyone is anonymous.",
       "saved": "Saved",
-      "saveError": "Could not save. Please try again in a little while."
+      "saveError": "Could not save. Please try again in a little while.",
+      "cardDisplayNote": "How much of an unowned card is shown in direct offers is set under \"How unowned cards are shown\".",
+      "cardDisplayLink": "Open \"How unowned cards are shown\""
     },
     "nameSetting": {
       "title": "Your name in direct offers",
@@ -2064,10 +2056,10 @@
             "notes": "N ranges from {albumMin} to {albumMax}. The setting for “All packs” is the default ({albumDefault}×{albumDefault} if it is not set), and each pack can override it. You can also choose the initial view when the page opens (grid or album). Viewers can change the layout while viewing."
           },
           "unowned": {
-            "title": "Visibility of unowned cards",
-            "description": "Choose whether viewers see unowned cards laid out in their collection. When they are shown, you can make the name, image and description public or hidden one by one.",
-            "where": "User Settings → “Streamer settings” → “Collection visibility”",
-            "notes": "<b>This is off by default</b>, so viewers see only the cards they own. Hiding the name replaces it with a display number (#N), and hiding the image or description replaces it with a placeholder. Turning off the display of unowned cards also hides their name, image and description. The description is shown only on the collection screen, not in trades. In trades, cards can be chosen by display number even when name, image and description are all hidden, but <b>unowned cards cannot be traded when unowned cards are not shown</b>."
+            "title": "How unowned cards are shown",
+            "description": "Choose how much viewers see of cards they do not own, separately for the collection, trades, direct offers and the card exchange.",
+            "where": "User Settings → “Streamer settings” → “How unowned cards are shown”",
+            "notes": "For the collection and trades, choose from “Do not show”, “Number only”, “Name”, “Image only” and “Name and image”; <b>the default is “Do not show”</b>. For direct offers, choose from “Number only”, “Name” and “Name and image”; the default is “Number only”. The description can be shown only in the collection. In the card exchange, cards in a rule always show their name, and each rule can pixelate the image. <b>With “Do not show” for trades, unowned cards cannot be traded</b>."
           },
           "live": {
             "title": "Live directory and ranking listing",
@@ -2952,7 +2944,7 @@
         "summary": "Details",
         "activeBids": "You can have up to {max} active bids at a time.",
         "privacy": "Only the seller and the bidder can see what a bid contains (cards, quantity, bidder).",
-        "bidCardVisible": "A card used in a bid must be visible to the seller as well as to the bidder. If the card's streamer has turned off \"Show unowned cards to viewers\", the card can only be used in a bid when the seller owns it; otherwise \"This card cannot be used for a bid\" is shown.",
+        "bidCardVisible": "A card used in a bid must be visible to the seller as well as to the bidder. If the card's streamer has set trades to \"Do not show\", the card can only be used in a bid when the seller owns it; otherwise \"This card cannot be used for a bid\" is shown.",
         "crossBid": "You can also bid on \"Other channels' auctions\" in the board's \"Auctions\" tab (when both channels allow trading and cross-channel trading).",
         "statusTitle": "What the status labels mean",
         "status": {
@@ -3107,8 +3099,8 @@
       },
       "hiddenItems": {
         "question": "The name or image of a card I do not own is not shown",
-        "reason": "The streamer has turned off that item under \"How unowned cards are shown\". The name, image, and description can be revealed independently, so only the items left off stay hidden. You can still pick the card in a trade by its display number (#N).",
-        "action": "To see the image, collect the card, or ask the streamer to change the public items under \"How unowned cards are shown\"."
+        "reason": "The streamer hides that item under \"How unowned cards are shown\". It is set separately for the collection, trades and direct offers. Unless trades are set to \"Do not show\", you can still pick the card in a trade by its display number (#N) even when its name or image is hidden.",
+        "action": "To see the image, collect the card, or ask the streamer to change \"How unowned cards are shown\"."
       }
     },
     "streamer": {
@@ -3127,7 +3119,7 @@
       "directOffer": {
         "title": "Turn direct offers on",
         "description": "Lets viewers find someone who owns a card they want and propose a trade directly. It is off by default. To use it, allow card trading and turn on \"Allow direct offers\".",
-        "display": "\"How cards a viewer does not own are shown\" sets what the direct offer screens reveal: image, text, or number only. It starts as number only and is separate from the collection visibility settings.",
+        "display": "How much of an unowned card the direct offer screens reveal is set under \"How unowned cards are shown\". Choose from \"Number only\", \"Name\" and \"Name and image\"; it starts as \"Number only\".",
         "names": "Even with \"Allow viewer names and icons\" on, only viewers who chose to show their name are named. When it is off, everyone is anonymous.",
         "off": "If you turn direct offers off, open offers cannot be completed (they are not deleted, and resume when you turn it on again)."
       },
@@ -3150,12 +3142,12 @@
       },
       "visibility": {
         "title": "How unowned cards are shown",
-        "description": "How unowned cards appear is controlled by \"Collection visibility\". First turn on \"Show unowned cards to viewers\" so viewers can see listings that include unowned cards from your channel and pick those cards as cards they want. The name, image, and description can be revealed independently under \"How unowned cards are shown\"; even when all of them are hidden, viewers can still pick the card in a trade by its display number (#N). Rarity and display numbers are always shown. If unowned cards are not shown, viewers cannot use unowned cards from your channel in trades (only cards they own). The description appears only on the collection page and is never shown in trades or auctions.",
-        "tableLabel": "What viewers see in trading, by visibility setting",
+        "description": "Set this in the \"Trades\" row of \"How unowned cards are shown\". It is separate from the collection and direct offers. With anything other than \"Do not show\", viewers can see listings that include unowned cards from your channel and pick those cards as cards they want. Even with \"Number only\", they can pick a card by its display number (#N). Rarity and display numbers are always shown. With \"Do not show\", viewers cannot use unowned cards from your channel in trades (only cards they own).",
+        "tableLabel": "What viewers see in trading, by setting",
         "aspect": "A viewer sees",
-        "allItems": "Everything revealed",
-        "someItems": "Some items revealed",
-        "noUnowned": "Unowned cards hidden",
+        "allItems": "Name and image",
+        "someItems": "Number, name or image only",
+        "noUnowned": "Do not show",
         "listings": "Listings and auctions that include a card the viewer does not own",
         "listingsAllItems": "Shown in the listing lists",
         "listingsSomeItems": "Shown in the listing lists (a hidden name appears as the display number #N)",
@@ -3164,9 +3156,9 @@
         "wantedAllItems": "Possible",
         "wantedSomeItems": "Possible",
         "wantedNoUnowned": "Not possible (owned cards only)",
-        "items": "Name, image, and description of a card the viewer does not own",
-        "itemsAllItems": "The name and image are shown (the description only on the collection page)",
-        "itemsSomeItems": "Only the revealed items are shown (a hidden name appears as #N; the description only on the collection page)",
+        "items": "Name and image of a card the viewer does not own",
+        "itemsAllItems": "The name and image are shown",
+        "itemsSomeItems": "Only the chosen items are shown (a hidden name appears as #N)",
         "itemsNoUnowned": "Not shown"
       }
     }

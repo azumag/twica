@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 // #694 Stage 6c: AnnouncementBanner の既読ボタン（POST /api/announcements/read）
-// に対するmaintenance統合テスト。CardVisibilitySettings等と同じパターンを踏襲する。
+// に対するmaintenance統合テスト。UnownedDisplaySettings等と同じパターンを踏襲する。
 
 function renderBanner(status: MaintenanceStatusResponse) {
   return render(

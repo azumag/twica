@@ -15,9 +15,8 @@ interface TradeSettingsProps {
   // 交換対象の制限（配信者ごとの許可リスト）の初期値。取得できなかった場合
   // （migration 前・DB 障害）は null/未指定で、設定欄だけを出さない。
   restrictionSettings?: RestrictionData | null;
-  // #2070 フォローアップ (C4b): 未所持カードの見え方を制御する
-  // show_unowned_card_name / _image / _description は CardVisibilitySettings
-  // へ一本化した。このコンポーネントはトレード可否だけを扱う。
+  // 未所持カードの見せ方は UnownedDisplaySettings で画面ごとに決める。
+  // このコンポーネントはトレード可否だけを扱う。
 }
 
 export default function TradeSettings({
@@ -126,22 +125,15 @@ export default function TradeSettings({
       </div>
 
       <p className="mb-4 text-sm text-gray-400">{t("description")}</p>
-      {/* #2070 フォローアップ (C4b): 未所持カードの名前・画像・説明の公開は
-          CardVisibilitySettings の「未所持カードの扱い」へ一本化した。
-          この画面にはトレード限定の名前公開トグルを置かない。
-          同じアカウント設定ページ内のセクション見出しへアンカーで案内する
-          （ページ間ルートは存在せず、セクションはすぐ上に並んでいる）。
-          引用する見出しは cardVisibilitySettings.form.itemsTitle の実値を使い、
-          文言の二重管理を避ける。 */}
       <div className="mb-4 rounded-lg bg-gray-700/40 p-3">
         <p className="text-xs text-gray-400">
-          {t("visibilityNotice", { itemsTitle: tVisibility("form.itemsTitle") })}
+          {t("visibilityNotice")}
         </p>
         <a
-          href="#collection-sharing-heading"
+          href="#unowned-display-heading"
           className="mt-1 inline-block text-xs text-purple-300 underline-offset-2 hover:text-purple-200 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
         >
-          {t("visibilityNoticeLink", { itemsTitle: tVisibility("form.itemsTitle") })}
+          {t("visibilityNoticeLink", { title: tVisibility("title") })}
         </a>
       </div>
       {isMaintenanceBlocked && (

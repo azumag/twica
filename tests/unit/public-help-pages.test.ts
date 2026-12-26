@@ -560,7 +560,7 @@ describe("trade guide page", () => {
         "directOffers.recommendedBadge": messages.directOffers.recommendedBadge,
         "directOffers.nameSetting.label": messages.directOffers.nameSetting.label,
         "directOffers.settings.enabled": messages.directOffers.settings.enabled,
-        "directOffers.settings.cardDisplay": messages.directOffers.settings.cardDisplay,
+        "cardVisibilitySettings.title": messages.cardVisibilitySettings.title,
         "directOffers.settings.namesAllowed": messages.directOffers.settings.namesAllowed,
         // 候補つき出品: 作成フォームの切り替え、一覧の印、応じるボタン
         "trade.createCandidatesToggle": trade.createCandidatesToggle,
@@ -600,10 +600,8 @@ describe("trade guide page", () => {
         "tradeSettings.form.tradeEnabled": messages.tradeSettings.form.tradeEnabled,
         "tradeSettings.form.crossChannelEnabled": messages.tradeSettings.form.crossChannelEnabled,
         "cardManager.form.tradeWantable": messages.cardManager.form.tradeWantable,
-        "cardVisibilitySettings.form.showUnowned": messages.cardVisibilitySettings.form.showUnowned,
-        // #2070 フォローアップ (C4b): ガイドは「未所持カードの扱い」の見出しと
-        // 説明を引用する。旧 showDetails（一括公開）は廃止した。
-        "cardVisibilitySettings.form.itemsTitle": messages.cardVisibilitySettings.form.itemsTitle,
+        "cardVisibilitySettings.displays.hidden": messages.cardVisibilitySettings.displays.hidden,
+        "cardVisibilitySettings.displays.number": messages.cardVisibilitySettings.displays.number,
         // 取引が失敗したときに画面へ出る文言（「うまくいかないとき」の見出しとして引用している）
         "trade.errorTradeDisabled": trade.errorTradeDisabled,
         "trade.errorTradeOfferedCardInactive": trade.errorTradeOfferedCardInactive,

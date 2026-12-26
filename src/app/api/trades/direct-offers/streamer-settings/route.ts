@@ -10,8 +10,8 @@ import {
 } from "@/lib/trade-direct-offers";
 
 /**
- * POST /api/trades/direct-offers/streamer-settings — 配信者のオファー設定（3項目をまとめて保存）
- * { enabled, cardDisplay: "image" | "text" | "number", namesAllowed }
+ * POST /api/trades/direct-offers/streamer-settings — 配信者のオファー設定（送った項目だけを保存）
+ * { enabled?, cardDisplay?: "image" | "text" | "number", namesAllowed? }
  *
  * 対象の配信者はセッションから解決する（body では受けない。他人の設定を書く余地が無い）。
  */
@@ -24,13 +24,18 @@ export async function POST(request: NextRequest) {
     if (!parsed.ok) return parsed.response;
     const { enabled, cardDisplay, namesAllowed } = parsed.body;
     if (
-      typeof enabled !== "boolean"
-      || typeof namesAllowed !== "boolean"
-      || !OFFER_CARD_DISPLAYS.includes(cardDisplay as OfferCardDisplay)
+      (enabled === undefined && cardDisplay === undefined && namesAllowed === undefined)
+      || (enabled !== undefined && typeof enabled !== "boolean")
+      || (namesAllowed !== undefined && typeof namesAllowed !== "boolean")
+      || (cardDisplay !== undefined && !OFFER_CARD_DISPLAYS.includes(cardDisplay as OfferCardDisplay))
     ) {
       return tradeErrorResponse("INVALID_REQUEST", 400);
     }
-    const settings = { enabled, namesAllowed, cardDisplay: cardDisplay as OfferCardDisplay };
+    const settings = {
+      enabled: enabled as boolean | undefined,
+      namesAllowed: namesAllowed as boolean | undefined,
+      cardDisplay: cardDisplay as OfferCardDisplay | undefined,
+    };
     const saved = await saveDirectOfferStreamerSettings(auth.session.twitchUserId, settings);
     return saved
       ? NextResponse.json({ success: true, settings })

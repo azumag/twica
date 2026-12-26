@@ -81,7 +81,7 @@ export default function AnnouncementBanner({ announcements }: AnnouncementBanner
       } else {
         // #694 Stage 6c: 事前disableをすり抜けて(ポーリング間隔中の切替等)
         // maintenance mode による503拒否を受けた場合は、サーバーの案内文言を
-        // そのまま出す（CardVisibilitySettings等と同じパターン）。
+        // そのまま出す（UnownedDisplaySettings等と同じパターン）。
         const errorData = await response.json().catch(() => ({}))
         const maintenanceError = parseMaintenanceError(response, errorData)
         setErrorMessages(prev => new Map(prev).set(announcementId, maintenanceError?.message || t('error')))

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   getCardExchangeRuleSettings: vi.fn(),
   getDirectOfferShowName: vi.fn(),
   getDirectOfferStreamerSettings: vi.fn(),
+  getTradeUnownedDisplay: vi.fn(),
   redirect: vi.fn(),
 }))
 
@@ -58,6 +59,9 @@ vi.mock('@/lib/trade-direct-offers', () => ({
   getDirectOfferShowName: mocks.getDirectOfferShowName,
   getDirectOfferStreamerSettings: mocks.getDirectOfferStreamerSettings,
 }))
+vi.mock('@/lib/trade-unowned-display', () => ({
+  getTradeUnownedDisplay: mocks.getTradeUnownedDisplay,
+}))
 vi.mock('@/components/DirectOfferSettings', () => ({
   DirectOfferNameSetting: (props: { initialShowName: boolean }) => (
     <div data-testid="offer-name-probe" data-show-name={String(props.initialShowName)} />
@@ -80,22 +84,9 @@ vi.mock('@/components/LanguageSwitcher', () => ({ LanguageSwitcherSettings: () =
 vi.mock('@/components/SupportPlanSection', () => ({ default: () => null }))
 vi.mock('@/components/TwitchSubCheckSection', () => ({ default: () => null }))
 vi.mock('@/components/ChannelPointsAccessSection', () => ({ default: () => null }))
-vi.mock('@/components/CardVisibilitySettings', () => ({
-  default: (props: {
-    streamerId: string
-    currentShowUnowned: boolean
-    currentShowUnownedName: boolean
-    currentShowUnownedImage: boolean
-    currentShowUnownedDescription: boolean
-  }) => (
-    <div
-      data-testid="visibility-probe"
-      data-streamer-id={props.streamerId}
-      data-show-unowned={String(props.currentShowUnowned)}
-      data-show-name={String(props.currentShowUnownedName)}
-      data-show-image={String(props.currentShowUnownedImage)}
-      data-show-description={String(props.currentShowUnownedDescription)}
-    />
+vi.mock('@/components/UnownedDisplaySettings', () => ({
+  default: (props: Record<string, unknown>) => (
+    <div data-testid="visibility-probe" data-props={JSON.stringify(props)} />
   ),
 }))
 vi.mock('@/components/AlbumDisplaySettings', () => ({
@@ -167,6 +158,9 @@ const SETTINGS = {
   duplicateDisplayTiers: { legendary: [2, 5] },
 }
 
+const visibilityProps = () =>
+  JSON.parse(screen.getByTestId('visibility-probe').getAttribute('data-props') ?? '{}')
+
 const OFFER_SETTINGS = { enabled: false, cardDisplay: 'number', namesAllowed: true }
 
 describe('AccountSettingsPage collection sharing section', () => {
@@ -178,6 +172,7 @@ describe('AccountSettingsPage collection sharing section', () => {
     mocks.getCardExchangeRuleSettings.mockResolvedValue({ cards: [], rules: [], rarities: [] })
     mocks.getDirectOfferShowName.mockResolvedValue(false)
     mocks.getDirectOfferStreamerSettings.mockResolvedValue(OFFER_SETTINGS)
+    mocks.getTradeUnownedDisplay.mockResolvedValue('number')
     mocks.getSession.mockResolvedValue({ twitchUserId: 'twitch-user-1' })
     mocks.canUseStreamerFeatures.mockReturnValue(true)
     mocks.getUserPlan.mockResolvedValue('basic')
@@ -207,22 +202,19 @@ describe('AccountSettingsPage collection sharing section', () => {
     expect(screen.getByText('collectionSharing.title')).toBeInTheDocument()
     expect(mocks.getStreamerCollectionSettings).toHaveBeenCalledWith('twitch-user-1')
 
-    const visibility = screen.getByTestId('visibility-probe')
-    expect(visibility).toHaveAttribute('data-streamer-id', 'streamer-1')
-    expect(visibility).toHaveAttribute('data-show-unowned', 'true')
-    expect(visibility).toHaveAttribute('data-show-name', 'true')
-    expect(visibility).toHaveAttribute('data-show-image', 'false')
-    expect(visibility).toHaveAttribute('data-show-description', 'true')
+    expect(visibilityProps()).toEqual({
+      streamerId: 'streamer-1',
+      initialCollection: 'text',
+      initialDescription: true,
+      initialTrade: 'number',
+      initialOffer: 'number',
+      showExchange: false,
+    })
 
     const trade = screen.getByTestId('trade-probe')
     expect(trade).toHaveAttribute('data-streamer-id', 'streamer-1')
     expect(trade).toHaveAttribute('data-trade', 'true')
     expect(trade).toHaveAttribute('data-cross', 'false')
-    // #2070 フォローアップ (C4b): 未所持カードの項目別公開は
-    // CardVisibilitySettings へ一本化し、TradeSettings には渡さない。
-    expect(trade).not.toHaveAttribute('data-show-unowned')
-    expect(trade).not.toHaveAttribute('data-unowned-names')
-
     // #1765 フォローアップ: アルバムのパック別既定も同じ初期値を受け取る
     const album = screen.getByTestId('album-probe')
     expect(album).toHaveAttribute('data-streamer-id', 'streamer-1')
@@ -279,10 +271,7 @@ describe('AccountSettingsPage collection sharing section', () => {
     expect(screen.getByTestId('trade-probe')).toHaveAttribute('data-trade', 'false')
     expect(screen.getByTestId('trade-probe')).toHaveAttribute('data-cross', 'false')
 
-    // 新3列が欠落した窓では旧 details から導出した値をそのまま渡す（ここでは false）。
-    expect(screen.getByTestId('visibility-probe')).toHaveAttribute('data-show-name', 'false')
-    expect(screen.getByTestId('visibility-probe')).toHaveAttribute('data-show-image', 'false')
-    expect(screen.getByTestId('visibility-probe')).toHaveAttribute('data-show-description', 'false')
+    expect(visibilityProps()).toMatchObject({ initialCollection: 'number', initialDescription: false })
   })
 
   it('CARD_TRADE_UI_VISIBLE=false ならトレード設定だけを出さず、他の公開設定は残す (#715)', async () => {
@@ -316,7 +305,9 @@ describe('AccountSettingsPage collection sharing section', () => {
   it('オファー設定が読めないとき（migration 適用前など）は欄だけを隠し、ページは出す', async () => {
     mocks.getDirectOfferShowName.mockRejectedValue(new Error('missing table'))
     mocks.getDirectOfferStreamerSettings.mockRejectedValue(new Error('missing table'))
+    mocks.getTradeUnownedDisplay.mockRejectedValue(new Error('missing column'))
     render(await AccountSettingsPage())
+    expect(visibilityProps()).toMatchObject({ initialTrade: null, initialOffer: null })
     expect(screen.queryByTestId('offer-name-probe')).toBeNull()
     expect(screen.queryByTestId('offer-streamer-probe')).toBeNull()
     expect(screen.getByTestId('trade-probe')).toBeInTheDocument()

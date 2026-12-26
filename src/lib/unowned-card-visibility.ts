@@ -26,6 +26,8 @@
 import type { AnyColumn } from "drizzle-orm";
 import { sql, type SQL } from "drizzle-orm/sql";
 
+import type { UnownedDisplay } from "@/lib/unowned-display";
+
 /**
  * resolveUnownedCardVisibility の入力。
  *
@@ -186,4 +188,34 @@ export function unownedCardItemVisibleSql(
     ${streamer.show_unowned_cards} = TRUE
     AND ${itemColumn} = TRUE
   )`;
+}
+
+/** コレクション公開設定の boolean 列を、同じ見え方の段階に直す。 */
+export function displayFromVisibility(row: UnownedCardVisibilityRow): UnownedDisplay {
+  if (row.show_unowned_cards !== true) return "hidden";
+  const { name, image } = resolveUnownedCardVisibility(row);
+  if (name) return image ? "image" : "text";
+  return image ? "image_only" : "number";
+}
+
+export interface TradeUnownedDisplayColumns extends UnownedCardVisibilityColumns {
+  trade_unowned_display: AnyColumn;
+}
+
+/**
+ * トレードで未所持カードの行・名前・画像を見せてよいか（所持の判定は呼び出し側が OR で足す）。
+ *
+ * trade_unowned_display が NULL の間は COALESCE でコレクション公開設定に従う。
+ * 行の規則は DB 関数 trade_request_card_visible() にもあるので、変えるときは両方直す。
+ */
+export function tradeUnownedVisibleSql(
+  streamer: TradeUnownedDisplayColumns,
+  what: "row" | "name" | "image",
+): SQL {
+  const display = streamer.trade_unowned_display;
+  if (what === "row") {
+    return sql<boolean>`COALESCE(${display} <> 'hidden', ${streamer.show_unowned_cards} = TRUE)`;
+  }
+  const revealed = what === "name" ? sql`'text', 'image'` : sql`'image_only', 'image'`;
+  return sql<boolean>`COALESCE(${display} IN (${revealed}), ${unownedCardItemVisibleSql(streamer, what)})`;
 }

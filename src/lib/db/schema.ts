@@ -180,6 +180,21 @@ export const streamerChatLocale = pgTable('streamers', {
 })
 
 /**
+ * 20261226120000: トレードでの未所持カードの見せ方（trade_unowned_display）だけを扱う狭い定義。
+ * 本体へ足さない理由は streamerChatLocale と同じ（配信者行の INSERT が全列を列挙するため）。
+ * NULL = コレクション公開設定（show_unowned_*）に従う。
+ */
+export const streamerTradeDisplay = pgTable('streamers', {
+  id: uuid('id').primaryKey(),
+  twitch_user_id: text('twitch_user_id').notNull(),
+  show_unowned_cards: boolean('show_unowned_cards').notNull().default(false),
+  show_unowned_card_name: boolean('show_unowned_card_name').notNull().default(false),
+  show_unowned_card_image: boolean('show_unowned_card_image').notNull().default(false),
+  show_unowned_card_description: boolean('show_unowned_card_description').notNull().default(false),
+  trade_unowned_display: text('trade_unowned_display'),
+})
+
+/**
  * Issue #1994: streamers の全列 + channel_point_pack_names を持つ、**UPDATE 専用**の定義。
  *
  * なぜ必要か: Drizzle の `.set()` はテーブル定義にある列だけを SET 句へ描画し、定義に

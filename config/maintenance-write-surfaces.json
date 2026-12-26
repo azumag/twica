@@ -600,6 +600,17 @@
     "reviewedAt": "2026-12-24"
   },
   {
+    "path": "/api/trades/unowned-display",
+    "methods": [
+      "POST"
+    ],
+    "category": "trade",
+    "maintenanceBehavior": "block",
+    "reason": "トレードでの未所持カードの見せ方（streamers.trade_unowned_display）を書き込むためメンテナンス中はブロックする。",
+    "owner": "azumag",
+    "reviewedAt": "2026-12-26"
+  },
+  {
     "path": "/api/tos/accept",
     "methods": [
       "POST"
