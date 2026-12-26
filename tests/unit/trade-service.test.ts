@@ -1374,7 +1374,7 @@ describe("viewer UI server helpers (#715 PR-C)", () => {
       // 実列を参照する（fail-closed の NULL にはならない）。
       expect(render(retryFields.showUnownedCardName).sql).toContain("show_unowned_card_name");
       expect(render(retryFields.showUnownedCardImage).sql).toContain("show_unowned_card_image");
-      expect(render(retryFields.showUnownedCardDescription).sql).toContain("show_unowned_card_description");
+      expect(render(retryFields.tradeUnownedDisplay).sql).toContain("trade_unowned_display");
     });
   });
 
