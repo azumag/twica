@@ -47,6 +47,11 @@ export default function DirectOfferList({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
+  // 成立操作の冪等キーをオファーごとに親で保持する(TradeAcceptModal と同じ契約)。
+  // ダイアログを開くたびに新しいキーを採番すると、成立したのに応答だけ失われた
+  // 場合に開き直した再試行が別リクエスト扱いされ「受付終了」になる。サーバーが
+  // 成立を確認するまで同じキーを使い回し、成功時に破棄する。
+  const requestIdsRef = useRef(new Map<string, string>());
 
   // 操作が成功するとダイアログごと押していたボタンが DOM から消えるため、
   // 何もしなければフォーカスは body へ落ちる。完了文へ移して操作結果と
@@ -61,12 +66,17 @@ export default function DirectOfferList({
     triggerRef.current = trigger;
     setErrorText(null);
     setDoneText(null);
+    let requestId = requestIdsRef.current.get(offer.id);
+    if (!requestId) {
+      requestId = crypto.randomUUID();
+      requestIdsRef.current.set(offer.id, requestId);
+    }
     setPending({
       offer,
       action,
       position: action === "accept" ? (positions[offer.id] ?? null) : null,
-      // ダイアログを開くごとに1つ。中での再試行は同じキーになり、二重に成立しない。
-      requestId: crypto.randomUUID(),
+      // 中での再試行も開き直しの再試行も同じキーになり、二重に成立しない。
+      requestId,
     });
   };
   const close = () => {
@@ -87,6 +97,8 @@ export default function DirectOfferList({
     );
     setSubmitting(false);
     if (result.ok) {
+      // サーバーが成立を確認したので冪等キーを破棄する(以降の再試行は無い)。
+      requestIdsRef.current.delete(pending.offer.id);
       setDoneText(t(`done.${pending.action}`));
       setPending(null);
     } else {
