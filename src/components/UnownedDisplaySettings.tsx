@@ -79,12 +79,14 @@ export default function UnownedDisplaySettings({
           disabled={blocked}
           onSave={saveCollection}
         >
-          <DescriptionToggle
-            streamerId={streamerId}
-            checked={description}
-            disabled={blocked || collection === "hidden"}
-            onSaved={setDescription}
-          />
+          {(rowSaving) => (
+            <DescriptionToggle
+              streamerId={streamerId}
+              checked={description}
+              disabled={blocked || rowSaving || collection === "hidden"}
+              onSaved={setDescription}
+            />
+          )}
         </DisplayRow>
         {initialTrade !== null && (
           <DisplayRow
@@ -147,7 +149,10 @@ function DisplayRow<T extends UnownedDisplay>({
   /** コレクションの見せ方。渡すと、そこで隠している項目がここで見えるときに知らせる。 */
   hiddenInCollection?: UnownedDisplay;
   onSave: (display: T) => Promise<SaveResult>;
-  children?: ReactNode;
+  // 保存中に行の内側の操作（説明チェック）を止めたいときは関数で渡す。
+  // 「表示しない」の保存と説明の保存が競合すると、隠したはずの説明が
+  // 裏で有効のまま残り得るため（twica#2209）。
+  children?: ReactNode | ((rowSaving: boolean) => ReactNode);
 }) {
   const t = useTranslations("cardVisibilitySettings");
   const id = useId();
@@ -218,7 +223,7 @@ function DisplayRow<T extends UnownedDisplay>({
           {message.text}
         </p>
       )}
-      {children}
+      {typeof children === "function" ? children(saving) : children}
     </div>
   );
 }
@@ -258,6 +263,15 @@ function DescriptionToggle({
   const t = useTranslations("cardVisibilitySettings");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // コレクションを「表示しない」で保存するとチェックは無効化され説明も
+  // 非公開に戻る。残ったままの古いエラー文はもう関係ないので消す（twica#2209）。
+  // レンダー中の state 調整は React 推奨のパターンで、effect 内 setState は
+  // react-hooks/set-state-in-effect に抵触するため使わない。
+  const [prevDisabled, setPrevDisabled] = useState(disabled);
+  if (disabled !== prevDisabled) {
+    setPrevDisabled(disabled);
+    if (disabled) setError(null);
+  }
   const save = async (next: boolean) => {
     setSaving(true);
     setError(null);

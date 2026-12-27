@@ -995,8 +995,10 @@ export async function POST(request: NextRequest) {
 
   const csrfValidation = await validateCSRFToken(request)
   if (!csrfValidation.valid) {
+    // `code` を載せないと postTradeJson / collection-client の
+    // CSRF 自動再試行が発火しない（twica#2209）。trade-api と同じ形にする。
     return NextResponse.json(
-      { error: ERROR_MESSAGES.FORBIDDEN },
+      { error: ERROR_MESSAGES.FORBIDDEN, code: "CSRF_TOKEN_INVALID" },
       { status: 403 }
     )
   }

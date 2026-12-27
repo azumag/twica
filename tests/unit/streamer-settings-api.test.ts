@@ -969,6 +969,8 @@ describe('POST /api/streamer/settings', () => {
     expect(response.status).toBe(403)
     const data = await response.json()
     expect(data.error).toBe('Forbidden')
+    // postTradeJson / collection-client の CSRF 自動再試行はこの code を見る（twica#2209）
+    expect(data.code).toBe('CSRF_TOKEN_INVALID')
   })
 
   it('should return 401 when not authenticated', async () => {
