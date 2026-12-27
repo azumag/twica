@@ -78,12 +78,26 @@ export async function cardExchangeMosaicSourceHash(imageUrl: string): Promise<st
  * 元画像 URL として取得・キー生成に使ってよい形かを確かめる。https のみを許可し、
  * 認証情報入り URL(user:pass@...)は拒否する。http へのフォールバックはしない。
  * 視聴者向けルートと配信者向けルートの両方が同じ判定を使う。
+ *
+ * サーバーが配信者の登録した任意の URL を取得する経路なので、踏み台利用を減らす
+ * ために以下も拒否する:
+ * - 標準ポート以外(明示ポートを持つ URL)。`:443` は URL 正規化で消えるため、
+ *   正規化後に port が残る時点で非標準ポートと判定できる。
+ * - IP 直書きのホスト。IPv4 は whatwg-url の正規化で単一数字(2130706433)や
+ *   16進(0x7f000001)の表記も dotted-quad へ正規化されるため、正規化後の
+ *   hostname の形だけで判定できる。IPv6 はブラケット付きのまま残る。
+ * なおホスト名が名前解決で私有アドレスへ向く経路まではここでは防げない。
+ * 既存カードの URL がこの条件に合わない場合、モザイク生成・配布の対象から
+ * 外れるだけで交換所そのものは従来どおり利用できる。
  */
 export function parseCardExchangeMosaicSourceUrl(raw: string): URL | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:") return null;
     if (url.username || url.password) return null;
+    if (url.port !== "") return null;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname)) return null;
+    if (url.hostname.startsWith("[")) return null;
     return url;
   } catch {
     return null;
