@@ -507,6 +507,9 @@ async function loadHolders(input: {
   holderUserId: string | null;
   page: number;
 }): Promise<Array<{ userId: string; partner: DirectOfferPartner }>> {
+  // スキャン上限の前に空きコピーと既存オファーを除く。後段の EXISTS で
+  // 除外すると、拘束中のコピーしか持たない人や応答待ちの人がスキャン枠を
+  // 埋めて、条件を満たす保有者が200人の外へ押し出されることがあった。
   const rows = await read("holders", (sql) => sql<
     Array<{ userId: string; displayName: string | null; profileImageUrl: string | null }>
   >`
@@ -520,9 +523,6 @@ async function loadHolders(input: {
         WHERE uc.card_id = ${input.wantedCardId}::uuid
           AND uc.user_id <> ${input.viewerUserId}::uuid
           AND (${input.holderUserId}::uuid IS NULL OR uc.user_id = ${input.holderUserId}::uuid)
-          -- スキャン上限の前に空きコピーと既存オファーを除く。後段の EXISTS で
-          -- 除外すると、拘束中のコピーしか持たない人や応答待ちの人がスキャン枠を
-          -- 埋めて、条件を満たす保有者が200人の外へ押し出されることがあった。
           AND NOT public.trade_copy_locked(uc.id)
           AND NOT EXISTS (
             SELECT 1 FROM public.trade_requests r
