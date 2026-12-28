@@ -85,13 +85,14 @@ async function buildCommittedEnvelope(
     const withSound = setting?.sound_url
       ? { ...card, sound_url: setting.sound_url, sound_volume: setting.sound_volume ?? undefined }
       : card
-    return normalizeOverlayRealtimeCard(withSound)
+    // twica#2185: 延長情報は正規化の前に合成する。正規化後に入れると
+    // （手動更新などで）DB の不正値が検証を通らずイベント全体が落ちるが、
+    // 前に入れれば contract 側が不正値を落として延長なしに縮退するだけで済む。
+    const withDuration = durations.has(card.id)
+      ? { ...withSound, animation_duration_ms: durations.get(card.id) ?? null }
+      : withSound
+    return normalizeOverlayRealtimeCard(withDuration)
   })
-  for (const card of cards) {
-    if (durations.has(card.id)) {
-      card.animation_duration_ms = durations.get(card.id) ?? null
-    }
-  }
   const expectedEventIds = cards.map((_, index) => drawEventId(batchId, index))
   const { db } = await getDb()
   const rows = await db
