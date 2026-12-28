@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ComponentProps } from "react";
 
@@ -113,5 +113,44 @@ describe("UnownedDisplaySettings", () => {
     expect(row("collection")).toBeDisabled();
     expect(screen.queryByText(m.screens.exchange)).toBeNull();
     expect(screen.getByText(jaMessages.maintenance.writeDisabled)).toBeInTheDocument();
+  });
+
+  it("disables the description checkbox while the collection save is in flight (twica#2209)", async () => {
+    let resolveSave!: (value: { ok: true }) => void;
+    mocks.postTradeJson.mockImplementation(
+      () => new Promise<{ ok: true }>((res) => { resolveSave = res; }),
+    );
+    renderSettings();
+    choose("collection", "hidden");
+    fireEvent.click(saveButton("collection"));
+
+    // 「表示しない」の保存が終わる前に説明を切り替えると、hidden 保存と
+    // description=true 保存が前後して、隠したはずの説明が有効のまま残り得る。
+    const description = screen.getByRole("checkbox", { name: m.showDescription });
+    await waitFor(() => expect(description).toBeDisabled());
+    expect(mocks.postTradeJson).toHaveBeenCalledTimes(1);
+
+    resolveSave({ ok: true });
+    await screen.findByText(m.saved);
+    // 「表示しない」が確定すると説明は連動してオフなので無効のまま。
+    expect(description).toBeDisabled();
+  });
+
+  it("clears a stale description error once the toggle becomes disabled (twica#2209)", async () => {
+    mocks.postTradeJson.mockImplementation((url: string, body: Record<string, unknown>) => {
+      if ("showUnownedCardDescription" in body && !("showUnownedCards" in body)) {
+        return Promise.resolve({ ok: false });
+      }
+      return Promise.resolve({ ok: true, data: { success: true } });
+    });
+    renderSettings();
+    const description = screen.getByRole("checkbox", { name: m.showDescription });
+    fireEvent.click(description);
+    expect(await screen.findByRole("alert")).toHaveTextContent(m.errors.saveFailed);
+
+    choose("collection", "hidden");
+    fireEvent.click(saveButton("collection"));
+    // チェックが無効化された時点で古いエラー文は残らない。
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });
