@@ -507,6 +507,9 @@ async function loadHolders(input: {
   holderUserId: string | null;
   page: number;
 }): Promise<Array<{ userId: string; partner: DirectOfferPartner }>> {
+  // スキャン上限の前に空きコピーと既存オファーを除く。後段の EXISTS で
+  // 除外すると、拘束中のコピーしか持たない人や応答待ちの人がスキャン枠を
+  // 埋めて、条件を満たす保有者が200人の外へ押し出されることがあった。
   const rows = await read("holders", (sql) => sql<
     Array<{ userId: string; displayName: string | null; profileImageUrl: string | null }>
   >`
@@ -520,6 +523,14 @@ async function loadHolders(input: {
         WHERE uc.card_id = ${input.wantedCardId}::uuid
           AND uc.user_id <> ${input.viewerUserId}::uuid
           AND (${input.holderUserId}::uuid IS NULL OR uc.user_id = ${input.holderUserId}::uuid)
+          AND NOT public.trade_copy_locked(uc.id)
+          AND NOT EXISTS (
+            SELECT 1 FROM public.trade_requests r
+            WHERE r.requester_user_id = ${input.viewerUserId}::uuid
+              AND r.recipient_user_id = uc.user_id
+              AND r.wanted_card_id = ${input.wantedCardId}::uuid
+              AND r.mode = 'offer' AND r.status = 'open'
+          )
       ) d
       ORDER BY 2
       LIMIT ${HOLDER_SCAN_LIMIT}
@@ -533,19 +544,6 @@ async function loadHolders(input: {
     FROM scanned h
     JOIN public.users u ON u.id = h.user_id
     LEFT JOIN public.trade_offer_user_settings us ON us.user_id = h.user_id
-    WHERE EXISTS (
-        SELECT 1 FROM public.user_cards uc
-        WHERE uc.user_id = h.user_id
-          AND uc.card_id = ${input.wantedCardId}::uuid
-          AND NOT public.trade_copy_locked(uc.id)
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM public.trade_requests r
-        WHERE r.requester_user_id = ${input.viewerUserId}::uuid
-          AND r.recipient_user_id = h.user_id
-          AND r.wanted_card_id = ${input.wantedCardId}::uuid
-          AND r.mode = 'offer' AND r.status = 'open'
-      )
     ORDER BY h.sort_key
     LIMIT ${DIRECT_OFFER_HOLDERS_PAGE_SIZE + 1}
     OFFSET ${(input.page - 1) * DIRECT_OFFER_HOLDERS_PAGE_SIZE}
