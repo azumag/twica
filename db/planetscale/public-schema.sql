@@ -2988,13 +2988,6 @@ CREATE INDEX idx_user_cards_user_card ON public.user_cards USING btree (user_id,
 
 
 --
--- Name: idx_user_cards_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_cards_user_id ON public.user_cards USING btree (user_id);
-
-
---
 -- Name: idx_user_licenses_code_id; Type: INDEX; Schema: public; Owner: -
 --
 
