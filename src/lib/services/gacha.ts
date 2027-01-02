@@ -728,8 +728,7 @@ export class GachaService {
           // 再試行対象の障害として reportError され、返還もチャット通知も行われない。
           // 「引けるカードが尽きた」状態は soldOut と実質同じなので soldOut を返し、
           // 既存の返還・通知経路(eventsub-redemption の soldOut 分岐)に乗せる。
-          // プール自体が空の場合もここに来うるが、同じく引けるカードが無い状態。
-          logger.warn('No selectable card in pool (all weights zero or pool exhausted)', {
+          logger.warn('No selectable card in pool (all weights zero)', {
             streamerId,
             eventId,
             poolSize: pool.length,
