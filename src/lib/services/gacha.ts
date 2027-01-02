@@ -721,7 +721,20 @@ export class GachaService {
         }
 
         if (!selectedCard) {
-          return err('Failed to select card')
+          // #2221: プールに残りがあっても、全カードの選択重みが0(残りが drop_rate=0
+          // のカードのみ、自動配分で重み0のレアリティのみ、limit_reached で重み>0の
+          // カードを全て除外した後など)だと選択不能になる。この時点で視聴者は既に
+          // チャネルポイントを消費済みなので、汎用の 'Failed to select card' だと
+          // 再試行対象の障害として reportError され、返還もチャット通知も行われない。
+          // 「引けるカードが尽きた」状態は soldOut と実質同じなので soldOut を返し、
+          // 既存の返還・通知経路(eventsub-redemption の soldOut 分岐)に乗せる。
+          // プール自体が空の場合もここに来うるが、同じく引けるカードが無い状態。
+          logger.warn('No selectable card in pool (all weights zero or pool exhausted)', {
+            streamerId,
+            eventId,
+            poolSize: pool.length,
+          })
+          return err(CARD_ISSUANCE_MESSAGES.soldOut)
         }
 
         // gacha_history, users, user_cards を1トランザクションでアトミックに実行

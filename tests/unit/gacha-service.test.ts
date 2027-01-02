@@ -436,6 +436,24 @@ describe('GachaService.executeGachaWithoutRepeatProtection: PlanetScale read/wri
     expect(fixture.transactionCalls).toHaveLength(0)
   })
 
+  it('全カードの重みが0で選択不能なら Failed to select card ではなくsoldOutを返す (#2221)', async () => {
+    const fixture = installDbFixture({
+      tables: {
+        cards: [{ value: [{ ...testCards[0], id: 'zero-weight', drop_rate: 0 }] }],
+      },
+    })
+
+    const result = await new GachaService().executeGachaWithoutRepeatProtection({
+      streamerId: 'streamer-1',
+      userTwitchId: 'user-1',
+      userTwitchUsername: 'Viewer',
+      eventId: 'event-zero-weight',
+    })
+
+    expect(result).toEqual({ success: false, error: CARD_ISSUANCE_MESSAGES.soldOut })
+    expect(fixture.transactionCalls).toHaveLength(0)
+  })
+
   it('発行数DB関数が未デプロイなら同じPlanetScaleのgroupBy集計を使う', async () => {
     const fixture = installDbFixture({
       tables: {
