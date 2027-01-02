@@ -5,6 +5,7 @@ import { checkRateLimit, rateLimits, getRateLimitIdentifier, retryAfterSeconds }
 import { reportGachaError } from "@/lib/sentry/error-handler";
 import { setUserContext, setRequestContext } from "@/lib/sentry/user-context";
 import { GACHA_COST, ERROR_MESSAGES } from "@/lib/constants";
+import { CARD_ISSUANCE_MESSAGES } from "@/lib/card-issuance";
 import { validateCSRFToken } from "@/lib/csrf";
 import { validateContentType } from "@/lib/request-validation";
 import type { GachaBroadcastPayload } from "@/lib/realtime";
@@ -132,7 +133,7 @@ export async function POST(request: NextRequest) {
       let errorMessage: string = ERROR_MESSAGES.INTERNAL_ERROR;
       if (result.error.includes('No cards available')) {
         errorMessage = ERROR_MESSAGES.NO_CARDS_AVAILABLE;
-      } else if (result.error.includes('Failed to select card')) {
+      } else if (result.error.includes('Failed to select card') || result.error === CARD_ISSUANCE_MESSAGES.soldOut) {
         errorMessage = ERROR_MESSAGES.FAILED_TO_SELECT_CARD;
       } else if (result.error.includes('Failed to record history')) {
         errorMessage = ERROR_MESSAGES.FAILED_TO_RECORD_HISTORY;
