@@ -341,6 +341,142 @@ describe.skipIf(!url)("trade direct offers (20261224010000)", () => {
     expect(held.n).toBe(0);
   });
 
+  it("同じ requestId で同時に送っても、オファーは1件だけできる", async () => {
+    // 冪等リプレイは逐次の再送では既に検証済み。送り手の users 行のロックで
+    // 作成が直列化されるため、同時に投げても片方はリプレイへ収束し、
+    // 二重に open なオファーができないことを確認する（#2179）。
+    const [alice, bob] = [await newUser("alice"), await newUser("bob")];
+    await give(alice, B, 2);
+    await give(bob, A);
+    const requestId = randomUUID();
+    const results = await Promise.all([
+      send(alice, bob, { requestId }),
+      send(alice, bob, { requestId }),
+    ]);
+    expect(results.every((result) => result.ok)).toBe(true);
+    const offerIds = new Set(results.map((result) => (result.ok ? result.offerId : null)));
+    expect(offerIds.size).toBe(1);
+    const [row] = await sql!`
+      SELECT count(*)::int AS n FROM trade_requests WHERE request_id = ${requestId}`;
+    expect(row.n).toBe(1);
+  });
+
+  it("応諾と取消が競合しても、状態は一方に確定して拘束が残らない", async () => {
+    // 成立と取消の両方が成功する状態遷移は存在しない。一方だけが成功し、
+    // 成立なら2枚が入れ替わり、取消ならコピーが動かず拘束も解ける（#2179）。
+    const [alice, bob] = [await newUser("alice"), await newUser("bob")];
+    const [b1] = await give(alice, B);
+    const [a1] = await give(bob, A);
+    const offerId = await sendOk(alice, bob);
+    const [acceptResult, cancelResult] = await Promise.all([
+      accept(bob, offerId),
+      offers.cancelDirectOffer({ twitchUserId: alice.twitch, offerId }),
+    ]);
+    expect([acceptResult.ok, cancelResult.ok].filter(Boolean)).toHaveLength(1);
+    const [row] = await sql!`SELECT status FROM trade_requests WHERE id = ${offerId}`;
+    if (acceptResult.ok) {
+      expect(row.status).toBe("completed");
+      expect(await owners([a1!, b1!])).toEqual([alice.id, bob.id]);
+    } else {
+      expect(row.status).toBe("cancelled");
+      expect(await owners([a1!, b1!])).toEqual([bob.id, alice.id]);
+      expect(await locked(b1!)).toBe(false);
+    }
+  });
+
+  it("応諾と辞退が競合しても、状態は一方に確定して拘束が残らない", async () => {
+    const [alice, bob] = [await newUser("alice"), await newUser("bob")];
+    const [b1] = await give(alice, B);
+    const [a1] = await give(bob, A);
+    const offerId = await sendOk(alice, bob);
+    const [acceptResult, declineResult] = await Promise.all([
+      accept(bob, offerId),
+      offers.declineDirectOffer({ twitchUserId: bob.twitch, offerId }),
+    ]);
+    expect([acceptResult.ok, declineResult.ok].filter(Boolean)).toHaveLength(1);
+    const [row] = await sql!`SELECT status FROM trade_requests WHERE id = ${offerId}`;
+    if (acceptResult.ok) {
+      expect(row.status).toBe("completed");
+      expect(await owners([a1!, b1!])).toEqual([alice.id, bob.id]);
+    } else {
+      // 辞退は status='cancelled' + declined_at の組で記録される（DTO では declined に読み替わる）
+      expect(row.status).toBe("cancelled");
+      const [flag] = await sql!`SELECT declined_at IS NOT NULL AS v FROM trade_requests WHERE id = ${offerId}`;
+      expect(flag.v).toBe(true);
+      expect(await owners([a1!, b1!])).toEqual([bob.id, alice.id]);
+      expect(await locked(b1!)).toBe(false);
+    }
+  });
+
+  it("送信後に候補のコピーが失われたとき、成立は拒否されカードは動かない", async () => {
+    // 候補のコピーは拘束されるが、残る消失経路（アカウント削除の巻き込み等）を
+    // 直接削除で模す。accept はロック後の再検査で送り手の所有を確かめるため、
+    // 業務エラーで拒否し、受け手のカードを取り上げるような半成立にしない（#2179）。
+    const [alice, bob] = [await newUser("alice"), await newUser("bob")];
+    const [b1] = await give(alice, B);
+    const [a1] = await give(bob, A);
+    const offerId = await sendOk(alice, bob);
+    await sql!`DELETE FROM user_cards WHERE id = ${b1}`;
+    expect(await accept(bob, offerId)).toEqual({ ok: false, code: "DIRECT_OFFER_UNAVAILABLE" });
+    expect(await owners([a1!])).toEqual([bob.id]);
+    const [row] = await sql!`SELECT status FROM trade_requests WHERE id = ${offerId}`;
+    expect(row.status).toBe("open");
+    // 破棄されたままではなく、送り手は取消で終わらせられる
+    expect(await offers.cancelDirectOffer({ twitchUserId: alice.twitch, offerId })).toEqual({
+      ok: true,
+      offerId,
+    });
+  });
+
+  it("アカウント削除でオファーと候補が連鎖して消え、相手側の拘束も解ける", async () => {
+    // recipient 削除: trade_requests.recipient_user_id は ON DELETE CASCADE。
+    // 行が消えれば候補の拘束（open な行の存在を見る判定）も自動で解ける（#2179）。
+    const [alice, bob] = [await newUser("alice"), await newUser("bob")];
+    const [b1] = await give(alice, B);
+    await give(bob, A);
+    const offerId = await sendOk(alice, bob);
+    await sql!`DELETE FROM users WHERE id = ${bob.id}`;
+    const [gone] = await sql!`SELECT count(*)::int AS n FROM trade_requests WHERE id = ${offerId}`;
+    expect(gone.n).toBe(0);
+    const [choicesGone] = await sql!`
+      SELECT count(*)::int AS n FROM trade_request_choices WHERE request_id = ${offerId}`;
+    expect(choicesGone.n).toBe(0);
+    expect(await locked(b1!)).toBe(false);
+
+    // requester 削除: recipient の一覧にも残らない。
+    const [carol, dave] = [await newUser("carol"), await newUser("dave")];
+    await give(carol, B);
+    await give(dave, A);
+    await sendOk(carol, dave);
+    expect((await offers.listMyDirectOffers(dave.twitch)).received).toHaveLength(1);
+    await sql!`DELETE FROM users WHERE id = ${carol.id}`;
+    expect((await offers.listMyDirectOffers(dave.twitch)).received).toEqual([]);
+  });
+
+  it("欲しいカードを変えると相手の並びが変わる", async () => {
+    // 並びは md5(相手 + 自分 + 欲しいカード) の順。カードごとに順序が変わるので、
+    // 保有量の多い相手がすべてのカードで先頭を占めることがない（#2179）。
+    // 実行者ごとの乱数 user id から順序は決まるため、10 件の並びが偶然一致する
+    // 確率だけを残りのflake要因として受け入れる。
+    const alice = await newUser("alice");
+    await give(alice, B);
+    for (let i = 0; i < 10; i++) {
+      const holder = await newUser(`o${i}`);
+      await give(holder, A);
+      await give(holder, C);
+      await sql!`INSERT INTO trade_offer_user_settings (user_id, show_name) VALUES (${holder.id}, true)`;
+    }
+    const order = async (wantedCardId: string) => {
+      const { items } = (await flow(alice, { wantedCardId }))!.holders!;
+      return items.map((item) => item.partner?.displayName);
+    };
+    const [orderA, orderC] = [await order(A), await order(C)];
+    expect(orderA).toHaveLength(10);
+    // 同じ相手の集合が出る（並びだけが変わる）
+    expect([...orderA].sort()).toEqual([...orderC].sort());
+    expect(orderA).not.toEqual(orderC);
+  });
+
   it("コレクションの選択には、カードを持っていてオファーがオンの配信者だけが出る", async () => {
     const alice = await newUser("alice");
     await give(alice, OTHER);
