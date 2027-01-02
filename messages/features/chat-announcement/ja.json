@@ -27,6 +27,7 @@
       "packName": "サンプルパック",
       "multiCards": "（レジェンダリーカード、レアカード、コモンカード）"
     },
-    "rarityCountFormat": "{label}x{count}"
+    "rarityCountFormat": "{label}x{count}",
+    "noSelectableCards": "抽選可能なカードがないため、カードを付与できませんでした。"
   }
 }

@@ -66,6 +66,7 @@ import {
   getChatDefaultPackFallbackLabel,
   getChatFirstNewCardsSuffix,
   getChatNewCardsOrNoneLabel,
+  getChatNoSelectableCardsMessage,
   getChatRarityLabel,
   getChatSoldOutMessage,
   getDefaultChatTemplate,
@@ -322,6 +323,15 @@ export async function handleRaidNotification(messageId: string, event: {
     }
     if (result.error === 'No cards available for this streamer') {
       logger.warn("[EventSub] Raid gacha gift skipped - no cards available", {
+        messageId,
+        toBroadcasterUserId,
+      });
+      return { notify: null, retryable: false };
+    }
+    if (result.error === 'No selectable cards with positive weight') {
+      // Issue #2221: 重み設定起因の恒常失敗。レイドギャラリーではポイント消費が
+      // ないため返還は不要で、設定側の問題なので reportError もしない。
+      logger.warn("[EventSub] Raid gacha gift skipped - no selectable cards with positive weight", {
         messageId,
         toBroadcasterUserId,
       });
@@ -693,6 +703,13 @@ export interface SoldOutNotifyData {
   rewardId: string;
   /** EventSub payload の event.id（redemption ID）。無い場合は返還を試みない */
   redemptionId?: string;
+  /**
+   * 付与できなかった理由。既定は soldOut (発行枚数上限)。
+   * noSelectableCards はプール全カードの実効重みが0という配信者の設定状態で、
+   * どちらも視聴者はポイント消費済み・カード未付与の恒常失敗なので、返還と
+   * チャット通知の構造は共通にし文言だけを分ける (Issue #2221)。
+   */
+  reason?: 'soldOut' | 'noSelectableCards';
 }
 
 /**
@@ -825,7 +842,10 @@ export async function postSoldOutNotify(data: SoldOutNotifyData): Promise<void> 
     }
 
     const soldOutLocale = normalizeChatAnnouncementLocale(streamer.locale);
-    const message = `@${userName} ${getChatSoldOutMessage(soldOutLocale, refunded)}`;
+    const body = data.reason === 'noSelectableCards'
+      ? getChatNoSelectableCardsMessage(soldOutLocale, refunded)
+      : getChatSoldOutMessage(soldOutLocale, refunded);
+    const message = `@${userName} ${body}`;
     const chatService = new TwitchChatService();
     const success = await chatService.sendChatMessage(broadcasterTwitchUserId, message);
 
@@ -989,6 +1009,26 @@ export async function handleRedemption(messageId: string, event: {
         });
         return { notify: null, retryable: false };
       }
+      // Issue #2221: プール全カードの実効重みが0 (手動モードの drop_rate=0 や
+      // 自動モードのレアリティ配分0%) という配信者の設定状態。再試行しても
+      // 成功しない恒常失敗でありシステムのバグではないため reportError しない。
+      // 一方で視聴者はチャネルポイントを消費済みなので、soldOut と同じく
+      // 返還 + チャット通知で救済する (通知文言だけは理由が違うため分ける)。
+      if (result.error === 'No selectable cards with positive weight') {
+        logger.warn('[handleRedemption] No selectable cards with positive weight - streamer weight configuration issue', {
+          messageId,
+          broadcasterUserId: event.broadcaster_user_id,
+        });
+        await runInBackground('soldOut notification', postSoldOutNotify({
+          broadcasterTwitchUserId: event.broadcaster_user_id,
+          userName: event.user_name,
+          rewardId: event.reward.id,
+          redemptionId: event.id,
+          reason: 'noSelectableCards',
+        }));
+        return { notify: null, retryable: false };
+      }
+
       // Issue #787: 上記いずれの既知理由にも一致しない失敗
       // （executeGachaForEventSub 内部の catch で `Unexpected error: ...` に
       // 変換された DB一時障害・ネットワークタイムアウト等を含む）。

@@ -27,6 +27,7 @@
       "packName": "Sample Pack",
       "multiCards": "(Legendary Card, Rare Card, Common Card)"
     },
-    "rarityCountFormat": "{label} x{count}"
+    "rarityCountFormat": "{label} x{count}",
+    "noSelectableCards": "There are no selectable cards, so the card could not be granted."
   }
 }

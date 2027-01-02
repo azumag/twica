@@ -132,7 +132,7 @@ export async function POST(request: NextRequest) {
       let errorMessage: string = ERROR_MESSAGES.INTERNAL_ERROR;
       if (result.error.includes('No cards available')) {
         errorMessage = ERROR_MESSAGES.NO_CARDS_AVAILABLE;
-      } else if (result.error.includes('Failed to select card')) {
+      } else if (result.error.includes('No selectable cards with positive weight')) {
         errorMessage = ERROR_MESSAGES.FAILED_TO_SELECT_CARD;
       } else if (result.error.includes('Failed to record history')) {
         errorMessage = ERROR_MESSAGES.FAILED_TO_RECORD_HISTORY;
