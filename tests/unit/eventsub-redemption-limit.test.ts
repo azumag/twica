@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   sendChatMessage: vi.fn(),
   // streamers.select('chat_announcement_enabled') の返り値。テストごとに上書きする。
   // デフォルトはnull(=行なし)とし、既存テストの「チャット通知は送られない」挙動を維持する。
-  streamerSettings: null as { chat_announcement_enabled: boolean } | null,
+  streamerSettings: null as { chat_announcement_enabled: boolean; locale?: string } | null,
   getCloudflareContext: vi.fn(),
 }))
 
@@ -414,5 +414,68 @@ describe('EventSub redemption: sold-out chat notification + channel points refun
 
     expect(res.status).toBe(200)
     expect(mocks.sendChatMessage).not.toHaveBeenCalled()
+  })
+})
+
+describe('EventSub redemption: zero-weight pool (no selectable cards, Issue #2221)', () => {
+  async function mockNoSelectableCards() {
+    const { GachaService } = await import('@/lib/services/gacha')
+    vi.mocked(GachaService).mockImplementation(function (
+      this: InstanceType<typeof GachaService>,
+    ) {
+      this.executeGachaForEventSub = vi.fn().mockResolvedValue({
+        success: false,
+        error: 'No selectable cards with positive weight',
+      })
+    })
+  }
+
+  it('重み0の恒常失敗は reportError せず、返還と専用文言のチャット通知を行う', async () => {
+    // プール全カードの実効重みが0(配信者の重み設定起因)では再試行しても
+    // 成功しない。システムのバグではないため reportError (= GitHub Issue 化)
+    // せず、視聴者はポイント消費済みなので soldOut と同じ返還・通知で救済する。
+    await mockNoSelectableCards()
+    mocks.streamerSettings = { chat_announcement_enabled: true }
+    mocks.cancelRedemption.mockResolvedValue({ success: true })
+    const { reportError } = await import('@/lib/sentry/error-handler')
+    const mockReport = vi.mocked(reportError)
+
+    const { POST } = await import('@/app/api/twitch/eventsub/route')
+    const req = await buildRedemptionRequest('msg-no-selectable-1', 'redemption-no-selectable-1')
+    const res = await POST(req as unknown as import('next/server').NextRequest)
+
+    expect(res.status).toBe(200)
+    expect(mockReport).not.toHaveBeenCalled()
+    expect(mocks.cancelRedemption).toHaveBeenCalledWith({
+      broadcasterTwitchUserId: 'broadcaster-1',
+      rewardId: 'reward-1',
+      redemptionId: 'redemption-no-selectable-1',
+    })
+    expect(mocks.sendChatMessage).toHaveBeenCalledTimes(1)
+    const [broadcasterId, message] = mocks.sendChatMessage.mock.calls[0]
+    expect(broadcasterId).toBe('broadcaster-1')
+    expect(message).toContain('@Tester')
+    // 売り切れ文言とは別の、理由を正しく説明する文言が使われる
+    expect(message).toContain('抽選可能なカードがない')
+    expect(message).not.toContain('発行枚数上限')
+    expect(message).toContain('返還されました')
+  })
+
+  it('英語ロケールでは英語の専用文言で通知される', async () => {
+    await mockNoSelectableCards()
+    mocks.cancelRedemption.mockResolvedValue({ success: true })
+    // streamer.locale は db モックの返り値に含める。locale 未取得時は ja へ倒れる
+    // 既存挙動なので、en を明示した場合だけ英語文言になることを検証する。
+    mocks.streamerSettings = { chat_announcement_enabled: true, locale: 'en' }
+
+    const { POST } = await import('@/app/api/twitch/eventsub/route')
+    const req = await buildRedemptionRequest('msg-no-selectable-en-1', 'redemption-no-selectable-en-1')
+    const res = await POST(req as unknown as import('next/server').NextRequest)
+
+    expect(res.status).toBe(200)
+    expect(mocks.sendChatMessage).toHaveBeenCalledTimes(1)
+    const [, message] = mocks.sendChatMessage.mock.calls[0]
+    expect(message).toContain('no selectable cards')
+    expect(message).toContain('Points were refunded')
   })
 })

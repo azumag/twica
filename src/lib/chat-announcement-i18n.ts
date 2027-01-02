@@ -45,6 +45,7 @@ export interface ChatAnnouncementCatalog {
   defaultPackName: string
   soldOut: string
   soldOutRefundedSuffix: string
+  noSelectableCards: string
   demo: ChatAnnouncementDemoMessages
 }
 
@@ -118,6 +119,13 @@ export function getChatDefaultPackFallbackLabel(locale: unknown): string {
 export function getChatSoldOutMessage(locale: unknown, refunded: boolean): string {
   const catalog = getChatAnnouncementCatalog(locale)
   return refunded ? `${catalog.soldOut}${catalog.soldOutRefundedSuffix}` : catalog.soldOut
+}
+
+export function getChatNoSelectableCardsMessage(locale: unknown, refunded: boolean): string {
+  const catalog = getChatAnnouncementCatalog(locale)
+  return refunded
+    ? `${catalog.noSelectableCards}${catalog.soldOutRefundedSuffix}`
+    : catalog.noSelectableCards
 }
 
 export function getChatAnnouncementDemoMessages(

@@ -294,7 +294,7 @@ export const ERROR_MESSAGES = {
   // Resource errors
   STREAMER_NOT_FOUND: 'Streamer not found',
   NO_CARDS_AVAILABLE: 'No cards available for this streamer',
-  FAILED_TO_SELECT_CARD: 'Failed to select card',
+  FAILED_TO_SELECT_CARD: 'No selectable cards with positive weight',
   FAILED_TO_RECORD_HISTORY: 'Failed to record gacha history',
   DATABASE_ERROR: 'Database error',
   REWARD_ID_MISMATCH: 'Reward ID mismatch',

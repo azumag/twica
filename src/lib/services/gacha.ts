@@ -721,7 +721,14 @@ export class GachaService {
         }
 
         if (!selectedCard) {
-          return err('Failed to select card')
+          // ここへ到達する時点でプールは空でない（空なら上流で 'No cards available'
+          // を返している）。プール非空で選択が null になるのは、全カードの実効重みが
+          // 0 のときだけ (selectWeightedCardMinimizingRepeat は重み正のカードが
+          // 1枚でもあれば必ず選ぶ)。重み0は手動モードの drop_rate=0 や自動モードの
+          // レアリティ配分0%といった配信者の設定状態であり、再試行しても成功しない
+          // 恒常失敗なので、汎用の 'Failed to select card' とは区別する
+          // (eventsub-redemption がこの文言を見て視聴者救済へ回す。Issue #2221)。
+          return err('No selectable cards with positive weight')
         }
 
         // gacha_history, users, user_cards を1トランザクションでアトミックに実行
